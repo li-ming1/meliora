@@ -41,3 +41,9 @@ patches/
 
 # 临时工作文档与过程文件
 tmp/
+
+# 本机编译验证包装脚本（含真实路径，不入库）
+clippy-release.cmd
+
+# workspace member 的生成器片段产物（根 build.rs 会合并进根 translations/）
+crates/meliora-core/translations/
