@@ -329,7 +329,7 @@ impl PaletteItem for SearchPaletteItem {
 #[cfg(test)]
 mod bench {
     use super::SearchPaletteItem;
-    use crate::test_support::bench_summarize_n;
+    use meliora_library::testing::bench_summarize_n;
 
     const ALBUMS: usize = 2_000;
     const ARTISTS: usize = 2_000;

@@ -6,15 +6,13 @@ use std::{
 
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use crate::{
-    playback::{
-        dsp::spectrum::spectrum_tap,
-        events::PlaybackEvent,
-        thread::audio_engine::{AudioEngine, EngineCycleResult},
-    },
-    test_support::register_test_media_providers,
+use crate::playback::{
+    dsp::spectrum::spectrum_tap,
+    events::PlaybackEvent,
+    thread::audio_engine::{AudioEngine, EngineCycleResult},
 };
 use meliora_core::sync::RecoveredMutex;
+use meliora_library::testing::register_test_media_providers;
 
 pub fn engine_lock() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());

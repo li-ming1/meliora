@@ -21,11 +21,6 @@ use crate::ui::storage::{
     DEFAULT_QUEUE_WIDTH, DEFAULT_SIDEBAR_WIDTH, StorageData, TableSettings,
 };
 use crate::{
-    library::{
-        db::{self, LikedTrackSortMethod, PlaylistTrackSortMethod},
-        scan::ScanEvent,
-        types::{Album, Track},
-    },
     playback::{events::RepeatState, queue::QueueItemData, thread::PlaybackState},
     ui::{
         app::Pool,
@@ -36,6 +31,11 @@ use crate::{
     },
 };
 use meliora_core::media::metadata::Metadata;
+use meliora_library::{
+    db::{self, LikedTrackSortMethod, PlaylistTrackSortMethod},
+    scan::ScanEvent,
+    types::{Album, Track},
+};
 use meliora_settings::{SettingsGlobal, interface::StartupLibraryView};
 
 // SettingsHealth 已搬到 settings 层（它描述的是 settings.json 的状态）；
@@ -184,8 +184,8 @@ pub struct Queue {
 // PlaylistInfoTransfer / PlaylistEvent 已搬到 library 层（它们是歌单域的状态；
 // library/scan 不再为了发出它们而反向 import ui::models）；这里再导出，供现有的
 // `ui::models::{PlaylistEvent, PlaylistInfoTransfer}` 使用者继续用。
-use crate::library::playlist::announce_playlist_update;
-pub use crate::library::playlist::{PlaylistEvent, PlaylistInfoTransfer};
+use meliora_library::playlist::announce_playlist_update;
+pub use meliora_library::playlist::{PlaylistEvent, PlaylistInfoTransfer};
 
 fn resolve_startup_view(startup_view: StartupLibraryView) -> ViewSwitchMessage {
     match startup_view {

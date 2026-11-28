@@ -7,13 +7,6 @@ use prelude::FluentBuilder;
 use rustc_hash::FxHashMap;
 
 use crate::{
-    library::{
-        db,
-        types::{
-            Album, DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH,
-            DBString, Track,
-        },
-    },
     playback::thread::PlaybackState,
     ui::{
         app::Pool,
@@ -43,6 +36,13 @@ use crate::{
         scroll_follow::SmoothScrollFollow,
         theme::Theme,
         util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
+    },
+};
+use meliora_library::{
+    db,
+    types::{
+        Album, DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH, DBString,
+        Track,
     },
 };
 
@@ -1008,7 +1008,7 @@ mod tests {
     // 属性宏（gpui.rs 经 gpui_macros 无条件再导出）一起带进来，`#[test]` 就
     // 解析成它而不是 builtin，同步测试函数展开即递归爆栈。
     use super::{Track, release_list_item_count, track_is_group_start, track_list_index};
-    use crate::library::types::DBString;
+    use meliora_library::types::DBString;
 
     fn track(id: i64, track_number: Option<i32>, disc_number: Option<i32>) -> Track {
         Track {

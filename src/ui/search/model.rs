@@ -10,16 +10,14 @@ use gpui::SharedString;
 use nucleo::Utf32String;
 use tracing::debug;
 
-use crate::{
-    library::db,
-    ui::{
-        app::Pool,
-        availability::compute_available_albums,
-        components::palette::{Palette, SplitItems},
-        library::ViewSwitchMessage,
-        models::Models,
-    },
+use crate::ui::{
+    app::Pool,
+    availability::compute_available_albums,
+    components::palette::{Palette, SplitItems},
+    library::ViewSwitchMessage,
+    models::Models,
 };
+use meliora_library::db;
 
 use super::search_item::{SearchPaletteItem, reuse_unchanged};
 

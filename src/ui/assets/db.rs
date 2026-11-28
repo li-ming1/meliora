@@ -333,9 +333,9 @@ mod tests {
 
     #[test]
     fn album_image_contract_distinguishes_table_thumb_and_grid_full_key() {
-        use crate::library::types::{Album, DBString};
         use crate::ui::components::managed_image::ManagedImageKey;
         use crate::ui::components::table::table_data::TableData;
+        use meliora_library::types::{Album, DBString};
 
         let album = Album {
             id: 42,

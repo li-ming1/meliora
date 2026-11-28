@@ -10,7 +10,7 @@ categories = ["multimedia::audio"]
 # Phase 0 spike（2026-11-28）：基础域 + 测试支撑件先拆为 member，验证
 # i18n 多 manifest 生成/feature 透传/patch 继承后，再按路线图继续拆分。
 [workspace]
-members = ["crates/meliora-core", "crates/meliora-settings", "crates/meliora-test-support"]
+members = ["crates/meliora-core", "crates/meliora-library", "crates/meliora-settings", "crates/meliora-test-support"]
 
 [features]
 console = ["dep:console-subscriber", "tokio/tracing"]
@@ -42,6 +42,9 @@ meliora-core = { path = "crates/meliora-core" }
 # 设置域 member（Phase B1）：watcher/持久化/校验住这里，watcher 的上层副作用
 # 派发经 register_side_effects 反转给 bin（见 app.rs）。
 meliora-settings = { path = "crates/meliora-settings" }
+# 库域 member（Phase B2）：db/playlist/scan/核心类型 + Pool，sqlx 的
+# migrate!/queries 以 ../../../ 相对路径引用根目录红线目录。
+meliora-library = { path = "crates/meliora-library" }
 anyhow = "1"
 audioadapter-buffers = "5"
 async-compression = { version = "0.4", features = ["zlib", "tokio"] }

@@ -360,12 +360,12 @@ impl Lyrics {
             }
         }
 
-        let content = match crate::library::db::get_track_by_path(pool, &path)
+        let content = match meliora_library::db::get_track_by_path(pool, &path)
             .await
             .ok()
             .flatten()
         {
-            Some(track) => crate::library::db::lyrics_for_track(pool, track.id)
+            Some(track) => meliora_library::db::lyrics_for_track(pool, track.id)
                 .await
                 .ok()
                 .flatten(),

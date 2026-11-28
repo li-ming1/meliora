@@ -9,11 +9,6 @@ use gpui::{
 use tracing::error;
 
 use crate::{
-    library::{
-        db::{self},
-        playlist::{announce_playlist_update, export_playlist},
-        types::{Playlist, PlaylistType},
-    },
     playback::interface::PlaybackInterface,
     ui::{
         app::Pool,
@@ -44,6 +39,11 @@ use crate::{
 };
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_library::{
+    db::{self},
+    playlist::{announce_playlist_update, export_playlist},
+    types::{Playlist, PlaylistType},
+};
 
 const PLAYLIST_SIDEBAR_LIST_ID: &str = "sidebar-playlists";
 const PLAYLIST_SIDEBAR_ITEM_HEIGHT: f32 = 55.0; // 因为有 gap，实际高度还要 + 1 px

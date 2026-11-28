@@ -2,8 +2,8 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gpui::{prelude::FluentBuilder, *};
 
+use crate::ui::library_table::TrackColumn;
 use crate::{
-    library::types::{Track, table::TrackColumn},
     playback::{interface::PlaybackInterface, queue::QueueItemData},
     ui::{
         components::table::{Table, table_data::capped_table_width},
@@ -13,6 +13,7 @@ use crate::{
         },
     },
 };
+use meliora_library::types::Track;
 
 /// 从表格行构造播放队列。双击处理器与下面右键菜单的「从这里播放」共用它。
 fn queue_items_from_rows(items: &[(i64, Option<i64>, String)]) -> Vec<QueueItemData> {

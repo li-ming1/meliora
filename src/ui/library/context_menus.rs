@@ -9,12 +9,6 @@ use cntp_i18n::{I18nString, tr};
 use gpui::{App, Entity, Pixels, Point, SharedString};
 
 use crate::{
-    library::{
-        db::{self},
-        playlist::announce_playlist_update,
-        scan::ScanInterface,
-        types::{Album, Track},
-    },
     playback::{
         interface::{PlaybackInterface, replace_queue},
         queue::QueueItemData,
@@ -36,6 +30,12 @@ use crate::{
     },
 };
 use meliora_core::sync::RecoveredRwLock;
+use meliora_library::{
+    db::{self},
+    playlist::announce_playlist_update,
+    scan::ScanInterface,
+    types::{Album, Track},
+};
 
 #[derive(Clone, Copy)]
 pub struct PlaylistMenuInfo {

@@ -16,11 +16,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::error;
 
 use crate::{
-    library::{
-        db::{self, PlaylistTrackRow, PlaylistTrackSortMethod},
-        playlist::{announce_playlist_update, export_playlist},
-        types::{DBString, Playlist, PlaylistType, Track},
-    },
     playback::queue::QueueItemData,
     ui::{
         app::Pool,
@@ -53,6 +48,11 @@ use crate::{
     },
 };
 use meliora_core::sync::RecoveredMutex;
+use meliora_library::{
+    db::{self, PlaylistTrackRow, PlaylistTrackSortMethod},
+    playlist::{announce_playlist_update, export_playlist},
+    types::{DBString, Playlist, PlaylistType, Track},
+};
 
 use super::track_item::TrackPlaylistInfo;
 use crate::ui::design::ICON_LG;
@@ -171,7 +171,7 @@ fn schedule_row_prefetch(
         // 位置参数分块绑定，使任何单条语句都不超过后端的宿主参数上限。
         const SQL_BIND_CHUNK: usize = 900;
         for chunk in to_fetch.chunks(SQL_BIND_CHUNK) {
-            let placeholders = crate::library::db::in_placeholders(chunk.len());
+            let placeholders = meliora_library::db::in_placeholders(chunk.len());
             let sql = format!(
                 include_str!("../../../queries/library/find_tracks_by_ids.sql"),
                 placeholders

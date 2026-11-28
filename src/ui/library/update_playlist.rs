@@ -8,22 +8,20 @@ use gpui::{
 use nucleo::Utf32String;
 use tracing::error;
 
-use crate::{
-    library::{
-        playlist::import_playlist,
-        types::{Playlist, PlaylistType},
+use crate::ui::{
+    components::{
+        icons::{PLAYLIST, PLAYLIST_ADD, STAR_FILLED},
+        modal::modal,
+        palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, PaletteItem},
     },
-    ui::{
-        components::{
-            icons::{PLAYLIST, PLAYLIST_ADD, STAR_FILLED},
-            modal::modal,
-            palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, PaletteItem},
-        },
-        library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
-        models::Models,
-    },
+    library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
+    models::Models,
 };
 use meliora_core::toasts::emit_toast;
+use meliora_library::{
+    playlist::import_playlist,
+    types::{Playlist, PlaylistType},
+};
 
 impl PaletteItem for Playlist {
     fn left_content(&self, _: &mut App) -> Option<FinderItemLeft> {

@@ -13,22 +13,20 @@ use track_view::TrackView;
 
 use super::models::Models;
 use crate::ui::storage::DEFAULT_SPLIT_FRACTION;
-use crate::{
-    library::scan::ScanEvent,
-    ui::{
-        command_palette::{CommandCategory, CommandManager, CommandSpec},
-        components::{
-            resizable::{ResizeEdge, resizable},
-            table::table_data::capped_table_width,
-        },
-        library::{
-            playlist_view::{Import, PlaylistView},
-            update_playlist::UpdatePlaylist,
-        },
-        library_access::LibraryAccess,
-        util::two_column_enabled,
+use crate::ui::{
+    command_palette::{CommandCategory, CommandManager, CommandSpec},
+    components::{
+        resizable::{ResizeEdge, resizable},
+        table::table_data::capped_table_width,
     },
+    library::{
+        playlist_view::{Import, PlaylistView},
+        update_playlist::UpdatePlaylist,
+    },
+    library_access::LibraryAccess,
+    util::two_column_enabled,
 };
+use meliora_library::scan::ScanEvent;
 
 #[derive(Clone, Default)]
 struct ScrollStateStorage {

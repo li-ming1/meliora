@@ -16,12 +16,16 @@ use cntp_i18n::tr;
 use gpui::App;
 use rustc_hash::FxHashSet;
 
-use crate::library::{
+use meliora_core::toasts::Toast;
+use meliora_library::{
     Pool,
     db::{self, LikedTrackSortMethod, PlaylistTrackRow, PlaylistTrackSortMethod},
     types::{Album, Artist, ArtistWithCounts, Playlist, PlaylistItem, Track},
 };
-use meliora_core::toasts::Toast;
+
+// Phase B2：实现迁 meliora-library::db（唯一消费者曾是 member 测试），
+// UI 侧经此处 re-export 保持既有路径。
+pub use meliora_library::db::is_duplicate_playlist_name;
 
 pub trait LibraryAccess {
     fn list_tracks_in_album(&self, album_id: i64) -> sqlx::Result<Arc<Vec<Track>>>;
@@ -113,17 +117,6 @@ fn blocking_query<T>(method: &'static str, future: impl std::future::Future<Outp
     }
 
     result
-}
-
-/// 歌单名撞上 `playlist.name TEXT NOT NULL UNIQUE`
-/// （`migrations/20250825224757_create_playlist_table.sql`）的判定。SQLite 的
-/// UNIQUE 对 TEXT 区分大小写，所以同名必然冲突。
-///
-/// 创建/重命名歌单是高频路径，撞名很容易碰到，调用方必须能把它和其它 DB 失败
-/// 区分开：撞名要提示用户改名（此前四个入口全部静默失败，见 audit-2026-10-22
-/// P2-6），其它失败只值得记日志。
-pub(crate) fn is_duplicate_playlist_name(err: &sqlx::Error) -> bool {
-    matches!(err, sqlx::Error::Database(db_err) if db_err.is_unique_violation())
 }
 
 /// 歌单撞名时给用户的提示。**默认文本只在这一处定义**：`cntp_i18n_gen` 把同一键的

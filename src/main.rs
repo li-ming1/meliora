@@ -18,7 +18,6 @@ use meliora_core::media::{
 };
 
 mod controllers;
-mod library;
 mod logging;
 mod playback;
 mod power;
@@ -1161,7 +1160,7 @@ fn spawn_memory_probe() {
                         // 统计写完立即确定性释放数据库文件句柄：子进程只等
                         // 单实例互斥量，内核句柄拆解顺序不保证，SQLite 连接
                         // 可能晚于互斥量释放（见 close_pool_for_exit）。
-                        crate::library::db::close_pool_for_exit(pool).await;
+                        meliora_library::db::close_pool_for_exit(pool).await;
                     }
                     std::process::exit(70);
                 }

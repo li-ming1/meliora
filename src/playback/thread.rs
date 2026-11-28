@@ -1663,7 +1663,7 @@ impl PlaybackThread {
 mod tests {
     use super::*;
     use crate::playback::tests::harness::{configure_dummy_device, engine_lock, write_wav_i16};
-    use crate::test_support::register_test_media_providers;
+    use meliora_library::testing::register_test_media_providers;
     use meliora_test_support::TestDir;
 
     /// 组装一个真实的 PlaybackThread（真实通道 + QueueManager + 引擎），引擎

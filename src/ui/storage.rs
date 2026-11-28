@@ -4,10 +4,8 @@ use gpui::{App, Pixels, px};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::{
-    library::db::{LikedTrackSortMethod, PlaylistTrackSortMethod},
-    ui::models::{CurrentTrack, Models, PlaybackInfo, WindowInformation},
-};
+use crate::ui::models::{CurrentTrack, Models, PlaybackInfo, WindowInformation};
+use meliora_library::db::{LikedTrackSortMethod, PlaylistTrackSortMethod};
 
 pub const DEFAULT_SIDEBAR_WIDTH: Pixels = px(225.0);
 pub const DEFAULT_QUEUE_WIDTH: Pixels = px(275.0);
@@ -294,7 +292,7 @@ impl Storage {
                     .map_err(|e| e.into())
                     .map(|mut data: StorageData| {
                         // 旧版以本地化显示名为表格设置键，先统一迁到稳定键
-                        crate::library::types::table::migrate_legacy_table_settings(
+                        crate::ui::library_table::migrate_legacy_table_settings(
                             &mut data.table_settings,
                         );
                         match &data.current_track {
@@ -326,11 +324,9 @@ mod tests {
     use gpui::{Size, px};
 
     use super::{Storage, StorageData, TableSettings, TableSortSetting, TableViewModeSetting};
-    use crate::{
-        library::db::{LikedTrackSortMethod, PlaylistTrackSortMethod},
-        test_support::TestDir,
-        ui::models::{CurrentTrack, WindowInformation},
-    };
+    use crate::ui::models::{CurrentTrack, WindowInformation};
+    use meliora_library::db::{LikedTrackSortMethod, PlaylistTrackSortMethod};
+    use meliora_test_support::TestDir;
     use std::{collections::HashMap, fs};
 
     fn create_test_dir() -> TestDir {

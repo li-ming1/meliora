@@ -336,11 +336,6 @@
   "SCANNING_SUBTITLE": "Changes apply on your next scan. Duplicate folders are ignored.",
   "SCANNING_WATCH_CHANGES": "Watch for Changes",
   "SCANNING_WATCH_CHANGES_SUBTEXT": "Automatically update your library when files change on disk.",
-  "SCAN_CRASHED": "The library scanner stopped unexpectedly. See the log for details.",
-  "SCAN_FAILED_ARTIST_RECOMPUTE": "Library scan could not rebuild artist links for {{failed}} items. Please scan again.",
-  "SCAN_FAILED_FILES": "Library scan could not index {{failed}} files. Please scan again.",
-  "SCAN_FAILED_TRANSACTION": "Library scan hit {{failed}} database errors. Some files were not indexed — see the log for details.",
-  "SCAN_FAILED_WORKER": "Library scan stopped early — {{failed}} scan workers failed. Please scan again.",
   "SCAN_PROGRESS_DISCOVERING": "Scanning {{current}} files...",
   "SCAN_PROGRESS_SCANNING": "Scanning {{percentage}}%",
   "SCAN_WATCHING_TOOLTIP_BODY": "Meliora is watching your files for updates and will automatically update the library when changes are made.",
@@ -352,7 +347,6 @@
   "SEARCH_NO_RESULTS_HINT": "Try a shorter keyword, or check for typos",
   "SEARCH_PLACEHOLDER": "Search songs, artists or lyrics",
   "SELECT_DOWNLOAD_DIR": "Select the download folder...",
-  "SELECT_M3U": "Select a M3U file...",
   "SETTINGS": "Settings",
   "SETTINGS_CORRUPT_DIALOG_BODY": "Your settings file exists but couldn't be read. The scanner is paused to protect your library. Edit the file to fix it - the app will reload it automatically - or quit to investigate.",
   "SETTINGS_CORRUPT_DIALOG_QUIT": "Quit",
@@ -472,5 +466,11 @@
   "KUGOU_IMPORT_RESPONSE_READ_FAILED": "Failed to read the response: {{err}}",
   "KUGOU_IMPORT_SHORTLINK_FAILED": "Failed to resolve short link: {{err}}",
   "KUGOU_IMPORT_UNSUPPORTED_LINK": "Only NetEase Cloud Music and QQ Music playlist links are supported",
-  "KUGOU_LOGIN_EXPIRED": "Kugou login expired - sign in again in Settings - KuGou Music."
+  "KUGOU_LOGIN_EXPIRED": "Kugou login expired - sign in again in Settings - KuGou Music.",
+  "SCAN_CRASHED": "The library scanner stopped unexpectedly. See the log for details.",
+  "SCAN_FAILED_ARTIST_RECOMPUTE": "Library scan could not rebuild artist links for {{failed}} items. Please scan again.",
+  "SCAN_FAILED_FILES": "Library scan could not index {{failed}} files. Please scan again.",
+  "SCAN_FAILED_TRANSACTION": "Library scan hit {{failed}} database errors. Some files were not indexed — see the log for details.",
+  "SCAN_FAILED_WORKER": "Library scan stopped early — {{failed}} scan workers failed. Please scan again.",
+  "SELECT_M3U": "Select a M3U file..."
 }

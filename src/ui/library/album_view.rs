@@ -2,10 +2,9 @@ use std::rc::Rc;
 
 use gpui::*;
 
-use crate::{
-    library::types::{Album, table::AlbumColumn},
-    ui::library::{context_menus::AlbumContextMenuContext, table_shell::TableShell},
-};
+use crate::ui::library::{context_menus::AlbumContextMenuContext, table_shell::TableShell};
+use crate::ui::library_table::AlbumColumn;
+use meliora_library::types::Album;
 
 use super::ViewSwitchMessage;
 

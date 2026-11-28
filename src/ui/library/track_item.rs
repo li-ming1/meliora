@@ -15,7 +15,6 @@ use crate::ui::models::{
 };
 use crate::ui::util::format_duration;
 
-use crate::library::types::{DBString, Track};
 use crate::ui::design::ICON_SM;
 use crate::ui::{
     components::{context::context, table::table_data::elevated_menu_element},
@@ -23,6 +22,7 @@ use crate::ui::{
     models::PlaybackInfo,
     theme::Theme,
 };
+use meliora_library::types::{DBString, Track};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ArtistNameVisibility {

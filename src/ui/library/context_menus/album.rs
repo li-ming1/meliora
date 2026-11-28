@@ -3,17 +3,15 @@ use std::rc::Rc;
 use cntp_i18n::tr;
 use gpui::{IntoElement, RenderOnce, Window};
 
-use crate::{
-    library::types::Album,
-    ui::{
-        components::{
-            icons::{FOLDER_SEARCH, PLAY, PLAYLIST_ADD, PLUS, SHUFFLE, USERS},
-            menu::{menu, menu_item, menu_separator},
-        },
-        library_access::LibraryAccess,
-        models::Models,
+use crate::ui::{
+    components::{
+        icons::{FOLDER_SEARCH, PLAY, PLAYLIST_ADD, PLUS, SHUFFLE, USERS},
+        menu::{menu, menu_item, menu_separator},
     },
+    library_access::LibraryAccess,
+    models::Models,
 };
+use meliora_library::types::Album;
 
 use super::{
     AlbumContextMenuContext, navigate_to_album_artists, open_add_album_to_playlist,

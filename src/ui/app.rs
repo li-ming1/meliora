@@ -19,10 +19,6 @@ use tracing::{debug, error, info};
 use crate::ui::storage::{Storage, StorageData};
 use crate::{
     controllers::{init_pbc_task, register_pbc_event_handlers},
-    library::{
-        db::create_pool,
-        scan::{ScanInterface, start_scanner},
-    },
     playback::{
         interface::PlaybackInterface, queue::QueueItemData,
         session_storage::PlaybackSessionStorageWorker, thread::PlaybackThread,
@@ -40,6 +36,10 @@ use crate::{
 };
 use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 use meliora_core::{paths, toasts};
+use meliora_library::{
+    db::create_pool,
+    scan::{ScanInterface, start_scanner},
+};
 use meliora_settings::{Settings, SettingsGlobal, SettingsHealth, setup_settings_with_outcome};
 
 use super::{
@@ -231,7 +231,7 @@ pub fn find_fonts(cx: &mut App) -> gpui::Result<()> {
 
 // Pool 本体下沉到 library 层（审计 A-3 第一批）：playback/stats/library 从
 // 此不再为拿连接池而依赖 crate::ui；此处再导出维持既有 `ui::app::Pool` 引用。
-pub use crate::library::Pool;
+pub use meliora_library::Pool;
 
 pub(crate) fn find_main_window(cx: &App) -> Option<WindowHandle<MainWindow>> {
     cx.windows()

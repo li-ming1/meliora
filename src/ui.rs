@@ -19,6 +19,7 @@ mod keymap;
 mod kugou;
 pub mod library;
 pub mod library_access;
+pub mod library_table;
 mod lyrics;
 pub mod models;
 #[cfg(feature = "kugou")]

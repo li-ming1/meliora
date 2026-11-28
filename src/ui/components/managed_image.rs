@@ -2023,8 +2023,8 @@ mod tests {
 #[cfg(test)]
 mod bench {
     use super::*;
-    use crate::test_support::bench_summarize_n;
     use image::{Frame, RgbaImage};
+    use meliora_library::testing::bench_summarize_n;
     use smallvec::smallvec;
     use std::sync::Arc;
 

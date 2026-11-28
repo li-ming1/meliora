@@ -2,10 +2,9 @@ use std::rc::Rc;
 
 use gpui::*;
 
-use crate::{
-    library::types::{ArtistWithCounts, table::ArtistColumn},
-    ui::library::table_shell::TableShell,
-};
+use crate::ui::library::table_shell::TableShell;
+use crate::ui::library_table::ArtistColumn;
+use meliora_library::types::ArtistWithCounts;
 
 use super::{NavigationHistory, ViewSwitchMessage};
 

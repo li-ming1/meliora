@@ -5,11 +5,8 @@ use gpui::*;
 use prelude::FluentBuilder;
 use rustc_hash::FxHashMap;
 
+use crate::ui::library_table::AlbumColumn;
 use crate::{
-    library::{
-        db::{self, LikedTrackSortMethod},
-        types::{Album, DBString, Track, table::AlbumColumn},
-    },
     playback::thread::PlaybackState,
     ui::{
         app::Pool,
@@ -39,6 +36,10 @@ use crate::{
         theme::Theme,
         util::{create_or_retrieve_view, prune_views},
     },
+};
+use meliora_library::{
+    db::{self, LikedTrackSortMethod},
+    types::{Album, DBString, Track},
 };
 
 use super::ViewSwitchMessage;

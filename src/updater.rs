@@ -445,7 +445,7 @@ pub fn restart_to_apply(cx: &mut App) {
             .try_global::<crate::ui::app::Pool>()
             .map(|pool| pool.0.clone());
         if let Some(pool) = pool {
-            meliora_core::RUNTIME.block_on(crate::library::db::close_pool_for_exit(&pool));
+            meliora_core::RUNTIME.block_on(meliora_library::db::close_pool_for_exit(&pool));
         }
         cx.quit();
     } else {

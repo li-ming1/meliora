@@ -4,21 +4,19 @@ use super::{
     theme::Theme,
 };
 use crate::ui::design::ICON_SM;
-use crate::{
-    library::scan::ScanEvent,
-    ui::{
-        components::{
-            icons::{ARROW_LEFT, ARROW_RIGHT, FOLDER_BOLT, FOLDER_SEARCH, SEARCH, icon},
-            nav_button::{NavButton, nav_button},
-            tooltip::build_complex_tooltip,
-            window_header::header,
-        },
-        constants::{TITLEBAR_LEFT_PAD_BOTTOM, TITLEBAR_LEFT_PAD_TOP, TITLEBAR_LEFT_PAD_X},
-        global_actions::Search,
+use crate::ui::{
+    components::{
+        icons::{ARROW_LEFT, ARROW_RIGHT, FOLDER_BOLT, FOLDER_SEARCH, SEARCH, icon},
+        nav_button::{NavButton, nav_button},
+        tooltip::build_complex_tooltip,
+        window_header::header,
     },
+    constants::{TITLEBAR_LEFT_PAD_BOTTOM, TITLEBAR_LEFT_PAD_TOP, TITLEBAR_LEFT_PAD_X},
+    global_actions::Search,
 };
 use cntp_i18n::tr;
 use gpui::{prelude::FluentBuilder, *};
+use meliora_library::scan::ScanEvent;
 
 // ─── 导航按钮（后退/前进） ───────────────────────────────────────────────
 

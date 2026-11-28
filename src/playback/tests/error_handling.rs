@@ -2,8 +2,8 @@ use tokio::sync::mpsc::unbounded_channel;
 
 use crate::playback::dsp::spectrum::spectrum_tap;
 use crate::playback::thread::audio_engine::{AudioEngine, EngineCycleResult, EngineState};
-use crate::test_support::register_test_media_providers;
 use meliora_core::devices::dummy;
+use meliora_library::testing::register_test_media_providers;
 use meliora_test_support::TestDir;
 
 use super::harness::{

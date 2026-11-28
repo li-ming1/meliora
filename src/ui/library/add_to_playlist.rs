@@ -11,24 +11,22 @@ use nucleo::Utf32String;
 use rustc_hash::FxHashSet;
 use tracing::error;
 
-use crate::{
-    library::{
-        db::{self},
-        playlist::announce_playlist_update,
-        types::Playlist,
+use crate::ui::{
+    app::Pool,
+    components::{
+        icons::PLAYLIST_ADD,
+        modal::modal,
+        palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, PaletteItem},
     },
-    ui::{
-        app::Pool,
-        components::{
-            icons::PLAYLIST_ADD,
-            modal::modal,
-            palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, PaletteItem},
-        },
-        library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
-        models::{Models, PlaylistInfoTransfer},
-    },
+    library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
+    models::{Models, PlaylistInfoTransfer},
 };
 use meliora_core::toasts::emit_toast;
+use meliora_library::{
+    db::{self},
+    playlist::announce_playlist_update,
+    types::Playlist,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 enum TrackList {

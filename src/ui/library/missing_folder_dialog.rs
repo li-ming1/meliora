@@ -4,18 +4,16 @@
 use cntp_i18n::tr;
 use gpui::{App, AppContext, Context, Entity, IntoElement, Render, Window, div};
 
-use crate::{
-    library::scan::{MissingFolderDecision, ScanEvent, ScanInterface},
-    ui::{
-        components::{
-            action_dialog::{ActionDialog, ActionDialogAction, CheckboxFooter},
-            button::ButtonIntent,
-            icons::{FOLDER_CHECK, TRASH},
-        },
-        models::Models,
-        models::SettingsHealth,
+use crate::ui::{
+    components::{
+        action_dialog::{ActionDialog, ActionDialogAction, CheckboxFooter},
+        button::ButtonIntent,
+        icons::{FOLDER_CHECK, TRASH},
     },
+    models::Models,
+    models::SettingsHealth,
 };
+use meliora_library::scan::{MissingFolderDecision, ScanEvent, ScanInterface};
 use meliora_settings::{SettingsGlobal, save_settings, scan::MissingFolderPolicy};
 
 pub struct MissingFolderDialog {

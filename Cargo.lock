@@ -4391,6 +4391,7 @@ dependencies = [
  "libc",
  "lofty",
  "meliora-core",
+ "meliora-library",
  "meliora-settings",
  "meliora-test-support",
  "mimalloc",
@@ -4476,6 +4477,41 @@ dependencies = [
  "url",
  "windows 0.62.2",
  "zed-reqwest",
+]
+
+[[package]]
+name = "meliora-library"
+version = "0.0.8"
+dependencies = [
+ "anyhow",
+ "async-compression",
+ "camino",
+ "chrono",
+ "cntp_i18n",
+ "cntp_i18n_gen",
+ "directories",
+ "flate2",
+ "futures",
+ "gpui-unofficial",
+ "image",
+ "meliora-core",
+ "meliora-settings",
+ "meliora-test-support",
+ "notify-debouncer-full",
+ "postcard",
+ "rand 0.9.5",
+ "rustc-hash 2.1.3",
+ "same-file",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "sqlx",
+ "sysinfo 0.39.6",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "windows 0.62.2",
+ "xxhash-rust",
 ]
 
 [[package]]

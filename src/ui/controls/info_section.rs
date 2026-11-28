@@ -4,7 +4,6 @@ use crate::ui::kugou::{
     online_track_matching_path, unlike_track as kugou_unlike_track,
 };
 use crate::{
-    library::types::Track,
     playback::{queue::QueueItemUIData, thread::PlaybackState},
     ui::{
         components::{
@@ -30,6 +29,7 @@ use crate::{
 use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
 use meliora_core::sync::RecoveredRwLock;
+use meliora_library::types::Track;
 use std::{path::PathBuf, rc::Rc};
 
 use super::observe_notify;
@@ -389,17 +389,17 @@ impl InfoSection {
         cx.spawn(async move |this, cx| {
             let resolved = meliora_core::RUNTIME
                 .spawn(async move {
-                    let track = crate::library::db::get_track_by_path(&pool, &track_path)
+                    let track = meliora_library::db::get_track_by_path(&pool, &track_path)
                         .await
                         .ok()
                         .flatten();
                     let track = track?;
                     let can_navigate_to_artist =
-                        crate::library::db::artist_ids_for_track(&pool, track.id)
+                        meliora_library::db::artist_ids_for_track(&pool, track.id)
                             .await
                             .map(|v| !v.is_empty())
                             .unwrap_or(false);
-                    let is_liked = crate::library::db::playlist_has_track(
+                    let is_liked = meliora_library::db::playlist_has_track(
                         &pool,
                         LIKED_SONGS_PLAYLIST_ID,
                         track.id,

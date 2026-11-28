@@ -82,13 +82,18 @@ fn main() -> Result<()> {
         .expect("CARGO_MANIFEST_DIR is not set")
         .into();
 
-    const CORE_MEMBER: &str = "crates/meliora-core";
+    // tr! 键分布在多个 member：逐 manifest 生成片段后合并进根共享目录
+    // （成员顺序无关紧要——合并键冲突以根扫描为准）。
+    const MEMBERS: &[&str] = &["crates/meliora-core", "crates/meliora-library"];
     cntp_i18n_gen::generate_default(&path);
-    println!("cargo:rerun-if-changed={CORE_MEMBER}/src");
-    let core_manifest = path.join(CORE_MEMBER);
-    cntp_i18n_gen::generate_default(&core_manifest);
-    merge_member_i18n(&path, &core_manifest)
-        .context("failed to merge meliora-core member translations")?;
+    let mut member_manifests = Vec::new();
+    for member in MEMBERS {
+        println!("cargo:rerun-if-changed={member}/src");
+        let manifest = path.join(member);
+        cntp_i18n_gen::generate_default(&manifest);
+        member_manifests.push(manifest);
+    }
+    merge_member_i18n(&path, &member_manifests).context("failed to merge member translations")?;
 
     // 翻译词条指纹：tr_load! 是 proc-macro，在宏展开期读盘，stable 的 dep-info
     // 不追踪 proc-macro 的文件读取，而生成器只发射 rerun-if-changed=src——纯翻译
@@ -159,26 +164,32 @@ fn main() -> Result<()> {
 /// generator 每次按单 manifest 擦除重建，多 manifest 场景由这里补齐缺键。
 /// 写盘格式逐字节复刻 generator（to_string_pretty + CRLF 转义归一 + 无尾换行），
 /// 保证输入不变时输出字节不变，不产生每次构建的 git diff 抖动。
-fn merge_member_i18n(root: &std::path::Path, member: &std::path::Path) -> Result<()> {
+fn merge_member_i18n(root: &std::path::Path, members: &[std::path::PathBuf]) -> Result<()> {
+    for name in ["en.json", "meta.json"] {
+        for member in members {
+            merge_one(root, member, name)?;
+        }
+    }
+    Ok(())
+}
+
+fn merge_one(root: &std::path::Path, member: &std::path::Path, name: &str) -> Result<()> {
     use serde_json::Value;
 
-    for name in ["en.json", "meta.json"] {
-        let member_file = member.join("translations").join(name);
-        let root_file = root.join("translations").join(name);
-        let read_map = |file: &std::path::Path| -> Result<serde_json::Map<String, Value>> {
-            let text = std::fs::read_to_string(file)
-                .with_context(|| format!("failed to read {}", file.display()))?;
-            serde_json::from_str(&text)
-                .with_context(|| format!("failed to parse {}", file.display()))
-        };
-        let mut merged = read_map(&root_file)?;
-        let member_map = read_map(&member_file)?;
-        for (key, value) in member_map {
-            merged.entry(key).or_insert(value);
-        }
-        let serialized = serde_json::to_string_pretty(&Value::Object(merged))?;
-        std::fs::write(&root_file, serialized.replace("\r\n", "\n").as_bytes())
-            .with_context(|| format!("failed to write {}", root_file.display()))?;
+    let member_file = member.join("translations").join(name);
+    let root_file = root.join("translations").join(name);
+    let read_map = |file: &std::path::Path| -> Result<serde_json::Map<String, Value>> {
+        let text = std::fs::read_to_string(file)
+            .with_context(|| format!("failed to read {}", file.display()))?;
+        serde_json::from_str(&text).with_context(|| format!("failed to parse {}", file.display()))
+    };
+    let mut merged = read_map(&root_file)?;
+    let member_map = read_map(&member_file)?;
+    for (key, value) in member_map {
+        merged.entry(key).or_insert(value);
     }
+    let serialized = serde_json::to_string_pretty(&Value::Object(merged))?;
+    std::fs::write(&root_file, serialized.replace("\r\n", "\n").as_bytes())
+        .with_context(|| format!("failed to write {}", root_file.display()))?;
     Ok(())
 }

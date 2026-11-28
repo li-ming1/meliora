@@ -11,7 +11,6 @@ use rustc_hash::FxHasher;
 use smallvec::SmallVec;
 
 use crate::{
-    library::types::Track,
     playback::queue::QueueItemData,
     ui::{
         availability::{BATCH_ACTION_TICKET, available_paths, is_track_path_available},
@@ -44,6 +43,7 @@ use crate::{
         util::two_column_enabled,
     },
 };
+use meliora_library::types::Track;
 
 pub const ROW_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 14.0;

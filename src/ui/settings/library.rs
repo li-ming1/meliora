@@ -8,23 +8,21 @@ use gpui::{
 };
 use tracing::warn;
 
-use crate::{
-    library::scan::ScanInterface,
-    ui::{
-        components::{
-            button::{ButtonIntent, ButtonStyle, button},
-            callout::callout,
-            checkbox::checkbox,
-            dropdown::dropdown,
-            icons::{ALERT_CIRCLE, CIRCLE_PLUS, FOLDER_SEARCH, TRASH, icon},
-            label::label,
-            section_header::section_header,
-        },
-        global_actions::{ForceScan, ShuffleAll},
-        library::playlist_view::Import,
-        theme::Theme,
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, ButtonStyle, button},
+        callout::callout,
+        checkbox::checkbox,
+        dropdown::dropdown,
+        icons::{ALERT_CIRCLE, CIRCLE_PLUS, FOLDER_SEARCH, TRASH, icon},
+        label::label,
+        section_header::section_header,
     },
+    global_actions::{ForceScan, ShuffleAll},
+    library::playlist_view::Import,
+    theme::Theme,
 };
+use meliora_library::scan::ScanInterface;
 use meliora_settings::{Settings, SettingsGlobal, save_settings, scan::MissingFolderPolicy};
 
 use super::action_row;

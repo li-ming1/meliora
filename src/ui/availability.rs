@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicU64;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::library::types::Track;
+use meliora_library::types::Track;
 
 /// `path` 是否是 HTTP(S) 流 URL。没有 `online_sources` feature 时不存在在线曲目，
 /// 所以每个路径都是本地的。
@@ -434,8 +434,8 @@ mod tests {
     /// 正是按专辑方式署名的。
     #[tokio::test]
     async fn artist_availability_includes_album_level_credits() {
-        use crate::library::db;
-        use crate::test_support::{create_test_pool, insert_metadata, track_metadata};
+        use meliora_library::db;
+        use meliora_library::testing::{create_test_pool, insert_metadata, track_metadata};
 
         let (dir, pool) = create_test_pool("meliora-availability-album-artist").await;
         let path = dir.utf8_join("track.mp3");

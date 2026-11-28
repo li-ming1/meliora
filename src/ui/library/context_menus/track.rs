@@ -4,17 +4,15 @@ use cntp_i18n::tr;
 use gpui::prelude::FluentBuilder;
 use gpui::{IntoElement, RenderOnce, SharedString, Window};
 
-use crate::{
-    library::types::Track,
-    ui::{
-        components::{
-            icons::{DISC, FOLDER_SEARCH, PLAY, PLAYLIST_ADD, PLAYLIST_REMOVE, PLUS, USERS},
-            menu::{menu, menu_item, menu_separator},
-        },
-        models::{Models, is_track_available_snapshot, toggle_like_by_id},
-        util::reveal_path_for_file_manager,
+use crate::ui::{
+    components::{
+        icons::{DISC, FOLDER_SEARCH, PLAY, PLAYLIST_ADD, PLAYLIST_REMOVE, PLUS, USERS},
+        menu::{menu, menu_item, menu_separator},
     },
+    models::{Models, is_track_available_snapshot, toggle_like_by_id},
+    util::reveal_path_for_file_manager,
 };
+use meliora_library::types::Track;
 
 use super::{
     PlaylistMenuInfo, TrackContextMenuContext, like_toggle_icon_and_label, navigate_to_track_album,
