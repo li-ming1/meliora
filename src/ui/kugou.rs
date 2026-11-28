@@ -23,7 +23,6 @@ use serde_json::Value;
 
 use crate::{
     playback::queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData},
-    settings::SettingsGlobal,
     ui::{
         library::context_menus::{play_now, queue_item},
         online_common::{
@@ -38,6 +37,7 @@ use meliora_core::{
     kugou,
     toasts::{Toast, emit_toast},
 };
+use meliora_settings::SettingsGlobal;
 
 // ①步下沉：流注册表（stream map）、播放 URL 获取与 liked 缓存已搬至
 // `meliora_core::online_sources::kugou`（A-1 第①步，playback/stats 不再反向依赖

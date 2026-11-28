@@ -366,7 +366,7 @@ pub fn download_track_ui(cx: &mut gpui::App, track: KugouTrackInfo) {
     }
 
     let dir = cx
-        .global::<crate::settings::SettingsGlobal>()
+        .global::<meliora_settings::SettingsGlobal>()
         .model
         .read(cx)
         .playback

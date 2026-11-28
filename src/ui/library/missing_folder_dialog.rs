@@ -6,7 +6,6 @@ use gpui::{App, AppContext, Context, Entity, IntoElement, Render, Window, div};
 
 use crate::{
     library::scan::{MissingFolderDecision, ScanEvent, ScanInterface},
-    settings::{SettingsGlobal, save_settings, scan::MissingFolderPolicy},
     ui::{
         components::{
             action_dialog::{ActionDialog, ActionDialogAction, CheckboxFooter},
@@ -17,6 +16,7 @@ use crate::{
         models::SettingsHealth,
     },
 };
+use meliora_settings::{SettingsGlobal, save_settings, scan::MissingFolderPolicy};
 
 pub struct MissingFolderDialog {
     remember_choice: bool,

@@ -7,24 +7,22 @@ use gpui::{
     RenderOnce, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
 
-use crate::{
-    playback::dsp::equalizer::{MAX_FREQUENCY, MAX_GAIN_DB, MAX_Q, MIN_FREQUENCY, MIN_Q},
-    settings::equalizer::{EqBandKind, EqBandSettings},
-    ui::{
-        components::{
-            button::{ButtonIntent, ButtonSize, button},
-            icons::{
-                FILTER_BAND_PASS, FILTER_BELL, FILTER_HIGH_PASS, FILTER_LOW_PASS, FILTER_NOTCH,
-                POWER, TRASH, icon,
-            },
-            knob::knob,
-            segmented_control::segmented_control,
-            tooltip::build_tooltip,
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, ButtonSize, button},
+        icons::{
+            FILTER_BAND_PASS, FILTER_BELL, FILTER_HIGH_PASS, FILTER_LOW_PASS, FILTER_NOTCH, POWER,
+            TRASH, icon,
         },
-        equalizer::mapping::{MAX_FREQ, MIN_FREQ, format_hz, parse_hz},
-        theme::Theme,
+        knob::knob,
+        segmented_control::segmented_control,
+        tooltip::build_tooltip,
     },
+    equalizer::mapping::{MAX_FREQ, MIN_FREQ, format_hz, parse_hz},
+    theme::Theme,
 };
+use meliora_settings::equalizer::{EqBandKind, EqBandSettings};
+use meliora_settings::equalizer::{MAX_FREQUENCY, MAX_GAIN_DB, MAX_Q, MIN_FREQUENCY, MIN_Q};
 
 pub enum BandEdit {
     Kind(EqBandKind),

@@ -3,7 +3,6 @@ pub mod interface;
 pub mod playback;
 pub mod replaygain;
 pub mod scan;
-pub mod storage;
 pub mod update;
 
 use std::{
@@ -22,9 +21,8 @@ use std::{
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Global};
 use notify::{Event, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use tracing::{info, warn};
-
-use crate::{library::scan::ScanInterface, playback::interface::PlaybackInterface};
 
 /// 持久化到 `settings.json` 的用户偏好。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -46,7 +44,7 @@ impl Settings {
     /// 没有钳位——越界值会直接进 `10^(dB/20)` 的指数（+20dB 即 10 倍
     /// 增益），回退前置增益同理；非有限值则让整个增益计算失控。
     fn sanitize(&mut self) {
-        use crate::playback::dsp::equalizer::clamp_finite;
+        use crate::equalizer::clamp_finite;
         self.playback.replaygain.preamp_db =
             clamp_finite(self.playback.replaygain.preamp_db, -6.0, 6.0, 0.0);
         self.playback.replaygain.fallback_preamp_db =
@@ -351,13 +349,12 @@ fn take_pending_registration(generation: u64) {
 }
 
 /// 立即把 `settings` 推给播放线程与扫描器，再对磁盘写入做防抖（trailing edge，
-/// 见 [`SETTINGS_SAVE_DEBOUNCE`]）。
+/// 见 [`SETTINGS_SAVE_DEBOUNCE`]）。推送段经启动时注册的观察者（Phase B1
+/// 拆分反转，注册点在 app.rs）；未注册时只写盘。
 pub fn save_settings(cx: &mut App, settings: &Settings) {
-    let playback = cx.global::<PlaybackInterface>();
-    playback.update_settings(settings.playback.clone());
-
-    let scan = cx.global::<ScanInterface>();
-    scan.update_settings(settings.scanning.clone());
+    if let Some(se) = SIDE_EFFECTS.get() {
+        (se.on_saved)(cx, settings);
+    }
 
     // 音频缓存开关不住在播放线程的消费路径里：设置一翻就要同时停掉在途下载。
     #[cfg(feature = "online_sources")]
@@ -421,10 +418,10 @@ pub fn save_settings(cx: &mut App, settings: &Settings) {
 /// 出）与硬 cap 阀门的 exit(70) 前。写盘段与防抖收口同锁串行
 /// （[`SETTINGS_WRITE_LOCK`]）；与防抖并发写同一内容时仍用不同 tmp 名
 /// （flush 后缀），rename 各自原子、字节一致，不会互相截断。
-/// 同时是两处退出路径的收听统计收口：先把 stats 模块在途的异步 flush
-/// 排空再继续（见 stats::drain_inflight_flushes_for_exit）。
+/// 退出路径的收听统计收口（stats::drain_inflight_flushes_for_exit）已随
+/// Phase B1 拆分移至 bin 调用方（main.rs 硬阀门分支），调用方须先排空
+/// stats 在途 flush 再进本函数。
 pub fn flush_pending_settings() {
-    crate::stats::drain_inflight_flushes_for_exit();
     let Some(pending) = PENDING_SETTINGS_SAVE
         .lock()
         .ok()
@@ -469,7 +466,7 @@ pub fn flush_pending_settings() {
 /// 防抖会在 [`commit_if_current`] 的锁内代纪复查处弃写（写盘归本补写）；
 /// 已过复查的在途防抖与本补写的残余竞态退化为一次性位置回退（与 main.rs
 /// 阀门注释里「桌面歌词位置不随 exit(70) 落盘」的已接受缺口同级）。
-pub(crate) fn patch_desktop_lyrics_pos_on_exit(path: &Path, pos: [f64; 2]) -> bool {
+pub fn patch_desktop_lyrics_pos_on_exit(path: &Path, pos: [f64; 2]) -> bool {
     let Ok(contents) = fs::read_to_string(path) else {
         return false;
     };
@@ -532,6 +529,27 @@ pub struct SettingsGlobal {
 }
 
 impl Global for SettingsGlobal {}
+
+/// 上层副作用观察者（Phase B1 拆分反转）：设置域对外派发的两个方向都经它。
+/// 播放/扫描接口、电源管理、桌面歌词、设置健康度镜像都是上层 Global，member
+/// 无法直接命名——启动时由 bin 注册一次（见 app.rs）；未注册时（纯 member
+/// 测试）这些副作用整体跳过。
+pub struct SettingsSideEffects {
+    /// watcher 应用 outcome 后的 diff 派发：`(cx, 旧设置, 新设置, 本次健康度)`。
+    /// 新设置只读；调用约定——`apply_settings_outcome` 在把 `new` 赋给
+    /// `current` 之前调用。`Corrupt` 分支以 `(current, current)` 传入，
+    /// diff 天然无变化、只有健康度镜像生效。
+    pub on_outcome_applied: fn(&mut App, &Settings, &Settings, SettingsHealth),
+    /// `save_settings` 的实时推送（无条件、无旧值语义）：设置一翻就要同时
+    /// 推给播放/扫描接口并停掉音频缓存在途下载。
+    pub on_saved: fn(&mut App, &Settings),
+}
+
+static SIDE_EFFECTS: OnceLock<SettingsSideEffects> = OnceLock::new();
+
+pub fn register_side_effects(f: SettingsSideEffects) {
+    let _ = SIDE_EFFECTS.set(f);
+}
 
 /// 发布 [`SettingsGlobal`] 并 watch 设置文件所在目录，使手工编辑的
 /// `settings.json` 能被实时重读。设置文件的读取/解析已在别处完成：启动预取
@@ -636,44 +654,8 @@ fn apply_settings_outcome(
     current: &mut Settings,
     outcome: SettingsLoadOutcome,
 ) {
-    use crate::ui::models::Models;
-
-    let next_health = match outcome {
+    let _next_health = match outcome {
         SettingsLoadOutcome::Loaded(settings) => {
-            // 把外部编辑派发给播放线程与扫描器；save_settings 自己会推送，
-            // 且它的 reload diff 是空的
-            if current.playback != settings.playback && cx.has_global::<PlaybackInterface>() {
-                cx.global::<PlaybackInterface>()
-                    .update_settings(settings.playback.clone());
-            }
-            if current.scanning != settings.scanning && cx.has_global::<ScanInterface>() {
-                cx.global::<ScanInterface>()
-                    .update_settings(settings.scanning.clone());
-            }
-            // prevent_idle 不在播放线程的 SettingsChanged 消费路径里：
-            // 电源管理器需要自己那条 diff 推送，否则手工改的
-            // settings.json 要等到重启才生效。
-            if current.playback.prevent_idle != settings.playback.prevent_idle
-                && cx.has_global::<crate::power::PowerManager>()
-            {
-                let power = cx.global::<crate::power::PowerManager>().clone();
-                power.set_prevent_idle(cx, settings.playback.prevent_idle);
-            }
-            // desktop_lyrics 同样不在播放线程的 SettingsChanged 消费路径里：
-            // 悬浮窗实态由 desktop_lyrics 模块自持，手编设置位后若不推送，
-            // 开关按钮与窗口实态各执一词（位=true 而窗不存在）。设置位与
-            // 位置都由调用方带入——本函数跑在 Settings 实体自身的 update
-            // 闭包内，被调函数里不得再 read/update 该实体（重入 panic）。
-            // 注意 pos 只在开关位翻转触发 open 时被消费：窗口开着时其自身
-            // 位置即权威，手编仅改 pos 不会重定位已开的悬浮窗（重启或关开
-            // 生效）——有意取舍，不是接线遗漏。
-            if current.interface.desktop_lyrics != settings.interface.desktop_lyrics
-                && cx.has_global::<crate::ui::desktop_lyrics::DesktopLyricsState>()
-            {
-                let on = settings.interface.desktop_lyrics;
-                let pos = settings.interface.desktop_lyrics_pos;
-                crate::ui::desktop_lyrics::apply_enabled(cx, on, pos);
-            }
             // 音频缓存开关同样不在播放线程的 SettingsChanged 消费路径里：
             // 手编 settings.json 后必须自己推给媒体层，否则要等重启。
             #[cfg(feature = "online_sources")]
@@ -684,6 +666,12 @@ fn apply_settings_outcome(
                     );
                 }
             }
+            // 上层副作用（播放/扫描接口 diff、电源管理、桌面歌词、设置健康度
+            // 镜像）经启动时注册的观察者派发：这些都是上层 Global，member
+            // 无法直接命名（Phase B1 拆分反转，注册点在 app.rs）。
+            if let Some(se) = SIDE_EFFECTS.get() {
+                (se.on_outcome_applied)(cx, current, &settings, SettingsHealth::Ok);
+            }
             // 内容相同的 reload（我们自己保存的回声、notify 风暴）不得
             // 级联触发全应用的 refresh_windows 观察者
             let changed = *current != settings;
@@ -693,18 +681,20 @@ fn apply_settings_outcome(
             }
             SettingsHealth::Ok
         }
-        SettingsLoadOutcome::Corrupt { path, .. } => SettingsHealth::Corrupt { path },
-    };
-
-    if cx.has_global::<Models>() {
-        let health = cx.global::<Models>().settings_health.clone();
-        health.update(cx, |h, cx| {
-            if *h != next_health {
-                *h = next_health;
-                cx.notify();
+        SettingsLoadOutcome::Corrupt { path, .. } => {
+            // 健康度镜像在 Corrupt 分支同样要走（镜像翻红让 UI 得知）；接口
+            // diff 以 (current, current) 传入即天然无变化、只有健康度镜像生效。
+            if let Some(se) = SIDE_EFFECTS.get() {
+                (se.on_outcome_applied)(
+                    cx,
+                    current,
+                    current,
+                    SettingsHealth::Corrupt { path: path.clone() },
+                );
             }
-        });
-    }
+            SettingsHealth::Corrupt { path }
+        }
+    };
 }
 
 #[cfg(test)]

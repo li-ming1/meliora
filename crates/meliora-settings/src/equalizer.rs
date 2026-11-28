@@ -1,11 +1,29 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::playback::dsp::equalizer::{
-    MAX_FREQUENCY, MAX_GAIN_DB, MAX_Q, MIN_FREQUENCY, MIN_Q, clamp_finite,
-};
-
 /// 均衡器频段的最大数量。
 pub const MAX_EQ_BANDS: usize = 16;
+
+// 频段取值域：设置层校验与播放层 DSP 共用，唯一属主在设置侧（类型与钳位的
+// 定义点），播放层经 crate::settings 反向导入。Phase B1 拆分自
+// playback/dsp/equalizer.rs（原注释随迁）。
+pub const MIN_FREQUENCY: f64 = 10.0;
+/// 计算系数时还会进一步钳位到 0.45 × 采样率。
+pub const MAX_FREQUENCY: f64 = 30_000.0;
+pub const MAX_GAIN_DB: f64 = 24.0;
+pub const MIN_Q: f64 = 0.1;
+pub const MAX_Q: f64 = 40.0;
+
+/// 有限值钳位到区间内，非有限值（NaN/±inf，只会来自损坏的设置文件）回落。
+/// 播放层 DSP 的 cook 路径用的也是这一条——原先有两份逐字相同的副本，
+/// Phase B1 起由这里统一供给。
+#[inline]
+pub fn clamp_finite(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        fallback
+    }
+}
 
 /// 单个均衡器频段的滤波器类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -39,7 +57,7 @@ impl EqBandKind {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EqBandSettings {
-    #[serde(deserialize_with = "crate::settings::deserialize_lenient")]
+    #[serde(deserialize_with = "crate::deserialize_lenient")]
     pub kind: EqBandKind,
     /// 中心/转折频率，单位 Hz。
     pub frequency: f64,

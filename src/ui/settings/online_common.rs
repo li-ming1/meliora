@@ -9,7 +9,6 @@ use gpui::{
 };
 
 use crate::{
-    settings::SettingsGlobal,
     ui::components::managed_image::queue_orphan_tile_drop,
     ui::{
         components::{
@@ -21,6 +20,7 @@ use crate::{
     },
 };
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_settings::SettingsGlobal;
 
 /// 轮询循环在放弃（按码失效处理）之前能容忍的连续传输失败次数——网络断了不能让
 /// 循环空转到永远。

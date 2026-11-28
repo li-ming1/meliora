@@ -11,11 +11,12 @@ use tokio::sync::{
 };
 
 use super::*;
+use crate::library::scan::record::ScanRecord;
 pub(crate) use crate::test_support::{
     add_track_to_playlist, count_rows, create_test_pool, insert_metadata,
     register_test_media_providers, track_metadata,
 };
-use crate::{library::scan::record::ScanRecord, settings::scan::ScanSettings};
+use meliora_settings::scan::ScanSettings;
 pub(crate) use meliora_test_support::TestDir;
 
 pub fn scan_settings(root: Utf8PathBuf) -> ScanSettings {

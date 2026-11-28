@@ -29,7 +29,6 @@ use std::sync::Arc;
 
 use crate::{
     playback::interface::PlaybackInterface,
-    settings::{SettingsGlobal, save_settings},
     ui::{
         components::icons::{CROSS, icon},
         lyrics::{Lyrics, lerp_color, lrc::LrcLine, word_progress},
@@ -37,6 +36,7 @@ use crate::{
         theme::Theme,
     },
 };
+use meliora_settings::{SettingsGlobal, save_settings};
 
 const WIDTH: f32 = 720.0;
 /// 画布高度：两行 30px 歌词（超宽行折行后药丸 ~90-110px）完整放下。窗口

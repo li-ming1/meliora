@@ -1,6 +1,5 @@
 use crate::{
     power::PowerManager,
-    settings::{Settings, SettingsGlobal},
     ui::components::{
         checkbox::checkbox,
         label::{Label, label},
@@ -13,6 +12,7 @@ use gpui::{
     AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, div, px,
 };
+use meliora_settings::{Settings, SettingsGlobal};
 
 use super::debounced_save::DebouncedSave;
 
@@ -30,7 +30,7 @@ fn toggle_row(
     title: impl Into<SharedString>,
     subtext: Option<SharedString>,
     checked: bool,
-    toggle: fn(&mut crate::settings::playback::PlaybackSettings),
+    toggle: fn(&mut meliora_settings::playback::PlaybackSettings),
 ) -> Label {
     let mut row = label(label_id, title);
     if let Some(subtext) = subtext {

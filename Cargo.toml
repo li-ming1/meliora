@@ -10,7 +10,7 @@ categories = ["multimedia::audio"]
 # Phase 0 spike（2026-11-28）：基础域 + 测试支撑件先拆为 member，验证
 # i18n 多 manifest 生成/feature 透传/patch 继承后，再按路线图继续拆分。
 [workspace]
-members = ["crates/meliora-core", "crates/meliora-test-support"]
+members = ["crates/meliora-core", "crates/meliora-settings", "crates/meliora-test-support"]
 
 [features]
 console = ["dep:console-subscriber", "tokio/tracing"]
@@ -25,10 +25,10 @@ atlas-probe = []
 # cache, online-aware queue items. Enabled by each provider feature below.
 # 其门控代码（media/http_source.rs 的 shared_http_client 等，现居 meliora-core）
 # 无条件引用 zed-reqwest，故根与 member 两侧的 feature 都必须自持该依赖。
-online_sources = ["dep:zed-reqwest", "meliora-core/online_sources"]
+online_sources = ["dep:zed-reqwest", "meliora-core/online_sources", "meliora-settings/online_sources"]
 # kugou 的协议本体（md-5/num-bigint-dig/zed-reqwest）已随 kugou/session_io
 # 迁入 meliora-core，根侧只剩 qrcode（ui/online_common 的登录二维码渲染）。
-kugou = ["online", "online_sources", "dep:qrcode", "meliora-core/kugou"]
+kugou = ["online", "online_sources", "dep:qrcode", "meliora-core/kugou", "meliora-settings/kugou"]
 # 测试分配守卫（playback/tests/alloc_guard 的两个零分配不变量测试 + symphonia
 # 豁免钩子）随本 feature 编译；不带它的测试轮自动跳过这两条，生产/CI 零足迹。
 # 全量测试闸命令 = --features kugou,atlas-probe,alloc-guard。
@@ -39,6 +39,9 @@ default = []
 # 基础域 member：根 bin 无条件依赖（RUNTIME/paths/media/devices/…），kugou/
 # online_sources feature 经 `meliora-core/kugou` 透传（见 [features] 注释）。
 meliora-core = { path = "crates/meliora-core" }
+# 设置域 member（Phase B1）：watcher/持久化/校验住这里，watcher 的上层副作用
+# 派发经 register_side_effects 反转给 bin（见 app.rs）。
+meliora-settings = { path = "crates/meliora-settings" }
 anyhow = "1"
 audioadapter-buffers = "5"
 async-compression = { version = "0.4", features = ["zlib", "tokio"] }

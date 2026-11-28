@@ -7,14 +7,6 @@ use gpui::{
 };
 
 use crate::{
-    settings::{
-        SettingsGlobal,
-        interface::{
-            DEFAULT_GRID_MIN_ITEM_WIDTH, MAX_GRID_MIN_ITEM_WIDTH, MIN_GRID_MIN_ITEM_WIDTH,
-            StartupLibraryView, clamp_grid_min_item_width,
-        },
-        save_settings,
-    },
     ui::command_palette::OpenPalette,
     ui::components::{
         button::{ButtonIntent, ButtonStyle, button},
@@ -27,6 +19,14 @@ use crate::{
     ui::design::{SPACE_LG, SPACE_SM},
     ui::global_actions::OpenThemeFolder,
     ui::theme::{ThemeOption, ThemeOptionsGlobal},
+};
+use meliora_settings::{
+    SettingsGlobal,
+    interface::{
+        DEFAULT_GRID_MIN_ITEM_WIDTH, MAX_GRID_MIN_ITEM_WIDTH, MIN_GRID_MIN_ITEM_WIDTH,
+        StartupLibraryView, clamp_grid_min_item_width,
+    },
+    save_settings,
 };
 
 use super::debounced_save::DebouncedSave;
@@ -91,9 +91,9 @@ fn available_languages() -> &'static [LanguageOption] {
 /// 写入都走这里；网格宽度滑块改为直接写入，这样拖拽时不会每个 tick 都保存或重绘
 /// （见它的 `on_change`）。
 fn update_interface_settings(
-    settings: &Entity<crate::settings::Settings>,
+    settings: &Entity<meliora_settings::Settings>,
     cx: &mut App,
-    update: impl FnOnce(&mut crate::settings::interface::InterfaceSettings),
+    update: impl FnOnce(&mut meliora_settings::interface::InterfaceSettings),
 ) {
     settings.update(cx, move |settings, cx| {
         update(&mut settings.interface);
@@ -111,7 +111,7 @@ fn toggle_row(
     title: impl Into<SharedString>,
     subtext: impl Into<SharedString>,
     checked: bool,
-    toggle: fn(&mut crate::settings::interface::InterfaceSettings),
+    toggle: fn(&mut meliora_settings::interface::InterfaceSettings),
 ) -> Label {
     label(label_id, title)
         .subtext(subtext)
@@ -124,7 +124,7 @@ fn toggle_row(
 }
 
 pub struct InterfaceSettings {
-    settings: Entity<crate::settings::Settings>,
+    settings: Entity<meliora_settings::Settings>,
     theme_options: Entity<Vec<ThemeOption>>,
     save_debounce: DebouncedSave,
 }
@@ -152,7 +152,7 @@ impl InterfaceSettings {
     fn update_interface(
         &self,
         cx: &mut App,
-        update: impl FnOnce(&mut crate::settings::interface::InterfaceSettings),
+        update: impl FnOnce(&mut meliora_settings::interface::InterfaceSettings),
     ) {
         update_interface_settings(&self.settings, cx, |interface| {
             update(interface);

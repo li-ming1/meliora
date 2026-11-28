@@ -7,13 +7,10 @@ use std::sync::{
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{debug, error, info, trace_span, warn};
 
-use crate::{
-    playback::{
-        dsp::{equalizer::EqualizerProcessor, spectrum::SpectrumTap},
-        events::PlaybackEvent,
-        thread::media_controller::{CompleteMetadata, OpenPurpose, PreparedMedia},
-    },
-    settings::{equalizer::EqualizerSettings, playback::PlaybackSettings},
+use crate::playback::{
+    dsp::{equalizer::EqualizerProcessor, spectrum::SpectrumTap},
+    events::PlaybackEvent,
+    thread::media_controller::{CompleteMetadata, OpenPurpose, PreparedMedia},
 };
 use meliora_core::{
     devices::{
@@ -27,6 +24,7 @@ use meliora_core::{
         traits::MediaStream,
     },
 };
+use meliora_settings::{equalizer::EqualizerSettings, playback::PlaybackSettings};
 
 use super::device_controller::{DeviceController, DeviceError};
 use super::media_controller::MediaController;
@@ -1653,8 +1651,8 @@ enum DecodeStepResult {
 mod tests {
     use super::*;
     use crate::playback::thread::spectrum_tap;
-    use crate::settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
     use meliora_core::devices::channels::{ChannelLayout, ChannelPosition};
+    use meliora_settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
 
     fn sine(frequency: f64, frames: usize, sample_rate: f64) -> Vec<f64> {
         (0..frames)

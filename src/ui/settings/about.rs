@@ -18,7 +18,6 @@ use gpui::SharedString;
 
 #[cfg(feature = "online")]
 use crate::{
-    settings::{SettingsGlobal, save_settings},
     ui::components::{
         button::{ButtonIntent, ButtonStyle, button},
         checkbox::checkbox,
@@ -26,12 +25,13 @@ use crate::{
     },
     updater::{CheckSource, UpdateFailureStage, UpdateStatus, UpdaterGlobal},
 };
+use meliora_settings::{SettingsGlobal, save_settings};
 
 pub struct AboutSettings {
     /// settings.json 实体——更新开关的来源（仅 `online` 构建；没有更新器时这一页
     /// 本身无状态）。
     #[cfg(feature = "online")]
-    settings: Entity<crate::settings::Settings>,
+    settings: Entity<meliora_settings::Settings>,
 }
 
 impl AboutSettings {
@@ -76,7 +76,7 @@ impl AboutSettings {
     fn update_update_settings(
         &self,
         cx: &mut App,
-        update: impl FnOnce(&mut crate::settings::update::UpdateSettings),
+        update: impl FnOnce(&mut meliora_settings::update::UpdateSettings),
     ) {
         self.settings.update(cx, move |settings, cx| {
             update(&mut settings.update);
@@ -93,7 +93,7 @@ impl AboutSettings {
         title: impl Into<SharedString>,
         subtext: impl Into<SharedString>,
         checked: bool,
-        toggle: fn(&mut crate::settings::update::UpdateSettings),
+        toggle: fn(&mut meliora_settings::update::UpdateSettings),
     ) -> Label {
         label(label_id, title)
             .subtext(subtext)

@@ -3,10 +3,8 @@ use gpui::{App, Entity, Global};
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tracing::error;
 
-use crate::{
-    library::playlist::{PlaylistEvent, PlaylistInfoTransfer},
-    settings::scan::{MissingFolderPolicy, ScanSettings},
-};
+use crate::library::playlist::{PlaylistEvent, PlaylistInfoTransfer};
+use meliora_settings::scan::{MissingFolderPolicy, ScanSettings};
 
 #[derive(Debug, PartialEq, Clone)]
 pub enum ScanEvent {

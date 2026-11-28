@@ -1,17 +1,15 @@
 use std::time::Duration;
 
-use crate::{
-    settings::{Settings, SettingsGlobal, replaygain::ReplayGainMode, save_settings},
-    ui::components::{
-        icons::{ADJUSTMENTS, icon},
-        labeled_slider::labeled_slider,
-        popover::{PopoverPosition, popover},
-        segmented_control::segmented_control,
-        tooltip::build_tooltip,
-    },
+use crate::ui::components::{
+    icons::{ADJUSTMENTS, icon},
+    labeled_slider::labeled_slider,
+    popover::{PopoverPosition, popover},
+    segmented_control::segmented_control,
+    tooltip::build_tooltip,
 };
 use cntp_i18n::tr;
 use gpui::{Task, prelude::FluentBuilder, *};
+use meliora_settings::{Settings, SettingsGlobal, replaygain::ReplayGainMode, save_settings};
 
 use super::{observe_notify, playback_toggle_button};
 use crate::ui::design::ICON_SM;

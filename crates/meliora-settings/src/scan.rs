@@ -20,7 +20,7 @@ pub struct ScanSettings {
     // `retrieve_default_paths`）。只有该键缺失时才运行，失败时返回空表也无害。
     #[serde(default = "retrieve_default_paths")]
     pub paths: Vec<Utf8PathBuf>,
-    #[serde(default, deserialize_with = "crate::settings::deserialize_lenient")]
+    #[serde(default, deserialize_with = "crate::deserialize_lenient")]
     pub missing_folder_policy: MissingFolderPolicy,
     #[serde(default)]
     pub slow_disk_mode: bool,

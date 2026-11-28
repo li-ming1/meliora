@@ -36,8 +36,9 @@ use super::{
     scanner::{ActiveCommandContext, ActiveCommandOutcome},
     watch::WatcherState,
 };
-use crate::{library::scan::database::artists::TrackArtistRow, settings::scan::ScanSettings};
+use crate::library::scan::database::artists::TrackArtistRow;
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_settings::scan::ScanSettings;
 
 const BATCH_SIZE: usize = 50;
 

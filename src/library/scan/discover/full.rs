@@ -17,19 +17,17 @@ use tokio::{
 };
 use tracing::error;
 
-use crate::{
-    library::scan::{
-        discover::{
-            DirectoryReadPolicy, DiscoverAction, DiscoveredPath, FoldedIndex,
-            FolderArtObservations, PendingDirectoryRead, Relocation, apply_relocation,
-            canonicalize_or_keep, classify_from_folded, delete_tracks, fold_excluded_roots,
-            is_under_excluded, missing_paths, schedule_directory_read,
-        },
-        fs_case::{fold_path, same_file},
-        record::ScanRecord,
+use crate::library::scan::{
+    discover::{
+        DirectoryReadPolicy, DiscoverAction, DiscoveredPath, FoldedIndex, FolderArtObservations,
+        PendingDirectoryRead, Relocation, apply_relocation, canonicalize_or_keep,
+        classify_from_folded, delete_tracks, fold_excluded_roots, is_under_excluded, missing_paths,
+        schedule_directory_read,
     },
-    settings::scan::ScanSettings,
+    fs_case::{fold_path, same_file},
+    record::ScanRecord,
 };
+use meliora_settings::scan::ScanSettings;
 
 fn build_folded_index(records: &FxHashMap<Utf8PathBuf, SystemTime>) -> FoldedIndex {
     let mut index = FoldedIndex::with_capacity_and_hasher(records.len(), Default::default());

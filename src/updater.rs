@@ -19,8 +19,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
-use crate::settings::SettingsGlobal;
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_settings::SettingsGlobal;
 
 const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/li-ming1/meliora/releases/latest";

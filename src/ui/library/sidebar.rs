@@ -8,11 +8,11 @@ use gpui::{
 use gpui::InteractiveElement;
 use std::time::{Duration, Instant};
 
-use crate::settings::{Settings, SettingsGlobal, save_settings};
+use meliora_settings::{Settings, SettingsGlobal, save_settings};
 
-use crate::settings::storage::DEFAULT_SIDEBAR_WIDTH;
 use crate::ui::constants::COLLAPSED_SIDEBAR_WIDTH;
 use crate::ui::scroll_follow::ease_out_cubic;
+use crate::ui::storage::DEFAULT_SIDEBAR_WIDTH;
 use crate::ui::theme::LIGHT_THEME_ID;
 use crate::ui::util::two_column_enabled;
 

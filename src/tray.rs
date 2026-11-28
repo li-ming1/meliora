@@ -39,10 +39,10 @@ use gpui::{AnyWindowHandle, App, Entity, Window};
 
 use crate::{
     playback::{interface::PlaybackInterface, thread::PlaybackState},
-    settings::SettingsGlobal,
     ui::models::{CurrentTrack, Models, PlaybackInfo},
 };
 use meliora_core::media::metadata::Metadata;
+use meliora_settings::SettingsGlobal;
 
 /// 平台壳（图标/菜单/tooltip）事件 → 应用侧命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

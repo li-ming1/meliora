@@ -5,10 +5,8 @@ use gpui::{
     Window, deferred, div, prelude::FluentBuilder, px,
 };
 
-use crate::{
-    settings::storage::DEFAULT_SIDEBAR_WIDTH,
-    ui::{components::icons::icon, design::ICON_MD, theme::Theme},
-};
+use crate::ui::storage::DEFAULT_SIDEBAR_WIDTH;
+use crate::ui::{components::icons::icon, design::ICON_MD, theme::Theme};
 
 /// 可选携带交互状态的 `T`：在需要元素状态的东西（例如 `Sidebar::id`）出现之前是普通变体，
 /// 之后是 `Stateful`。

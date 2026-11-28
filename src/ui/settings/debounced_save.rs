@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gpui::{Context, Entity};
 
-use crate::settings::{Settings, save_settings};
+use meliora_settings::{Settings, save_settings};
 
 /// 拖拽滑块用的后沿防抖（equalizer-view 的同一套模式）：每次 tick 递增代号并安排
 /// 一次约 300ms 后的保存，于是 `save_settings`——以及它做的

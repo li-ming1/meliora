@@ -7,32 +7,27 @@ mod table_item;
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use crate::ui::design::ICON_SM;
-use crate::{
-    settings::{
-        SettingsGlobal,
-        interface::clamp_grid_min_item_width,
-        storage::{TableSettings, TableSortSetting, TableViewModeSetting},
+use crate::ui::storage::{TableSettings, TableSortSetting, TableViewModeSetting};
+use crate::ui::{
+    app::Pool,
+    caching::meliora_cache,
+    components::{
+        context::context,
+        drag_drop::DragPreview,
+        icons::{CHEVRON_DOWN, CHEVRON_UP, icon},
+        menu::{menu, menu_check_item},
+        scrollbar::{ScrollbarAxis, floating_scrollbar},
+        table::table_data::TABLE_HEADER_HEIGHT,
+        uniform_grid::uniform_grid,
     },
-    ui::{
-        app::Pool,
-        caching::meliora_cache,
-        components::{
-            context::context,
-            drag_drop::DragPreview,
-            icons::{CHEVRON_DOWN, CHEVRON_UP, icon},
-            menu::{menu, menu_check_item},
-            scrollbar::{ScrollbarAxis, floating_scrollbar},
-            table::table_data::TABLE_HEADER_HEIGHT,
-            uniform_grid::uniform_grid,
-        },
-        models::Models,
-        theme::Theme,
-        util::{create_or_retrieve_view, prune_views},
-    },
+    models::Models,
+    theme::Theme,
+    util::{create_or_retrieve_view, prune_views},
 };
 use column_resize_handle::column_resize_handle;
 use gpui::{prelude::FluentBuilder, *};
 use indexmap::IndexMap;
+use meliora_settings::{SettingsGlobal, interface::clamp_grid_min_item_width};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use table_data::{
     Column, ColumnReorderDrag, DEFAULT_COLUMN_WIDTH, GridContext, MIN_COLUMN_WIDTH,

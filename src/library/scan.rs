@@ -17,8 +17,8 @@ use sqlx::SqlitePool;
 use tokio::sync::mpsc::{UnboundedReceiver, channel, unbounded_channel};
 use tracing::error;
 
-use crate::settings::scan::ScanSettings;
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_settings::scan::ScanSettings;
 
 pub use control::{MissingFolderDecision, ScanEvent, ScanInterface};
 

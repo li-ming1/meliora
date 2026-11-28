@@ -6,9 +6,9 @@ use std::{
     time::Duration,
 };
 
-use crate::settings::SettingsGlobal;
 use gpui::{App, AppContext, AsyncApp, Entity, EventEmitter, Global, Rgba, rgb, rgba};
 use meliora_core::sync::RecoveredRwLock;
+use meliora_settings::SettingsGlobal;
 use notify::{Event, RecursiveMode, Watcher};
 use serde::{
     Deserialize, Deserializer,

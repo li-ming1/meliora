@@ -31,7 +31,7 @@ use super::{
     disk,
     record::ScanRecord,
 };
-use crate::settings::scan::ScanSettings;
+use meliora_settings::scan::ScanSettings;
 
 pub(super) struct ActiveScan {
     pub(super) scan_record: Arc<Mutex<ScanRecord>>,

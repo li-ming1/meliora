@@ -64,6 +64,9 @@ static FLUSH_INFLIGHT: AtomicUsize = AtomicUsize::new(0);
 static FLUSH_DONE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 /// 退出路径等在途 flush 清零的上限：超时 warn 放行——不为一行收听统计
 /// 拖死退出。
+// 仅 plain（非 test）面的硬阀门退出分支使用；test 面该分支 cfg 掉后
+// 本条与 drain 会出 dead_code 告警（Phase B1 的双面盲区形态，同 R32 先例）。
+#[cfg_attr(test, allow(dead_code))]
 const FLUSH_EXIT_WAIT: Duration = Duration::from_millis(500);
 
 /// 在 UI 线程之外持久化已完成的行；空批次是空操作。spawn 计入在途计数，
@@ -110,6 +113,7 @@ fn wait_inflight_flushes(timeout: Duration) {
 /// 丢失。刻意同步等待（Condvar 而非 tokio Notify）：exit(70) 的探针任务
 /// 本来就跑在 RUNTIME 上，再 block_on 进运行时会 panic；清零由 RUNTIME
 /// 的另一个工作线程完成并经条件变量唤醒（多线程运行时，2 个 worker）。
+#[cfg_attr(test, allow(dead_code))]
 pub fn drain_inflight_flushes_for_exit() {
     wait_inflight_flushes(FLUSH_EXIT_WAIT);
 }

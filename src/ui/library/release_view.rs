@@ -879,7 +879,7 @@ enum FollowTarget {
 impl Render for ReleaseView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx
-            .global::<crate::settings::SettingsGlobal>()
+            .global::<meliora_settings::SettingsGlobal>()
             .model
             .read(cx);
         let reduced_motion = settings.interface.reduced_motion;
@@ -948,7 +948,7 @@ impl Render for ReleaseView {
                                         cx.global::<PlaybackInfo>().playback_state.read(cx)
                                             == &PlaybackState::Playing;
                                     let two_column = cx
-                                        .global::<crate::settings::SettingsGlobal>()
+                                        .global::<meliora_settings::SettingsGlobal>()
                                         .model
                                         .read(cx)
                                         .interface

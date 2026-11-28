@@ -2,20 +2,18 @@ use cntp_i18n::tr;
 use gpui::*;
 use prelude::FluentBuilder;
 
-use crate::{
-    settings::storage::DEFAULT_QUEUE_WIDTH,
-    ui::{
-        components::{
-            icons::CROSS,
-            nav_button::nav_button,
-            resizable::{ResizeEdge, resizable},
-            tooltip::build_tooltip,
-        },
-        lyrics::Lyrics,
-        models::Models,
-        queue::Queue,
-        theme::Theme,
+use crate::ui::storage::DEFAULT_QUEUE_WIDTH;
+use crate::ui::{
+    components::{
+        icons::CROSS,
+        nav_button::nav_button,
+        resizable::{ResizeEdge, resizable},
+        tooltip::build_tooltip,
     },
+    lyrics::Lyrics,
+    models::Models,
+    queue::Queue,
+    theme::Theme,
 };
 
 // ─── RightSidebar 组件 ─────────────────────────────────────────────────

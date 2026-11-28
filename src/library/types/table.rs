@@ -12,7 +12,7 @@ use super::{
     Album, ArtistWithCounts, DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR,
     DATE_PRECISION_YEAR_MONTH, DBString, Track,
 };
-use crate::settings::storage::TableSettings;
+use crate::ui::storage::TableSettings;
 use crate::{
     library::db::{self, AlbumSortMethod, ArtistSortMethod, TrackSortMethod},
     ui::{
@@ -1195,5 +1195,68 @@ mod bench {
             );
         }
         clear_row_cache(track_row_cache());
+    }
+}
+
+/// settings 持久化层的旧键迁移测试（Phase B1 自 meliora-settings member
+/// 迁入：被测迁移逻辑依赖 Album/AlbumColumn 与 TableData trait，这些类型
+/// 住在本 crate，member 测试够不着）。
+#[cfg(test)]
+mod legacy_table_settings_migration_tests {
+    use std::collections::HashMap;
+
+    #[test]
+    fn load_or_default_migrates_legacy_locale_dependent_table_settings() {
+        use super::{Album, AlbumColumn};
+        use crate::ui::components::table::table_data::{Column, TableData};
+
+        let dir = meliora_test_support::TestDir::new("meliora-settings-mig-test");
+        let path = dir.join("storage.json");
+        let storage = crate::ui::storage::Storage::new(path);
+
+        let legacy_key = <Album as TableData<AlbumColumn>>::get_table_name().to_string();
+        let display_name = |column: &AlbumColumn| column.get_column_name().to_string();
+        let stored = crate::ui::storage::StorageData {
+            table_settings: HashMap::from([
+                (
+                    legacy_key.clone(),
+                    crate::ui::storage::TableSettings {
+                        column_widths: HashMap::from([
+                            (display_name(&AlbumColumn::Title), 240.0),
+                            (display_name(&AlbumColumn::Artist), 180.0),
+                            // 解析不了的引用直接丢弃
+                            ("not-a-column".to_string(), 55.0),
+                        ]),
+                        column_order: vec![
+                            display_name(&AlbumColumn::Artist),
+                            display_name(&AlbumColumn::Title),
+                        ],
+                        hidden_columns: Vec::new(),
+                        view_mode: crate::ui::storage::TableViewModeSetting::List,
+                        sort: None,
+                    },
+                ),
+                // 表键对不上任何已知表的条目原样保留
+                (
+                    "made-up-table".to_string(),
+                    crate::ui::storage::TableSettings::default(),
+                ),
+            ]),
+            ..crate::ui::storage::StorageData::default()
+        };
+
+        storage.save(&stored);
+        let loaded = storage.load_or_default();
+
+        let migrated = loaded
+            .table_settings
+            .get("albums")
+            .expect("旧键应迁移到稳定表键");
+        assert_eq!(migrated.column_order, ["artist", "title"]);
+        assert_eq!(migrated.column_widths.get("title"), Some(&240.0));
+        assert_eq!(migrated.column_widths.get("artist"), Some(&180.0));
+        assert!(!migrated.column_widths.contains_key("not-a-column"));
+        assert!(!loaded.table_settings.contains_key(&legacy_key));
+        assert!(loaded.table_settings.contains_key("made-up-table"));
     }
 }

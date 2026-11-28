@@ -1,6 +1,6 @@
 //! 图表像素与均衡器参数空间之间的纯转换。
 
-use crate::playback::dsp::equalizer::{MAX_FREQUENCY, MAX_GAIN_DB, MAX_Q, MIN_FREQUENCY, MIN_Q};
+use meliora_settings::equalizer::{MAX_FREQUENCY, MAX_GAIN_DB, MAX_Q, MIN_FREQUENCY, MIN_Q};
 
 /// 图表 x 轴的频率范围，单位 Hz。
 pub const MIN_FREQ: f32 = 20.0;

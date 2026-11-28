@@ -4391,6 +4391,7 @@ dependencies = [
  "libc",
  "lofty",
  "meliora-core",
+ "meliora-settings",
  "meliora-test-support",
  "mimalloc",
  "mpris-server",
@@ -4475,6 +4476,23 @@ dependencies = [
  "url",
  "windows 0.62.2",
  "zed-reqwest",
+]
+
+[[package]]
+name = "meliora-settings"
+version = "0.0.8"
+dependencies = [
+ "camino",
+ "directories",
+ "gpui-unofficial",
+ "meliora-core",
+ "meliora-test-support",
+ "notify",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "windows 0.62.2",
 ]
 
 [[package]]

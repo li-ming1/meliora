@@ -10,7 +10,6 @@ use tracing::warn;
 
 use crate::{
     library::scan::ScanInterface,
-    settings::{Settings, SettingsGlobal, save_settings, scan::MissingFolderPolicy},
     ui::{
         components::{
             button::{ButtonIntent, ButtonStyle, button},
@@ -26,6 +25,7 @@ use crate::{
         theme::Theme,
     },
 };
+use meliora_settings::{Settings, SettingsGlobal, save_settings, scan::MissingFolderPolicy};
 
 use super::action_row;
 

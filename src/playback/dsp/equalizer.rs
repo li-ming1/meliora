@@ -2,14 +2,12 @@
 
 use std::f64::consts::PI;
 
-use crate::settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings, MAX_EQ_BANDS};
-
-pub const MIN_FREQUENCY: f64 = 10.0;
-/// 计算系数时还会进一步钳位到 0.45 × 采样率。
-pub const MAX_FREQUENCY: f64 = 30_000.0;
-pub const MAX_GAIN_DB: f64 = 24.0;
-pub const MIN_Q: f64 = 0.1;
-pub const MAX_Q: f64 = 40.0;
+// 取值域常量与 clamp_finite 唯一属主在设置侧（settings/equalizer.rs，Phase B1
+// 迁移）：类型与钳位的定义点在那边，播放层反向导入。
+use meliora_settings::equalizer::{
+    EqBandKind, EqBandSettings, EqualizerSettings, MAX_EQ_BANDS, MAX_FREQUENCY, MAX_GAIN_DB, MAX_Q,
+    MIN_FREQUENCY, MIN_Q, clamp_finite,
+};
 
 /// 48 kHz 下约 2.7 ms。
 const SUB_BLOCK_FRAMES: usize = 128;
@@ -21,17 +19,6 @@ const CROSSFADE_FRAMES: usize = SUB_BLOCK_FRAMES;
 const DENORMAL_THRESHOLD: f64 = 1e-30;
 /// 搜索合成响应峰值时所用的对数间隔采样点数。
 const COMP_GRID_POINTS: usize = 512;
-
-/// 有限值钳位到区间内，非有限值（NaN/±inf，只会来自损坏的设置文件）回落。设置层的
-/// `EqualizerSettings::sanitize` 用的就是这一条——它原先有一份逐字相同的副本。
-#[inline]
-pub(crate) fn clamp_finite(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
-    if value.is_finite() {
-        value.clamp(min, max)
-    } else {
-        fallback
-    }
-}
 
 /// 给定采样率下可用的最高频段频率：超过它，cookbook 公式就脱离稳定且准确的区间。
 fn frequency_ceiling(sample_rate: f64) -> f64 {

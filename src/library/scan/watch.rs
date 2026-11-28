@@ -15,13 +15,11 @@ use rustc_hash::FxHashSet;
 use tokio::{sync::mpsc::WeakSender, task::spawn_blocking};
 use tracing::{error, info, warn};
 
-use crate::{
-    library::scan::{
-        control::ScanCommand, decode::is_folder_art_name, discover::is_lyrics_sidecar_name,
-    },
-    settings::scan::ScanSettings,
+use crate::library::scan::{
+    control::ScanCommand, decode::is_folder_art_name, discover::is_lyrics_sidecar_name,
 };
 use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
+use meliora_settings::scan::ScanSettings;
 
 /// 合并成一批防抖事件的文件系统活动。
 const DEBOUNCE_WINDOW: Duration = Duration::from_secs(2);

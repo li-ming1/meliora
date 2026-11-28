@@ -9,27 +9,25 @@ use gpui::{
     SharedString, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
-use crate::{
-    settings::{Settings, SettingsGlobal, playback::OnlineQuality},
-    ui::{
-        components::{
-            button::{ButtonIntent, button},
-            checkbox::checkbox,
-            icons::{FOLDER, icon},
-            label::label,
-            section_header::section_header,
-            tooltip::build_tooltip,
-        },
-        settings::online_common::{
-            DownloadDirField, QrLogin, QrLoginHost, QrPhase, QrPoll, render_qr_modal,
-        },
-        theme::Theme,
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, button},
+        checkbox::checkbox,
+        icons::{FOLDER, icon},
+        label::label,
+        section_header::section_header,
+        tooltip::build_tooltip,
     },
+    settings::online_common::{
+        DownloadDirField, QrLogin, QrLoginHost, QrPhase, QrPoll, render_qr_modal,
+    },
+    theme::Theme,
 };
 use meliora_core::{
     kugou::{self, api::QrStatus},
     toasts::Toast,
 };
+use meliora_settings::{Settings, SettingsGlobal, playback::OnlineQuality};
 
 /// profile 拉取瞬态失败的补试上限：86fc0b8b49 的分区缓存让设置窗存活期内
 /// 不再重建实体，失败态此前会固化到重开设置窗；上限 3 次、间隔 10s 给网络

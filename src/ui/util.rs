@@ -9,12 +9,12 @@ use tracing::debug;
 
 use crate::{
     playback::{interface::PlaybackInterface, thread::PlaybackState},
-    settings::SettingsGlobal,
     ui::{
         components::icons::{VOLUME, VOLUME_OFF},
         models::PlaybackInfo,
     },
 };
+use meliora_settings::SettingsGlobal;
 
 /// 读取 `interface.reduced_motion`——动画降级的统一入口。
 ///

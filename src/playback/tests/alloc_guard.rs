@@ -1,6 +1,6 @@
 use crate::playback::thread::audio_engine::{AudioEngine, EngineCycleResult};
-use crate::settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
 use meliora_core::devices::dummy;
+use meliora_settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
 use meliora_test_support::{TestDir, alloc_guard::count_allocations};
 
 use super::harness::{

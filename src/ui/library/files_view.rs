@@ -20,7 +20,6 @@ use cntp_i18n::tr;
 
 use crate::{
     playback::interface::PlaybackInterface,
-    settings::SettingsGlobal,
     ui::{
         app::Pool,
         availability::{BATCH_ACTION_TICKET, available_paths},
@@ -33,6 +32,7 @@ use crate::{
         util::{create_or_retrieve_view, prune_views},
     },
 };
+use meliora_settings::SettingsGlobal;
 
 use file_row::{FileRowItem, ROW_HEIGHT};
 use loader::{collect_audio_recursive, load_dir_entries, queue_items_from_entries};

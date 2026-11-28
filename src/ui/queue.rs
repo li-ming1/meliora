@@ -1,7 +1,6 @@
 use crate::ui::design::ICON_SM;
 use crate::{
     playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState},
-    settings::SettingsGlobal,
     ui::{
         availability::is_track_path_available,
         components::{
@@ -33,6 +32,7 @@ use cntp_i18n::{tr, trn};
 use gpui::*;
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_settings::SettingsGlobal;
 use prelude::FluentBuilder;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{path::PathBuf, sync::Arc, time::Duration};

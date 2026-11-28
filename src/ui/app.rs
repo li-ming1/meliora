@@ -16,6 +16,7 @@ use gpui_platform::current_platform;
 use prelude::FluentBuilder;
 use tracing::{debug, error, info};
 
+use crate::ui::storage::{Storage, StorageData};
 use crate::{
     controllers::{init_pbc_task, register_pbc_event_handlers},
     library::{
@@ -27,10 +28,6 @@ use crate::{
         session_storage::PlaybackSessionStorageWorker, thread::PlaybackThread,
     },
     power::PowerManager,
-    settings::{
-        SettingsGlobal, setup_settings_with_outcome,
-        storage::{Storage, StorageData},
-    },
     ui::{
         assets::MelioraAssetSource,
         caching::MelioraImageCache,
@@ -43,6 +40,7 @@ use crate::{
 };
 use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 use meliora_core::{paths, toasts};
+use meliora_settings::{Settings, SettingsGlobal, SettingsHealth, setup_settings_with_outcome};
 
 use super::{
     about::about_dialog,
@@ -516,7 +514,7 @@ fn build_main_window(
         // 退出兜底：防抖窗口内最后一笔设置（含悬浮窗位置）同步落盘。
         cx.on_release(|_: &mut MainWindow, cx| {
             crate::ui::desktop_lyrics::close(cx);
-            crate::settings::flush_pending_settings();
+            meliora_settings::flush_pending_settings();
         })
         .detach();
 
@@ -630,7 +628,7 @@ pub fn run() -> anyhow::Result<()> {
     };
     let preload_settings = {
         let path = data_dir.join("settings.json");
-        meliora_core::RUNTIME.spawn_blocking(move || crate::settings::create_settings(&path))
+        meliora_core::RUNTIME.spawn_blocking(move || meliora_settings::create_settings(&path))
     };
     let preload_theme_options = {
         let path = data_dir.clone();
@@ -745,6 +743,13 @@ pub fn run() -> anyhow::Result<()> {
         meliora_core::RUNTIME
             .spawn(PlaybackSessionStorageWorker::new(session_file, queue_rx).run());
 
+        // settings watcher/save 的上层副作用派发（Phase B1 拆分反转）：member
+        // 无法命名上层 Global，启动时注册一次；watcher 应用 outcome 与
+        // save_settings 的实时推送都会回调。
+        meliora_settings::register_side_effects(meliora_settings::SettingsSideEffects {
+            on_outcome_applied: apply_settings_side_effects,
+            on_saved: push_settings_live,
+        });
         setup_settings_with_outcome(
             cx,
             data_dir.join("settings.json"),
@@ -1067,7 +1072,7 @@ pub fn run() -> anyhow::Result<()> {
 fn refresh_restored_online_urls(
     cx: &mut App,
     queue: &Arc<RwLock<Arc<Vec<QueueItemData>>>>,
-    playback: &crate::settings::playback::PlaybackSettings,
+    playback: &meliora_settings::playback::PlaybackSettings,
 ) {
     use crate::playback::queue::OnlineIdentity;
 
@@ -1168,6 +1173,76 @@ fn refresh_restored_online_urls(
         }
     })
     .detach();
+}
+
+/// `save_settings` 的实时推送段（Phase B1 拆分反转，从 member 的
+/// save_settings 逐字随迁）：无条件推给播放线程与扫描器——设置一翻就要
+/// 同时生效，不 diff 不等待。
+fn push_settings_live(cx: &mut App, settings: &Settings) {
+    let playback = cx.global::<PlaybackInterface>();
+    playback.update_settings(settings.playback.clone());
+
+    let scan = cx.global::<ScanInterface>();
+    scan.update_settings(settings.scanning.clone());
+}
+
+/// settings watcher 应用 outcome 时的上层副作用派发（Phase B1 拆分反转，从
+/// settings::apply_settings_outcome 逐字随迁）。全部块都在读上层 Global——
+/// member 无法直接命名，启动时经 `register_side_effects` 注册进来。
+/// 手编 settings.json 的各 diff 派发不都在播放线程的 SettingsChanged 消费
+/// 路径里（prevent_idle / desktop_lyrics / 音频缓存），需要自己那条推送，
+/// 否则要等重启才生效。
+fn apply_settings_side_effects(
+    cx: &mut App,
+    current: &Settings,
+    settings: &Settings,
+    health: SettingsHealth,
+) {
+    // 把外部编辑派发给播放线程与扫描器；save_settings 自己会推送，
+    // 且它的 reload diff 是空的
+    if current.playback != settings.playback && cx.has_global::<PlaybackInterface>() {
+        cx.global::<PlaybackInterface>()
+            .update_settings(settings.playback.clone());
+    }
+    if current.scanning != settings.scanning && cx.has_global::<ScanInterface>() {
+        cx.global::<ScanInterface>()
+            .update_settings(settings.scanning.clone());
+    }
+    // prevent_idle 不在播放线程的 SettingsChanged 消费路径里：
+    // 电源管理器需要自己那条 diff 推送，否则手工改的
+    // settings.json 要等到重启才生效。
+    if current.playback.prevent_idle != settings.playback.prevent_idle
+        && cx.has_global::<crate::power::PowerManager>()
+    {
+        let power = cx.global::<crate::power::PowerManager>().clone();
+        power.set_prevent_idle(cx, settings.playback.prevent_idle);
+    }
+    // desktop_lyrics 同样不在播放线程的 SettingsChanged 消费路径里：
+    // 悬浮窗实态由 desktop_lyrics 模块自持，手编设置位后若不推送，
+    // 开关按钮与窗口实态各执一词（位=true 而窗不存在）。设置位与
+    // 位置都由调用方带入——本函数跑在 Settings 实体自身的 update
+    // 闭包内，被调函数里不得再 read/update 该实体（重入 panic）。
+    // 注意 pos 只在开关位翻转触发 open 时被消费：窗口开着时其自身
+    // 位置即权威，手编仅改 pos 不会重定位已开的悬浮窗（重启或关开
+    // 生效）——有意取舍，不是接线遗漏。
+    if current.interface.desktop_lyrics != settings.interface.desktop_lyrics
+        && cx.has_global::<crate::ui::desktop_lyrics::DesktopLyricsState>()
+    {
+        let on = settings.interface.desktop_lyrics;
+        let pos = settings.interface.desktop_lyrics_pos;
+        crate::ui::desktop_lyrics::apply_enabled(cx, on, pos);
+    }
+    // 设置健康度镜像：Models 持一份 `SettingsHealth` 供 UI 消费（损坏横幅等），
+    // watcher 的每次应用（含 Corrupt 分支）都要同步翻色。
+    if cx.has_global::<Models>() {
+        let mirror = cx.global::<Models>().settings_health.clone();
+        mirror.update(cx, |h, cx| {
+            if *h != health {
+                *h = health;
+                cx.notify();
+            }
+        });
+    }
 }
 
 #[derive(Parser, Debug)]

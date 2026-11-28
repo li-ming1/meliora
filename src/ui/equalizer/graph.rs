@@ -8,17 +8,16 @@ use gpui::*;
 use palette::IntoColor;
 use tracing::error;
 
-use crate::{
-    playback::dsp::equalizer::{Biquad, MAX_GAIN_DB, band_response_db, omega},
-    settings::equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS},
-    ui::{
-        equalizer::mapping::{
-            CURVE_MAX_DB, CURVE_MIN_DB, DB_WINDOW, MAX_FREQ, MIN_FREQ, db_to_y, db_to_y_unclamped,
-            format_hz, freq_to_x, scroll_q, spectrum_db_to_y, x_to_freq, y_to_db,
-        },
-        theme::Theme,
+use crate::playback::dsp::equalizer::{Biquad, band_response_db, omega};
+use crate::ui::{
+    equalizer::mapping::{
+        CURVE_MAX_DB, CURVE_MIN_DB, DB_WINDOW, MAX_FREQ, MIN_FREQ, db_to_y, db_to_y_unclamped,
+        format_hz, freq_to_x, scroll_q, spectrum_db_to_y, x_to_freq, y_to_db,
     },
+    theme::Theme,
 };
+use meliora_settings::equalizer::MAX_GAIN_DB;
+use meliora_settings::equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS};
 
 type BandChangeHandler = dyn FnMut(usize, f64, f64, &mut App);
 type SelectHandler = dyn FnMut(Option<usize>, &mut App);

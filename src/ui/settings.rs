@@ -23,25 +23,24 @@ use gpui::{
     WindowHandle, WindowKind, WindowOptions, div, prelude::FluentBuilder, px,
 };
 
-use crate::{
-    settings::{Settings, SettingsGlobal, save_settings, storage::DEFAULT_SIDEBAR_WIDTH},
-    ui::{
-        components::{
-            button::{ButtonIntent, ButtonStyle, button},
-            icons::{ADJUSTMENTS, ALERT_CIRCLE, BOOKS, PLAY, RANKING, WORLD},
-            label::{Label, label},
-            scrollbar::{ScrollableHandle, floating_scrollbar},
-            sidebar::{sidebar, sidebar_item},
-            window_chrome::window_chrome,
-            window_header::header,
-        },
-        settings::{
-            about::AboutSettings, equalizer::EqualizerSettings, interface::InterfaceSettings,
-            library::LibrarySettings, playback::PlaybackSettings, stats::StatsSettings,
-        },
-        theme::Theme,
+use crate::ui::storage::DEFAULT_SIDEBAR_WIDTH;
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, ButtonStyle, button},
+        icons::{ADJUSTMENTS, ALERT_CIRCLE, BOOKS, PLAY, RANKING, WORLD},
+        label::{Label, label},
+        scrollbar::{ScrollableHandle, floating_scrollbar},
+        sidebar::{sidebar, sidebar_item},
+        window_chrome::window_chrome,
+        window_header::header,
     },
+    settings::{
+        about::AboutSettings, equalizer::EqualizerSettings, interface::InterfaceSettings,
+        library::LibrarySettings, playback::PlaybackSettings, stats::StatsSettings,
+    },
+    theme::Theme,
 };
+use meliora_settings::{Settings, SettingsGlobal, save_settings};
 
 #[cfg(feature = "kugou")]
 use crate::ui::settings::kugou::KugouSettings;
@@ -513,7 +512,7 @@ impl Render for SettingsWindow {
 pub(crate) fn update_playback_settings(
     settings: &Entity<Settings>,
     cx: &mut App,
-    update: impl FnOnce(&mut crate::settings::playback::PlaybackSettings),
+    update: impl FnOnce(&mut meliora_settings::playback::PlaybackSettings),
 ) {
     settings.update(cx, move |settings, cx| {
         update(&mut settings.playback);

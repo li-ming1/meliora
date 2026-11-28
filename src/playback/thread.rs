@@ -15,17 +15,15 @@ use tokio::sync::{
 };
 use tracing::{debug, error, info, warn};
 
-use crate::{
-    playback::{
-        dsp::spectrum::spectrum_tap, events::RepeatState, session_storage::PlaybackSessionData,
-    },
-    settings::{
-        equalizer::EqualizerSettings,
-        playback::PlaybackSettings,
-        replaygain::{ReplayGainAutoHint, ReplayGainMode, calculate_gain},
-    },
+use crate::playback::{
+    dsp::spectrum::spectrum_tap, events::RepeatState, session_storage::PlaybackSessionData,
 };
 use meliora_core::media::errors::PlaybackStartError;
+use meliora_settings::{
+    equalizer::EqualizerSettings,
+    playback::PlaybackSettings,
+    replaygain::{ReplayGainAutoHint, ReplayGainMode, calculate_gain},
+};
 
 use super::{
     events::{PlaybackCommand, PlaybackEvent},

@@ -551,12 +551,12 @@ impl Render for ArtistDetailView {
 
         let scroll_handle = self.scroll_handle.clone();
         let settings = cx
-            .global::<crate::settings::SettingsGlobal>()
+            .global::<meliora_settings::SettingsGlobal>()
             .model
             .read(cx);
         let full_width = settings.interface.effective_full_width();
         let two_column = settings.interface.two_column_library;
-        let grid_min_item_width = crate::settings::interface::clamp_grid_min_item_width(
+        let grid_min_item_width = meliora_settings::interface::clamp_grid_min_item_width(
             settings.interface.grid_min_item_width,
         );
 

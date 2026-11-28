@@ -18,11 +18,6 @@ use gpui::{
 
 use crate::{
     playback::interface::PlaybackInterface,
-    settings::{
-        Settings, SettingsGlobal,
-        equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS},
-        save_settings,
-    },
     ui::{
         components::{
             icons::{ALERT_CIRCLE, icon},
@@ -38,6 +33,11 @@ use crate::{
         models::PlaybackInfo,
         theme::Theme,
     },
+};
+use meliora_settings::{
+    Settings, SettingsGlobal,
+    equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS},
+    save_settings,
 };
 
 actions!(eq, [Dismiss]);

@@ -16,6 +16,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
+use crate::ui::storage::{
+    DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH, DEFAULT_LYRICS_FRACTION,
+    DEFAULT_QUEUE_WIDTH, DEFAULT_SIDEBAR_WIDTH, StorageData, TableSettings,
+};
 use crate::{
     library::{
         db::{self, LikedTrackSortMethod, PlaylistTrackSortMethod},
@@ -23,14 +27,6 @@ use crate::{
         types::{Album, Track},
     },
     playback::{events::RepeatState, queue::QueueItemData, thread::PlaybackState},
-    settings::{
-        SettingsGlobal,
-        interface::StartupLibraryView,
-        storage::{
-            DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH, DEFAULT_LYRICS_FRACTION,
-            DEFAULT_QUEUE_WIDTH, DEFAULT_SIDEBAR_WIDTH, StorageData, TableSettings,
-        },
-    },
     ui::{
         app::Pool,
         assets::db::clear_shrunk_thumb_cache,
@@ -40,10 +36,11 @@ use crate::{
     },
 };
 use meliora_core::media::metadata::Metadata;
+use meliora_settings::{SettingsGlobal, interface::StartupLibraryView};
 
 // SettingsHealth 已搬到 settings 层（它描述的是 settings.json 的状态）；
 // 这里再导出，供现有的 `ui::models::SettingsHealth` 使用者继续用。
-pub use crate::settings::SettingsHealth;
+pub use meliora_settings::SettingsHealth;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct ImageEvent(pub Arc<[u8]>);
@@ -259,7 +256,7 @@ pub fn build_models(
     let show_queue: Entity<bool> = cx.new(|_| storage_data.show_queue);
     let show_lyrics: Entity<bool> = cx.new(|_| storage_data.show_lyrics);
     let split_widths: std::collections::HashMap<String, Entity<Pixels>> = {
-        use crate::settings::storage::SPLIT_FRACTION_KEYS;
+        use crate::ui::storage::SPLIT_FRACTION_KEYS;
         SPLIT_FRACTION_KEYS
             .iter()
             .map(|key| {

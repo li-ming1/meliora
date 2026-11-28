@@ -4,11 +4,9 @@ use cntp_i18n::tr;
 use gpui::App;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::{
-    playback::{dsp::spectrum::SpectrumTapConsumer, events::RepeatState},
-    settings::{equalizer::EqualizerSettings, playback::PlaybackSettings},
-};
+use crate::playback::{dsp::spectrum::SpectrumTapConsumer, events::RepeatState};
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_settings::{equalizer::EqualizerSettings, playback::PlaybackSettings};
 
 use super::{
     events::{PlaybackCommand, PlaybackEvent},

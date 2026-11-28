@@ -10,11 +10,11 @@ use rand::{rng, seq::SliceRandom};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::{
-    playback::{events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData},
-    settings::playback::PlaybackSettings,
+use crate::playback::{
+    events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData,
 };
 use meliora_core::sync::RecoveredRwLock;
+use meliora_settings::playback::PlaybackSettings;
 // 唯一消费者 `current_display` 为 online_sources gated，与 queue.rs 里该类型
 // 的 gate 保持一致。use 树嵌套段上不能挂 `#[cfg]`（rustc 判为解析错误），
 // 故按全仓惯例拆为独立 use 语句。
@@ -1558,9 +1558,9 @@ mod tests {
         playback::{
             events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData,
         },
-        settings::playback::PlaybackSettings,
         test_support::TestDir,
     };
+    use meliora_settings::playback::PlaybackSettings;
 
     #[derive(Debug, Clone, PartialEq)]
     pub(super) struct QueueManagerState {

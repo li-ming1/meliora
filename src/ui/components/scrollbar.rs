@@ -14,8 +14,8 @@ use gpui::{
     px, quad, rgb, white,
 };
 
-use crate::settings::SettingsGlobal;
 use crate::ui::theme::Theme;
+use meliora_settings::SettingsGlobal;
 
 /// 绘制出来的滑块长度下限。
 const MIN_THUMB_LENGTH: Pixels = px(20.0);

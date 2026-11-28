@@ -22,7 +22,6 @@ mod library;
 mod logging;
 mod playback;
 mod power;
-mod settings;
 mod stats;
 #[cfg(test)]
 mod test_support;
@@ -1127,8 +1126,11 @@ fn spawn_memory_probe() {
                 );
                 if spawn_replacement() {
                     // 阀门重启依赖会话/设置随改随存：防抖窗口内的最后一笔
-                    // 同步补写后再退出，替换进程才能读到完整状态。
-                    crate::settings::flush_pending_settings();
+                    // 同步补写后再退出，替换进程才能读到完整状态。stats 在途
+                    // flush 先排空（Phase B1 前在 settings::flush_pending_settings
+                    // 顶部，随 settings member 拆分移回调用方）。
+                    crate::stats::drain_inflight_flushes_for_exit();
+                    meliora_settings::flush_pending_settings();
                     // 桌面歌词位置补写：exit(70) 不走 gpui 退出路径，
                     // view 的 on_release 与 persist_now 都不会执行——
                     // 从渲染期 static 桥读最后已知位置补写 settings.json
@@ -1137,7 +1139,7 @@ fn spawn_memory_probe() {
                     // 重启后桌面歌词不回退到旧位置。
                     if let Some(pos) = crate::ui::desktop_lyrics::last_known_position() {
                         let settings_path = meliora_core::paths::data_dir().join("settings.json");
-                        crate::settings::patch_desktop_lyrics_pos_on_exit(&settings_path, pos);
+                        meliora_settings::patch_desktop_lyrics_pos_on_exit(&settings_path, pos);
                     }
                     // 收听统计同补：exit(70) 不走 gpui 退出路径，on_app_quit
                     // 的排空不会执行（见 EXIT_STATS_FLUSH 注释）。照它的写法

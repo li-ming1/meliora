@@ -12,9 +12,9 @@ use tracing::debug;
 use track_view::TrackView;
 
 use super::models::Models;
+use crate::ui::storage::DEFAULT_SPLIT_FRACTION;
 use crate::{
     library::scan::ScanEvent,
-    settings::storage::DEFAULT_SPLIT_FRACTION,
     ui::{
         command_palette::{CommandCategory, CommandManager, CommandSpec},
         components::{
@@ -760,7 +760,10 @@ impl Library {
                 }
             });
 
-            let settings = cx.global::<crate::settings::SettingsGlobal>().model.clone();
+            let settings = cx
+                .global::<meliora_settings::SettingsGlobal>()
+                .model
+                .clone();
             cx.observe(&settings, {
                 let switcher_model = switcher_model.clone();
                 move |this: &mut Library, _, cx| {
@@ -817,7 +820,7 @@ impl Render for Library {
             self.focus_handle.focus(window, cx);
         }
         let settings = cx
-            .global::<crate::settings::SettingsGlobal>()
+            .global::<meliora_settings::SettingsGlobal>()
             .model
             .read(cx);
         let full_width = settings.interface.effective_full_width();

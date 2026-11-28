@@ -3,10 +3,9 @@ mod replaygain;
 
 pub use info_section::InfoSection;
 
+use crate::ui::storage::{DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH};
 use crate::{
     playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState},
-    settings::SettingsGlobal,
-    settings::storage::{DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH},
     ui::{
         components::{
             context::context,
@@ -29,6 +28,7 @@ use crate::{
 };
 use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
+use meliora_settings::SettingsGlobal;
 
 use self::replaygain::ReplayGainButton;
 
