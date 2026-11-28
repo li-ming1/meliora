@@ -59,14 +59,6 @@ bitflags = "2"
 bytes = "1"
 camino = { version = "1", features = ["serde1"] }
 chrono = "0.4"
-# CLI surface is one optional positional arg + --version/--about: the default
-# color/suggestions machinery (and its anstream/strsim chains) is dead weight.
-clap = { version = "4", default-features = false, features = [
-    "std",
-    "derive",
-    "help",
-    "usage",
-] }
 cntp_i18n = { version = "0.3", features = ["gpui"] }
 console-subscriber = { version = "0.5", optional = true }
 cpal = { version = "0.18.2", features = ["pipewire"] }

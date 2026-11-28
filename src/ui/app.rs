@@ -9,7 +9,6 @@ use std::{
     },
 };
 
-use clap::Parser;
 use cntp_i18n::{I18N_MANAGER, Locale, tr};
 use gpui::*;
 use gpui_platform::current_platform;
@@ -1245,19 +1244,35 @@ fn apply_settings_side_effects(
     }
 }
 
-#[derive(Parser, Debug)]
-#[command(version, about)]
-struct Args {
-    #[arg()]
-    files: Option<Vec<PathBuf>>,
-}
-
 /// 解析用户给出的命令行参数并处理它们。如果命令行里提供了用于播放的文件，
 /// 返回 true。
+///
+/// 唯一的 CLI 面是可选的位置文件列表（资源管理器"打开方式"传路径）加
+/// -h/--help 与 -V/--version。手写解析取代 clap：map 实测 clap 全家
+/// 129,277B 代码段只为解析这一个参数（2026-11-28 体积解剖）。语义对齐
+/// 旧 clap：未知 `-` 开头参数报错并以退出码 2 终止；`-` 视为路径值；
+/// 非 UTF-8 参数原样进 PathBuf（args_os，不做 lossy 转换）。
 fn parse_args_and_prepare(interface: &PlaybackInterface) -> bool {
-    let args = Args::parse();
+    let mut files: Vec<PathBuf> = Vec::new();
+    for arg in std::env::args_os().skip(1) {
+        match arg.to_str() {
+            Some("-h" | "--help") => {
+                println!("Usage: meliora [FILES]...  Queue the given audio files.");
+                return false;
+            }
+            Some("-V" | "--version") => {
+                println!("meliora {}", env!("CARGO_PKG_VERSION"));
+                return false;
+            }
+            Some(s) if s.starts_with('-') && s != "-" => {
+                eprintln!("error: unrecognized argument '{s}'");
+                std::process::exit(2);
+            }
+            _ => files.push(PathBuf::from(arg)),
+        }
+    }
 
-    if let Some(files) = &args.files {
+    if !files.is_empty() {
         info!("Queueing files found in arguments: {:?}", files);
 
         interface.queue_list(
@@ -1268,5 +1283,5 @@ fn parse_args_and_prepare(interface: &PlaybackInterface) -> bool {
         );
     }
 
-    args.files.is_some()
+    !files.is_empty()
 }
