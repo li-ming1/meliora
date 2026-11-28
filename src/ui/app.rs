@@ -1250,19 +1250,21 @@ fn apply_settings_side_effects(
 /// 唯一的 CLI 面是可选的位置文件列表（资源管理器"打开方式"传路径）加
 /// -h/--help 与 -V/--version。手写解析取代 clap：map 实测 clap 全家
 /// 129,277B 代码段只为解析这一个参数（2026-11-28 体积解剖）。语义对齐
-/// 旧 clap：未知 `-` 开头参数报错并以退出码 2 终止；`-` 视为路径值；
-/// 非 UTF-8 参数原样进 PathBuf（args_os，不做 lossy 转换）。
+/// 旧 clap：-h/--help 与 -V/--version 打印后以退出码 0 终止（clap 的
+/// parse() 在此直接 exit 进程，GUI 不启动）；未知 `-` 开头参数报错并以
+/// 退出码 2 终止；`-` 视为路径值；非 UTF-8 参数原样进 PathBuf
+/// （args_os，不做 lossy 转换）。
 fn parse_args_and_prepare(interface: &PlaybackInterface) -> bool {
     let mut files: Vec<PathBuf> = Vec::new();
     for arg in std::env::args_os().skip(1) {
         match arg.to_str() {
             Some("-h" | "--help") => {
                 println!("Usage: meliora [FILES]...  Queue the given audio files.");
-                return false;
+                std::process::exit(0);
             }
             Some("-V" | "--version") => {
                 println!("meliora {}", env!("CARGO_PKG_VERSION"));
-                return false;
+                std::process::exit(0);
             }
             Some(s) if s.starts_with('-') && s != "-" => {
                 eprintln!("error: unrecognized argument '{s}'");
