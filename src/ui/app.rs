@@ -15,7 +15,7 @@ use gpui_platform::current_platform;
 use prelude::FluentBuilder;
 use tracing::{debug, error, info};
 
-use crate::ui::storage::{Storage, StorageData};
+use crate::ui::storage::{Storage, capture_storage_data};
 use crate::{
     controllers::{init_pbc_task, register_pbc_event_handlers},
     power::PowerManager,
@@ -947,7 +947,7 @@ pub fn run() -> anyhow::Result<()> {
                     cx.background_executor()
                         .timer(std::time::Duration::from_secs(300))
                         .await;
-                    let data = cx.update(|cx| StorageData::new(cx));
+                    let data = cx.update(|cx| capture_storage_data(cx));
                     storage.save(&data);
                 }
             })
@@ -968,7 +968,7 @@ pub fn run() -> anyhow::Result<()> {
                 // 之后，只能赌防抖任务在退出竞速中落地；已知限制，本次不动
                 // （改它需要把守卫逻辑挪进本闭包，超出最小改动）。
                 crate::ui::desktop_lyrics::persist_now(cx);
-                let data = StorageData::new(cx);
+                let data = capture_storage_data(cx);
                 let storage = storage.clone();
 
                 // 刷出最后那段未听完的记录，免得一次会话的最后几秒丢失。

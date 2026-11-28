@@ -1,6 +1,5 @@
 use std::{
     collections::HashSet,
-    path::PathBuf,
     sync::{
         Arc, RwLock,
         atomic::{AtomicUsize, Ordering},
@@ -10,10 +9,9 @@ use std::{
 
 use gpui::{
     App, AppContext, AsyncApp, Context, Entity, EventEmitter, Global, Pixels, Point, RenderImage,
-    SharedString, Size, px,
+    SharedString, px,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
 use crate::ui::storage::{
@@ -39,17 +37,15 @@ use meliora_settings::{SettingsGlobal, interface::StartupLibraryView};
 // SettingsHealth 已搬到 settings 层（它描述的是 settings.json 的状态）；
 // 这里再导出，供现有的 `ui::models::SettingsHealth` 使用者继续用。
 pub use meliora_settings::SettingsHealth;
+// CurrentTrack / WindowInformation 已搬到 ui-core storage_data（B4c，Phase 拆分）：
+// 它们是 `StorageData` 的持久化字段类型，member 无法引用 bin 类型（孤儿规则），
+// 故随存储数据族先行迁入；`ui::models::` 路径经此 re-export 对全部使用者保持不变。
+pub use meliora_ui_core::storage_data::{CurrentTrack, WindowInformation};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct ImageEvent(pub Arc<[u8]>);
 
 impl EventEmitter<ImageEvent> for Option<Arc<RenderImage>> {}
-
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct WindowInformation {
-    pub maximized: bool,
-    pub size: Size<Pixels>,
-}
 
 // 艺人选择浮层的点击位置与候选艺人
 pub type ArtistPickerState = Option<(Point<Pixels>, Vec<(i64, SharedString)>)>;
@@ -115,25 +111,6 @@ pub struct Models {
 }
 
 impl Global for Models {}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct CurrentTrack(PathBuf);
-
-impl CurrentTrack {
-    pub fn new(path: PathBuf) -> Self {
-        CurrentTrack(path)
-    }
-
-    pub fn get_path(&self) -> &PathBuf {
-        &self.0
-    }
-}
-
-impl PartialEq<std::path::PathBuf> for CurrentTrack {
-    fn eq(&self, other: &std::path::PathBuf) -> bool {
-        &self.0 == other
-    }
-}
 
 #[derive(Clone)]
 pub struct PlaybackInfo {

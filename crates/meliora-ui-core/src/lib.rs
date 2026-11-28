@@ -8,6 +8,7 @@ pub mod design;
 pub mod keymap;
 pub mod library_access;
 pub mod queue_metadata;
+pub mod storage_data;
 
 #[cfg(test)]
 #[global_allocator]
