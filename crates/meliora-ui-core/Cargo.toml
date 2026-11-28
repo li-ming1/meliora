@@ -1,0 +1,34 @@
+[package]
+name = "meliora-ui-core"
+version = "0.0.8"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+kugou = []
+online_sources = []
+
+[dependencies]
+anyhow = "1"
+cntp_i18n = { version = "0.3", features = ["gpui"] }
+gpui = { package = "gpui-unofficial", path = "../../vendor/gpui-unofficial-shim" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+meliora-core = { path = "../meliora-core" }
+meliora-library = { path = "../meliora-library" }
+notify = "8"
+rust-embed = "8"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["chrono", "runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "io-util"] }
+tracing = "0.1"
+url = "2.5"
+
+[dev-dependencies]
+meliora-test-support = { path = "../meliora-test-support" }
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[build-dependencies]
+cntp_i18n_gen = "0.3"

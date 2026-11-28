@@ -1523,12 +1523,6 @@
     "plural": false,
     "description": null
   },
-  "PLAYLIST_NAME_TAKEN": {
-    "context": "library_access.rs",
-    "definedIn": "src/ui/library_access.rs:127",
-    "plural": false,
-    "description": null
-  },
   "PLAYLIST_TRACK_COUNT": {
     "context": "playlists.rs",
     "definedIn": "src/ui/library/sidebar/playlists.rs:446",
@@ -2696,6 +2690,12 @@
   "PLAYBACK_THREAD_GONE": {
     "context": "interface.rs",
     "definedIn": "src/interface.rs:70",
+    "plural": false,
+    "description": null
+  },
+  "PLAYLIST_NAME_TAKEN": {
+    "context": "library_access.rs",
+    "definedIn": "src/library_access.rs:127",
     "plural": false,
     "description": null
   }

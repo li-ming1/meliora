@@ -94,7 +94,7 @@ static UI_QUERY_PEAK_MICROS: AtomicU64 = AtomicU64::new(0);
 /// 会话累计：UI 线程查询的调用次数、被停的总毫秒、单次峰值微秒。
 /// 与 `[mem] periodic` 一样只在真实进程里存在（探针本体是 `#[cfg(not(test))]`）。
 #[cfg(not(test))]
-pub(crate) fn ui_query_stats() -> (u64, u64, u64) {
+pub fn ui_query_stats() -> (u64, u64, u64) {
     (
         UI_QUERY_CALLS.load(Ordering::Relaxed),
         UI_QUERY_TOTAL_MICROS.load(Ordering::Relaxed) / 1000,
@@ -122,7 +122,7 @@ fn blocking_query<T>(method: &'static str, future: impl std::future::Future<Outp
 /// 歌单撞名时给用户的提示。**默认文本只在这一处定义**：`cntp_i18n_gen` 把同一键的
 /// 第二处默认文本报成 Duplicate definition，所以创建/重命名的几个入口共用这条
 /// 消息，而不是各写一份 `tr!`。
-pub(crate) fn playlist_name_taken_toast(name: &str) -> Toast {
+pub fn playlist_name_taken_toast(name: &str) -> Toast {
     Toast::warning(tr!(
         "PLAYLIST_NAME_TAKEN",
         "A playlist named \"{{name}}\" already exists",

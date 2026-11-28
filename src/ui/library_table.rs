@@ -1086,6 +1086,37 @@ mod tests {
             Some(Utc.with_ymd_and_hms(1995, 6, 1, 0, 0, 0).single().unwrap())
         );
     }
+
+    /// 表格图像键契约：TableItem 消费 `get_image_path`（22px 列表小行走 70px 缩略图
+    /// URI），GridItem 消费 `get_full_image_key`（网格卡片用全尺寸封面键 + 256px
+    /// 受界解码）。两条路径键不同、互不混用，破坏任何一边都会静默降级封面清晰度。
+    #[test]
+    fn album_image_contract_distinguishes_table_thumb_and_grid_full_key() {
+        use crate::ui::components::managed_image::ManagedImageKey;
+        use crate::ui::components::table::table_data::TableData;
+        use meliora_library::types::Album;
+
+        let album = Album {
+            id: 42,
+            title: DBString::from("测试专辑"),
+            artist_display_override: None,
+            release_date: None,
+            date_precision: None,
+            label: None,
+            catalog_number: None,
+            isrc: None,
+            vinyl_numbering: false,
+        };
+
+        // TableItem 消费 get_image_path：22px 列表小行使用 70px 缩略图
+        assert_eq!(
+            album.get_image_path().map(|s| s.to_string()),
+            Some("!db://album/42/thumb".to_string())
+        );
+
+        // GridItem 消费 get_full_image_key：网格卡片使用全尺寸封面键 + 256px 受界解码
+        assert_eq!(album.get_full_image_key(), Some(ManagedImageKey::Album(42)));
+    }
 }
 
 /// 表格读取路径的耗时探针——库加载、排序以及滚动时行预取的 §37 回归防护层。

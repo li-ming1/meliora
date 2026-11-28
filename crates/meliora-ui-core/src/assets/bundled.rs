@@ -7,7 +7,7 @@ use url::Url;
 /// `assets/` 在编译期内嵌的那个子集（fonts、icons、images），
 /// 经 `!bundled://` scheme 提供。
 #[derive(RustEmbed)]
-#[folder = "./assets"]
+#[folder = "../../assets"]
 #[include = "fonts/*"]
 #[include = "icons/*"]
 #[include = "images/*"]

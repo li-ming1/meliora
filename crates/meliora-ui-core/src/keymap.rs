@@ -2,7 +2,7 @@ use gpui::{App, KeyBinding, KeyBindingContextPredicate};
 use serde::Deserialize;
 use std::rc::Rc;
 
-const DEFAULT_KEYBINDS: &str = include_str!("../../assets/keybinds.json");
+const DEFAULT_KEYBINDS: &str = include_str!("../../../assets/keybinds.json");
 
 #[derive(Deserialize)]
 struct KeymapFile {

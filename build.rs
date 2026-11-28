@@ -88,6 +88,7 @@ fn main() -> Result<()> {
         "crates/meliora-core",
         "crates/meliora-library",
         "crates/meliora-playback",
+        "crates/meliora-ui-core",
     ];
     cntp_i18n_gen::generate_default(&path);
     let mut member_manifests = Vec::new();
