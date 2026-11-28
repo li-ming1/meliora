@@ -1027,31 +1027,31 @@
   },
   "KUGOU_LIKE_ADDED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:730",
+    "definedIn": "src/ui/kugou.rs:733",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:742",
+    "definedIn": "src/ui/kugou.rs:745",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:892",
+    "definedIn": "src/ui/kugou.rs:895",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:896",
+    "definedIn": "src/ui/kugou.rs:899",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:756",
+    "definedIn": "src/ui/kugou.rs:759",
     "plural": false,
     "description": null
   },
@@ -1129,13 +1129,13 @@
   },
   "KUGOU_NO_URL": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:572",
+    "definedIn": "src/ui/kugou.rs:575",
     "plural": false,
     "description": null
   },
   "KUGOU_NO_VIP": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:211",
+    "definedIn": "src/ui/kugou.rs:214",
     "plural": false,
     "description": null
   },
@@ -1261,19 +1261,19 @@
   },
   "KUGOU_UNLIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:901",
+    "definedIn": "src/ui/kugou.rs:904",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_CLAIMED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:182",
+    "definedIn": "src/ui/kugou.rs:185",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_CLAIM_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:197",
+    "definedIn": "src/ui/kugou.rs:200",
     "plural": false,
     "description": null
   },
@@ -1285,7 +1285,7 @@
   },
   "KUGOU_VIP_TILL": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:242",
+    "definedIn": "src/ui/kugou.rs:245",
     "plural": false,
     "description": null
   },
