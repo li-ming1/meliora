@@ -685,17 +685,23 @@ pub fn run() -> anyhow::Result<()> {
 
         let fonts_started_at = std::time::Instant::now();
         find_fonts(cx).expect("unable to load fonts");
-        // 启动关键路径上的同步工作：全部内嵌字体（实测 2.75MB / 10 个文件）
-        // 在主线程注册。此前 `[startup]` 只有数据库池一个标记，"打开到能听/
+        // 启动关键路径上的同步工作：全部内嵌字体（子集化后实测 0.68MB / 7 个
+        // 文件，e15da5d868 SIZE-1；此前的 2.75MB/10 文件是子集化前口径）在主
+        // 线程注册。此前 `[startup]` 只有数据库池一个标记，"打开到能听/
         // 看得见"这段时间完全不可测（轮转日志也取不到启动行，见 §44 第十五轮）。
         tracing::info!(
             elapsed_ms = fonts_started_at.elapsed().as_millis() as u64,
             "[startup] fonts registered"
         );
 
-        // 字体注册之后到首帧之间是一段**从未被拆开过的静默等待**：9 个会话里
-        // 4 次跨 279-300ms、5 次只 50-69ms（双峰，旧构建同样存在，日志在那段
-        // 一行不出）。下面按步打点，把"我们的这段"分成 存储恢复 / 会话恢复 /
+        // 字体注册之后到首帧之间曾是一段**从未被拆开过的静默等待**。2026-11-28
+        // 用下面几档对 13 个会话完成归因：app 侧五档合计 ≤9ms（视图树
+        // 0.1-2.9ms），静默段落在 `pre-window wiring done` 与首行视图构建之间
+        // = gpui `open_window` 的平台初始化（窗口创建 + D3D/DirectWrite），
+        // 12 次 233-380ms、1 次 51ms 双峰仍在；`first frame` 之后 open_window
+        // 返回还差 ~32ms（show/surface 配置）。差额全在平台侧，app 侧无杠杆
+        // ——打点保留作复发监控，勿为这段立项。
+        // 下面按步打点，把"我们的这段"分成 存储恢复 / 会话恢复 /
         // 建窗 / 托盘与媒体键 / 桌面歌词窗口 五档，剩下的差额就归首绘
         // （`[startup] first frame`）。
         // 出数只需一次常规构建；本段任何耗时结论都必须来自这几档，不许猜。
