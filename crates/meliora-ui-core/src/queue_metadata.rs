@@ -41,7 +41,7 @@ static STORE_ENTRIES: AtomicU64 = AtomicU64::new(0);
 /// 读取方只有 `#[cfg(not(test))]` 的内存探针，所以按 not(test) 声明（与 main.rs
 /// 里 mimalloc 记账的 extern 声明同一处理方式），否则测试构建报 dead_code。
 #[cfg(not(test))]
-pub(crate) fn store_entries() -> u64 {
+pub fn store_entries() -> u64 {
     STORE_ENTRIES.load(Ordering::Relaxed)
 }
 
@@ -153,7 +153,7 @@ pub fn queue_drop_data(cx: &mut App, item: &QueueItemData) {
 /// 只保留 uid 在 `live` 里的槽位（队列面板的 `rescan_views_and_summary` 传入
 /// 当前队列条目的 uid 集合）；其余全部丢弃，从而释放那些实体句柄。取
 /// `&mut App`，因为 gpui 没有能用 `&App` 修改 `Global` 的路径。
-pub(crate) fn gc_retaining(cx: &mut App, live: impl Iterator<Item = u64>) {
+pub fn gc_retaining(cx: &mut App, live: impl Iterator<Item = u64>) {
     let live: FxHashSet<u64> = live.collect();
     let store = cx.default_global::<QueueMetadataStore>();
     store.0.retain(|uid, _| live.contains(uid));

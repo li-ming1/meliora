@@ -28,7 +28,7 @@ mod online_common;
 mod online_track_row;
 mod playback_bridge;
 mod queue;
-pub mod queue_metadata;
+pub use meliora_ui_core::queue_metadata;
 mod right_sidebar;
 mod scroll_follow;
 mod search;

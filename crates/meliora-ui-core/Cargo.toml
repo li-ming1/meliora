@@ -13,9 +13,11 @@ online_sources = []
 anyhow = "1"
 cntp_i18n = { version = "0.3", features = ["gpui"] }
 gpui = { package = "gpui-unofficial", path = "../../vendor/gpui-unofficial-shim" }
+futures = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 meliora-core = { path = "../meliora-core" }
 meliora-library = { path = "../meliora-library" }
+meliora-playback = { path = "../meliora-playback" }
 notify = "8"
 rust-embed = "8"
 rustc-hash = "2"

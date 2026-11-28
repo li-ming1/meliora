@@ -7,6 +7,7 @@ pub mod constants;
 pub mod design;
 pub mod keymap;
 pub mod library_access;
+pub mod queue_metadata;
 
 #[cfg(test)]
 #[global_allocator]
