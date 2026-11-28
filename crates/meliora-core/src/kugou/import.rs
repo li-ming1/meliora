@@ -628,6 +628,15 @@ fn qq_sign(param: &str) -> String {
     format!("zzb{t1}{t2}{t3}").to_lowercase()
 }
 
+/// i18n 集成接缝（守卫测试专用，生产代码不调用）：以 member 的 lookup_crate
+/// 身份渲染一条词条。根 crate 的测试经它验证「bin 的共享词条源确实服务
+/// member 的 tr! 键」——生成源按 lookup_crate 过滤，member 键被挡掉时运行时
+/// 回退显示裸键名（不是 tr! 的内联默认串），这条守卫当场失败。跨 crate 服务
+/// 依赖 vendor/cntp_i18n_macros 对过滤器的补丁（见其 README）。
+pub fn render_import_default_name_for_i18n_guard() -> String {
+    tr!("KUGOU_IMPORT_DEFAULT_NAME").to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::bare_id_value;

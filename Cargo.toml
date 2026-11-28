@@ -169,6 +169,13 @@ mimalloc = { version = "0.1", features = ["no_thp"] }
 # inside is pinned.
 gpui-unofficial = { path = "vendor/gpui-unofficial-shim" }
 
+# workspace 拆分（Phase 0）：上游生成的词条源按 lookup_crate 过滤服务对象，
+# member 的 tr! 调用会被根 bin 的源挡掉（运行时裸键名回退）；上游的
+# `#crate` 覆盖语法因 `crate` 是关键字永远无法拼写（cntp-i18n-parse 的
+# NamedArg 用 syn Ident 解析属性名）。vendored 补丁移除过滤器——键名空间
+# 全局唯一，跨 crate 服务无歧义。详见 vendor/cntp_i18n_macros/README.md。
+cntp_i18n_macros = { path = "vendor/cntp_i18n_macros" }
+
 # NOTE: gpui_platform is pinned to the same rev as the shim's `gpui`
 # (ae7c411): as a workspace member it drags the whole gpui-ce tree, and two
 # revs in the graph mean two copies of the `gpui` crate → E0308 trait

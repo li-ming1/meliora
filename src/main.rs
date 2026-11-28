@@ -1417,6 +1417,23 @@ mod tests {
         HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME, HardCapValve, MEMORY_HARD_CAP_MB,
     };
 
+    /// i18n 跨 member 运行时链路守卫：member 的 tr! 调用经 `#crate="meliora"`
+    /// 上下文声明归属，bin 的共享词条源（生成源 lookup_crate 过滤器 =
+    /// "meliora"）才肯服务它们。拆分前的单 crate 时代 lookup_crate 天然一致，
+    /// 这个维度从未被测过——过滤器一旦把 member 键挡掉，运行时回退显示的是
+    /// 裸键名（不是 tr! 的内联默认串），故断言解析结果 ≠ 键名本身。
+    #[test]
+    fn member_i18n_keys_resolve_through_shared_source() {
+        use cntp_i18n::{I18N_MANAGER, tr_load};
+        I18N_MANAGER.load_source(tr_load!());
+        let resolved = meliora_core::kugou::import::render_import_default_name_for_i18n_guard();
+        assert_ne!(
+            resolved, "KUGOU_IMPORT_DEFAULT_NAME",
+            "member 键被词条源挡掉（裸键名回退）：#crate 上下文丢失或过滤器回归"
+        );
+        assert!(!resolved.is_empty());
+    }
+
     /// 阀门核心语义：单次越线不重启（突发峰值自回落），连续
     /// [`HARD_CAP_CONSECUTIVE_SAMPLES`] 次越线且存活过守卫窗才重启。
     #[test]

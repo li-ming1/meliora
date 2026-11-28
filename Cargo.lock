@@ -1083,8 +1083,6 @@ dependencies = [
 [[package]]
 name = "cntp_i18n_macros"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddb3c06ca18adfb95afd3a36d41bc5bb7ae3fbecbad225c8e910c5a8a0098f72"
 dependencies = [
  "cntp_i18n_build_core",
  "cntp_i18n_core",
