@@ -142,7 +142,7 @@ pub async fn http_cover_bytes(url: &str) -> anyhow::Result<Option<bytes::Bytes>>
 /// 共享 client 的只读访问器：零散的冷路径请求（下载等）复用同一份 rustls
 /// 配置与连接池，而不是每次调用重建。client 刻意不带总超时（流式 range
 /// 响应要保持打开整曲时长），调用处必须自带 per-request timeout。
-pub(crate) fn shared_http_client() -> &'static zed_reqwest::Client {
+pub fn shared_http_client() -> &'static zed_reqwest::Client {
     &HTTP_CLIENT
 }
 
@@ -880,7 +880,7 @@ mod tests {
 
     #[test]
     fn broken_cache_entry_falls_back_to_network_and_is_removed() {
-        let dir = crate::test_support::TestDir::new("http-source-broken-cache");
+        let dir = meliora_test_support::TestDir::new("http-source-broken-cache");
         let url = "http://127.0.0.1:1/x.flac";
         let key = crate::media::audio_cache::audio_cache_key_for_path(Path::new(url)).unwrap();
         let garbage = dir.join(&format!("{key}.flac"));

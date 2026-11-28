@@ -19,11 +19,9 @@ use smallvec::smallvec;
 use sqlx::SqlitePool;
 use tracing::{error, info};
 
-use crate::sync::RecoveredMutex;
-use crate::{
-    media::{lookup_table::try_open_media, traits::MediaProviderFeatures},
-    ui::app::Pool,
-};
+use crate::ui::app::Pool;
+use meliora_core::media::{lookup_table::try_open_media, traits::MediaProviderFeatures};
+use meliora_core::sync::RecoveredMutex;
 
 // 沉浸页背景纯 CPU 渲染管线（v4 清晰裁剪带），自本文件拆出的自包含图像
 // 处理段（`backdrop_sharp_fill` / 去噪 / 锐化）。
@@ -103,7 +101,7 @@ const STORED_THUMB_PX: u32 = 72;
 /// 解码 `data`，在转 RGBA 前先缩到最长边不超过 `bound` 的方形。在解码阶段缩放可让瞬态 RGBA
 /// 缓冲（以及任何持有它的东西）被 UI 实际绘制尺寸约束住。
 fn decode_to_render_image_scaled(data: &[u8], bound: u32) -> anyhow::Result<Arc<RenderImage>> {
-    let image = crate::media::decode_image_limited(data)?;
+    let image = meliora_core::media::decode_image_limited(data)?;
     decode_rgba_to_render_image(dynamic_to_rgba_scaled(image, bound))
 }
 
@@ -125,7 +123,7 @@ where
         .acquire_owned()
         .await
         .expect("semaphore is never closed");
-    crate::RUNTIME
+    meliora_core::RUNTIME
         .spawn_blocking(move || {
             let _permit = permit;
             task()
@@ -765,7 +763,7 @@ impl ManagedImageKey {
                 // 重采样/锐化的数百 ms 里不再驻留，串行化后的单管线瞬态
                 // 峰值从 ~121MB 压到 ~105MB。
                 let src_size = decoded.size(0);
-                let rendered = crate::RUNTIME.spawn_blocking({
+                let rendered = meliora_core::RUNTIME.spawn_blocking({
                     // gate permit 移入闭包（与 run_blocking_with_permit 同款
                     // 取消防护）：帧在 await 点被 abort（切歌/退出沉浸页的
                     // restart_image/on_release/prefetch abort）时，不可取消
@@ -853,10 +851,10 @@ impl ManagedImageKey {
                         // 注册表加一个解码器实例，每次切歌白折腾一遍堆。
 
                         let decoded = if let Ok(Some(data)) = stream.read_image() {
-                            Some(crate::media::decode_image_limited(&data)?)
+                            Some(meliora_core::media::decode_image_limited(&data)?)
                         } else if let Some(cover_path) = find_art_file_for_path(&path) {
                             let data = std::fs::read(&*cover_path)?;
-                            Some(crate::media::decode_image_limited(&data)?)
+                            Some(meliora_core::media::decode_image_limited(&data)?)
                         } else {
                             None
                         };
@@ -874,7 +872,7 @@ impl ManagedImageKey {
             }
             #[cfg(feature = "online_sources")]
             ManagedImageKey::HttpCover(url) => {
-                let bytes = crate::media::http_source::http_cover_bytes_cached(url).await?;
+                let bytes = meliora_core::media::http_source::http_cover_bytes_cached(url).await?;
                 let Some(bytes) = bytes else { return Ok(None) };
                 Ok(decode_bounded_with_permit(bytes, thumb_size).await?)
             }
@@ -886,8 +884,10 @@ impl ManagedImageKey {
                 // 最大档（现值 2048）。
                 let cap = thumb_size.saturating_mul(4);
                 let bytes =
-                    crate::online_sources::cover_art::fetch_display_cover_bytes_capped(url, cap)
-                        .await?;
+                    meliora_core::online_sources::cover_art::fetch_display_cover_bytes_capped(
+                        url, cap,
+                    )
+                    .await?;
                 let Some(bytes) = bytes else { return Ok(None) };
                 Ok(decode_bounded_with_permit(bytes, thumb_size).await?)
             }
@@ -1133,7 +1133,7 @@ fn request_image(
         thumb: thumb_size,
     };
 
-    let handle = crate::RUNTIME.spawn(async move {
+    let handle = meliora_core::RUNTIME.spawn(async move {
         let result = task_key.retrieve(pool, thumb_size, cache).await;
         let image = match &result {
             Ok(img) => img.clone(),
@@ -1462,7 +1462,7 @@ mod tests {
 
     #[test]
     fn track_file_key_clone_paired_allocation_bench() {
-        use crate::test_support::alloc_guard::count_allocations;
+        use meliora_test_support::alloc_guard::count_allocations;
 
         /// 优化前的形状：PathBuf payload 每次克隆都深拷。
         #[derive(Clone)]
@@ -2123,17 +2123,18 @@ mod bench {
         let (first_started_tx, first_started_rx) = mpsc::channel();
         let (release_first_tx, release_first_rx) = mpsc::channel();
 
-        let first = crate::RUNTIME.spawn(run_blocking_with_permit(permits.clone(), move || {
-            first_started_tx.send(()).unwrap();
-            release_first_rx.recv().unwrap();
-        }));
+        let first =
+            meliora_core::RUNTIME.spawn(run_blocking_with_permit(permits.clone(), move || {
+                first_started_tx.send(()).unwrap();
+                release_first_rx.recv().unwrap();
+            }));
         first_started_rx
             .recv_timeout(Duration::from_secs(5))
             .expect("first blocking task did not start");
         first.abort();
 
         let (second_started_tx, second_started_rx) = mpsc::channel();
-        crate::RUNTIME.spawn(run_blocking_with_permit(permits, move || {
+        meliora_core::RUNTIME.spawn(run_blocking_with_permit(permits, move || {
             second_started_tx.send(()).unwrap();
         }));
 

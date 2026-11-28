@@ -6,7 +6,6 @@ use std::{
 
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use crate::sync::RecoveredMutex;
 use crate::{
     playback::{
         dsp::spectrum::spectrum_tap,
@@ -15,6 +14,7 @@ use crate::{
     },
     test_support::register_test_media_providers,
 };
+use meliora_core::sync::RecoveredMutex;
 
 pub fn engine_lock() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
@@ -51,7 +51,7 @@ pub fn configure_device_death(frames: usize) {
     unsafe {
         std::env::set_var("HB_DUMMY_DIE_AFTER_FRAMES", frames.to_string());
     }
-    crate::devices::dummy::arm_device_death();
+    meliora_core::devices::dummy::arm_device_death();
 }
 
 /// 模拟默认设备热插拔后的格式变更：改写 dummy 的采样率/声道 env。引擎由测试

@@ -10,15 +10,15 @@ use std::{
 
 use cntp_i18n::tr;
 
-use crate::sync::RecoveredRwLock;
-use crate::{
+use crate::ui::kugou::KugouTrackInfo;
+use meliora_core::sync::RecoveredRwLock;
+use meliora_core::{
     kugou::KugouClient,
     media::{
         download::{embed_tags, http_download_to_file, sanitize_filename, sweep_stale_part_files},
         http_source::http_cover_bytes,
     },
     toasts::{Toast, emit_toast},
-    ui::kugou::KugouTrackInfo,
 };
 
 use super::{extract_song_url, first_lyric_candidate, lyric_search_keyword};
@@ -45,7 +45,7 @@ async fn resolve_best_url(
     client: &KugouClient,
     track: &KugouTrackInfo,
 ) -> Result<(String, &'static str, Option<u64>), String> {
-    for quality in crate::online_sources::kugou::quality_ladder("flac")
+    for quality in meliora_core::online_sources::kugou::quality_ladder("flac")
         .iter()
         .rev()
     {
@@ -273,7 +273,7 @@ pub async fn download_track(
     // 取消安全（2026-10-31 契约 4）：名额随阻塞闭包进出——async 帧在本 await
     // 上被 abort 时，在途 sidecar 写盘仍持有名额，下载并发上限不被取消旁路；
     // 闭包正常返回时名额随元组回到帧上，交给下一段嵌入闭包。
-    let (permit, ()) = match crate::RUNTIME
+    let (permit, ()) = match meliora_core::RUNTIME
         .spawn_blocking(move || {
             if let Some(krc) = &krc
                 && let Err(err) = std::fs::write(sidecar_dir.join(format!("{stem}.krc")), krc)
@@ -319,7 +319,7 @@ pub async fn download_track(
     // 取消安全（2026-10-31 契约 4）：末段嵌入同样随闭包持票——async 帧在本
     // await 上被 abort 时，在途嵌入仍持有名额；闭包返回后名额随元组回帧，
     // 函数收尾即还票。
-    match crate::RUNTIME
+    match meliora_core::RUNTIME
         .spawn_blocking(move || {
             let ret = embed_tags(
                 &tag_path,
@@ -372,8 +372,8 @@ pub fn download_track_ui(cx: &mut gpui::App, track: KugouTrackInfo) {
         .playback
         .effective_download_dir();
     cx.spawn(async move |cx| {
-        let client = crate::kugou::shared_client();
-        let joined = crate::RUNTIME
+        let client = meliora_core::kugou::shared_client();
+        let joined = meliora_core::RUNTIME
             .spawn(async move {
                 // 排队等待许可也在 RUNTIME 上，不占下载线程；名额作参数随
                 // download_track 全程持有，两段阻塞闭包期间随闭包进出
@@ -440,14 +440,14 @@ mod tests {
         let (first_started_tx, first_started_rx) = mpsc::channel();
         let (release_first_tx, release_first_rx) = mpsc::channel();
 
-        let first = crate::RUNTIME.spawn({
+        let first = meliora_core::RUNTIME.spawn({
             let semaphore = semaphore.clone();
             async move {
                 // 借用版 acquire() 的名额借本帧局部 Arc，跨不过 spawn_blocking
                 // 的 'static 边界；acquire_owned 取自有名额（内部自带 Arc 引用），
                 // 与 download_track 的 SemaphorePermit<'static> 参数同型。
                 let permit = semaphore.acquire_owned().await.unwrap();
-                let _ = crate::RUNTIME
+                let _ = meliora_core::RUNTIME
                     .spawn_blocking(move || {
                         first_started_tx.send(()).unwrap();
                         release_first_rx.recv().unwrap();

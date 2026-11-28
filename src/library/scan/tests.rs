@@ -15,9 +15,9 @@ use crate::library::scan::{
     execution::finalize_artwork,
     record::ScanRecord,
 };
-use crate::media::metadata::Metadata;
-use crate::test_support::TestDir;
 use camino::Utf8PathBuf;
+use meliora_core::media::metadata::Metadata;
+use meliora_test_support::TestDir;
 use rustc_hash::FxHashMap;
 use std::{
     sync::{Arc, atomic::AtomicBool},
@@ -47,8 +47,8 @@ struct TestPipeline {
 }
 
 fn create_pipeline_library(dir: &TestDir, track_count: usize) {
-    let fixture = crate::test_support::audio_fixtures::fixture("fixture.flac");
-    let cover = crate::test_support::audio_fixtures::fixture("cover.jpg");
+    let fixture = meliora_test_support::audio_fixtures::fixture("fixture.flac");
+    let cover = meliora_test_support::audio_fixtures::fixture("cover.jpg");
 
     for index in 0..track_count {
         let name = format!("track-{index}.flac");
@@ -212,7 +212,7 @@ fn scanner_pipeline_drains_many_tracks_with_shared_folder_art() {
     const TRACK_COUNT: usize = 128;
 
     create_pipeline_library(&dir, TRACK_COUNT);
-    crate::RUNTIME.block_on(run_pipeline_regression_with_timeout(&dir, TRACK_COUNT));
+    meliora_core::RUNTIME.block_on(run_pipeline_regression_with_timeout(&dir, TRACK_COUNT));
 }
 
 #[tokio::test]
@@ -304,7 +304,7 @@ fn metadata_pipeline_forwards_decode_failure() {
         .unwrap();
     drop(input_tx);
 
-    crate::RUNTIME.block_on(run_metadata_pipeline(
+    meliora_core::RUNTIME.block_on(run_metadata_pipeline(
         input_rx,
         meta_tx,
         fail_tx,

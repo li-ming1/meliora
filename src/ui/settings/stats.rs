@@ -334,7 +334,7 @@ impl StatsSettings {
     fn load_base(&mut self, cx: &mut Context<Self>, with_top: bool) {
         let pool = cx.global::<Pool>().0.clone();
         cx.spawn(async move |this, cx| {
-            let base = crate::RUNTIME
+            let base = meliora_core::RUNTIME
                 .spawn(async move {
                     let since = crate::stats::epoch_ts();
                     let daily = match queries::daily_sums(&pool, since).await {
@@ -419,7 +419,7 @@ impl StatsSettings {
         let pool = cx.global::<Pool>().0.clone();
         let (tab, since) = (self.top_tab, self.top_range.since());
         cx.spawn(async move |this, cx| {
-            let rows = crate::RUNTIME
+            let rows = meliora_core::RUNTIME
                 .spawn(async move {
                     let query = match tab {
                         TopTab::Tracks => {

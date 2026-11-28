@@ -344,7 +344,7 @@ mod tests {
     #[cfg(feature = "kugou")]
     #[test]
     fn arc_kugou_track_forwards_precomputed_display_labels() {
-        let track = std::sync::Arc::new(crate::online_sources::kugou::KugouTrackInfo::new(
+        let track = std::sync::Arc::new(meliora_core::online_sources::kugou::KugouTrackInfo::new(
             "标题".into(),
             "歌手".into(),
             "专辑".into(),
@@ -368,7 +368,7 @@ mod tests {
     fn precomputed_online_track_labels_are_zero_allocation_per_frame() {
         let tracks: Vec<_> = (0..100)
             .map(|i| {
-                std::sync::Arc::new(crate::online_sources::kugou::KugouTrackInfo::new(
+                std::sync::Arc::new(meliora_core::online_sources::kugou::KugouTrackInfo::new(
                     format!("歌名 {i}").into(),
                     "歌手".into(),
                     "专辑".into(),
@@ -383,7 +383,7 @@ mod tests {
         // 预热静态序号缓存，模拟稳态重绘帧
         let _ = row_number_label(0);
 
-        let (_, precomputed_allocs) = crate::test_support::alloc_guard::count_allocations(|| {
+        let (_, precomputed_allocs) = meliora_test_support::alloc_guard::count_allocations(|| {
             let mut total_bytes = 0usize;
             for (idx, track) in tracks.iter().enumerate() {
                 let title = track.title().clone();
@@ -395,7 +395,7 @@ mod tests {
             total_bytes
         });
 
-        let (_, legacy_allocs) = crate::test_support::alloc_guard::count_allocations(|| {
+        let (_, legacy_allocs) = meliora_test_support::alloc_guard::count_allocations(|| {
             let mut total_bytes = 0usize;
             for (idx, track) in tracks.iter().enumerate() {
                 let detail: SharedString =

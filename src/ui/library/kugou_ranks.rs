@@ -16,7 +16,6 @@ use gpui::{
 };
 
 use crate::{
-    kugou,
     playback::{interface::PlaybackInterface, thread::PlaybackState},
     ui::{
         components::{
@@ -37,6 +36,7 @@ use crate::{
         theme::Theme,
     },
 };
+use meliora_core::kugou;
 
 const TRACKS_PER_PAGE: i64 = 30;
 
@@ -208,7 +208,7 @@ impl KugouRanksView {
 
         cx.spawn(async move |this, cx| {
             let client = kugou::shared_client();
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     let response = client.rank_list().await?;
                     Ok::<_, kugou::KugouError>(parse_ranks(&response.body))
@@ -267,7 +267,7 @@ impl KugouRanksView {
 
         cx.spawn(async move |this, cx| {
             let client = kugou::shared_client();
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     let response = client.everyday_recommend().await?;
                     let tracks: Vec<_> = parse_recommend_tracks(&response.body)
@@ -329,7 +329,7 @@ impl KugouRanksView {
         cx.spawn(async move |this, cx| {
             let client = kugou::shared_client();
             let rankid = rank.rankid;
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     let response = client.rank_audio(rankid, page, TRACKS_PER_PAGE).await?;
                     let total = response

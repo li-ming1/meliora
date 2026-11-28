@@ -15,13 +15,11 @@ use tokio::{
 use tracing::error;
 
 use super::{FolderArtCandidate, SidecarLyrics};
-use crate::{
-    library::scan::{
-        decode::{is_folder_art_name, is_hidden_file},
-        fs_case::is_case_insensitive,
-    },
-    media::{lookup_table::can_be_read, traits::MediaProviderFeatures},
+use crate::library::scan::{
+    decode::{is_folder_art_name, is_hidden_file},
+    fs_case::is_case_insensitive,
 };
+use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
 
 #[derive(Clone)]
 pub(crate) struct DirectoryReadPolicy {
@@ -496,7 +494,7 @@ pub(crate) fn read_scan_directory(dir: &Utf8Path) -> std::io::Result<ScanDirecto
 #[cfg(test)]
 mod allocation_bench {
     use super::*;
-    use crate::test_support::{TestDir, alloc_guard::count_allocations};
+    use meliora_test_support::{TestDir, alloc_guard::count_allocations};
 
     /// 优化前的形状：每个音频文件拼两次 "{stem}.{ext}" 并查两次表。
     fn legacy_lookup(stem: &str, map: &FxHashMap<String, SystemTime>) -> Option<SystemTime> {

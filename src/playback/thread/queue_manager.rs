@@ -10,11 +10,11 @@ use rand::{rng, seq::SliceRandom};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::sync::RecoveredRwLock;
 use crate::{
     playback::{events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData},
     settings::playback::PlaybackSettings,
 };
+use meliora_core::sync::RecoveredRwLock;
 // 唯一消费者 `current_display` 为 online_sources gated，与 queue.rs 里该类型
 // 的 gate 保持一致。use 树嵌套段上不能挂 `#[cfg]`（rustc 判为解析错误），
 // 故按全仓惯例拆为独立 use 语句。
@@ -1629,7 +1629,7 @@ mod tests {
             "path": format!("http://stream.example/meliora-undo-{id}.mp3"),
         }))
         .expect("valid queue item")
-        .with_online_identity(crate::online_sources::OnlineIdentity::Kugou {
+        .with_online_identity(meliora_core::online_sources::OnlineIdentity::Kugou {
             hash: hash.to_string(),
             mix_song_id: id,
             album_id: id / 10,

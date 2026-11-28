@@ -13,7 +13,6 @@ use crate::{
         playlist::import_playlist,
         types::{Playlist, PlaylistType},
     },
-    toasts::emit_toast,
     ui::{
         components::{
             icons::{PLAYLIST, PLAYLIST_ADD, STAR_FILLED},
@@ -24,6 +23,7 @@ use crate::{
         models::Models,
     },
 };
+use meliora_core::toasts::emit_toast;
 
 impl PaletteItem for Playlist {
     fn left_content(&self, _: &mut App) -> Option<FinderItemLeft> {

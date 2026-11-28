@@ -22,7 +22,6 @@ use crate::{
         scan::ScanEvent,
         types::{Album, Track},
     },
-    media::metadata::Metadata,
     playback::{events::RepeatState, queue::QueueItemData, thread::PlaybackState},
     settings::{
         SettingsGlobal,
@@ -40,6 +39,7 @@ use crate::{
         library_access::LibraryAccess,
     },
 };
+use meliora_core::media::metadata::Metadata;
 
 // SettingsHealth 已搬到 settings 层（它描述的是 settings.json 的状态）；
 // 这里再导出，供现有的 `ui::models::SettingsHealth` 使用者继续用。
@@ -403,7 +403,7 @@ fn stored_dimension_entity(cx: &mut App, stored: Pixels, fallback: Pixels) -> En
 fn resolve_liked_songs_startup_view(cx: &mut App, switcher_model: Entity<NavigationHistory>) {
     let pool = cx.global::<Pool>().0.clone();
     cx.spawn(async move |cx| {
-        let playlists = crate::RUNTIME
+        let playlists = meliora_core::RUNTIME
             .spawn(async move { db::list_all_playlists(&pool).await })
             .await
             .ok()
@@ -470,7 +470,7 @@ pub(crate) async fn like_track<E: HasLikedState + 'static>(
     pool: sqlx::SqlitePool,
     cx: &mut AsyncApp,
 ) {
-    let task = crate::RUNTIME.spawn(async move {
+    let task = meliora_core::RUNTIME.spawn(async move {
         db::add_playlist_item(&pool, LIKED_SONGS_PLAYLIST_ID, track_id).await
     });
 
@@ -496,7 +496,7 @@ pub(crate) async fn unlike_track<E: HasLikedState + 'static>(
     pool: sqlx::SqlitePool,
     cx: &mut AsyncApp,
 ) {
-    let task = crate::RUNTIME.spawn(async move {
+    let task = meliora_core::RUNTIME.spawn(async move {
         let track_ids = [track_id];
         db::remove_tracks_from_playlist(&pool, LIKED_SONGS_PLAYLIST_ID, &track_ids).await
     });
@@ -555,7 +555,7 @@ pub(crate) fn toggle_like_by_id(track_id: i64, is_liked: Option<i64>, cx: &mut A
     let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
 
     cx.spawn(async move |cx| {
-        let task = crate::RUNTIME.spawn(async move {
+        let task = meliora_core::RUNTIME.spawn(async move {
             match is_liked {
                 Some(_) => {
                     let track_ids = [track_id];
@@ -590,7 +590,7 @@ pub(crate) fn toggle_album_like(track_ids: Vec<i64>, all_liked: bool, cx: &mut A
     let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
 
     cx.spawn(async move |cx| {
-        let task = crate::RUNTIME.spawn(async move {
+        let task = meliora_core::RUNTIME.spawn(async move {
             if all_liked {
                 db::remove_tracks_from_playlist(&pool, LIKED_SONGS_PLAYLIST_ID, &track_ids).await
             } else {
@@ -640,7 +640,7 @@ pub(crate) fn reload_liked_ids(cx: &mut App) {
     let pool = cx.global::<Pool>().0.clone();
     let liked_ids = cx.global::<Models>().liked_ids.clone();
     cx.spawn(async move |cx| {
-        let result = crate::RUNTIME
+        let result = meliora_core::RUNTIME
             .spawn(async move {
                 const QUERY: &str = "SELECT track_id FROM playlist_item WHERE playlist_id = ?";
                 sqlx::query_as::<_, (i64,)>(QUERY)
@@ -756,7 +756,7 @@ pub(crate) fn reload_availability(cx: &mut App) {
         let _guard = guard;
         let Some(track_rows) = query_rows(
             "track rows",
-            crate::RUNTIME.spawn({
+            meliora_core::RUNTIME.spawn({
                 let pool = pool.clone();
                 async move { db::list_all_tracks(&pool).await }
             }),
@@ -768,7 +768,7 @@ pub(crate) fn reload_availability(cx: &mut App) {
         let track_count = track_rows.len();
         let Some(artist_credits) = query_rows(
             "track artist credits",
-            crate::RUNTIME.spawn({
+            meliora_core::RUNTIME.spawn({
                 let pool = pool.clone();
                 async move { db::list_track_artist_credits(&pool).await }
             }),
@@ -777,7 +777,7 @@ pub(crate) fn reload_availability(cx: &mut App) {
         else {
             return;
         };
-        let (album_set, artist_set, track_set) = match crate::RUNTIME
+        let (album_set, artist_set, track_set) = match meliora_core::RUNTIME
             .spawn_blocking(move || {
                 let started = Instant::now();
                 let sets = compute_availability_from_tracks(track_rows, artist_credits);

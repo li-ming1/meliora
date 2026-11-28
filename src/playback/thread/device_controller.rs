@@ -1,6 +1,6 @@
 use tracing::{info, warn};
 
-use crate::{
+use meliora_core::{
     devices::{
         cpal::CpalProvider,
         dummy::DummyDeviceProvider,

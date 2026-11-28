@@ -2,7 +2,7 @@
 //! （undo_last_action）。自 queue_manager.rs 原样搬出；经 `use super::*`
 //! 白盒访问宿主的私有常量与 QueueManager 私有字段/关联函数。
 
-use crate::sync::RecoveredRwLock;
+use meliora_core::sync::RecoveredRwLock;
 use tracing::info;
 
 use super::*;

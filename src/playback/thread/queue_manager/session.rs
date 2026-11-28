@@ -3,7 +3,7 @@
 //! 的私有字段与关联函数。内部方法放宽为 `pub(super)`（宿主子树可见），
 //! `flush_pending_session` 维持 `pub`（thread.rs 主循环经原路径调用）。
 
-use crate::sync::RecoveredRwLock;
+use meliora_core::sync::RecoveredRwLock;
 use std::time::{Duration, Instant};
 
 use super::*;

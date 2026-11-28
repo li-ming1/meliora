@@ -18,10 +18,10 @@ use tracing::{error, trace_span};
 
 use crate::library::Pool;
 use crate::library::db;
-use crate::media::{
+use crate::playback::queue::{DataSource, QueueItemData, QueueItemUIData, UNKNOWN_DURATION};
+use meliora_core::media::{
     lookup_table::try_open_media, metadata::Metadata, traits::MediaProviderFeatures,
 };
-use crate::playback::queue::{DataSource, QueueItemData, QueueItemUIData, UNKNOWN_DURATION};
 
 /// 把队列条目 uid 映射到其 UI 元数据槽位的旁表。作为独立的 [`Global`] 存在
 /// （与 `PlaybackInterface` / `StatsHandle` / `Pool` 同一模式），而不是
@@ -168,7 +168,7 @@ fn read_metadata(path: &Path) -> anyhow::Result<QueueItemUIData> {
 
     let mut metadata = stream.read_metadata()?;
     // 在线（酷狗）路径是 URL——用文件名兜底会把 URL 解析成显示名
-    if !crate::media::is_http_path(path) {
+    if !meliora_core::media::is_http_path(path) {
         metadata.fill_from_filename(path);
     }
     let Metadata {
@@ -198,7 +198,7 @@ fn spawn_metadata_load(
     cx: &mut App,
 ) {
     let span = trace_span!("read_metadata_outer", path = %path.display());
-    let task = crate::RUNTIME.spawn_blocking(move || read_metadata(&path));
+    let task = meliora_core::RUNTIME.spawn_blocking(move || read_metadata(&path));
     cx.spawn(async move |cx| match task.err_into().await.flatten() {
         Err(err) => error!(parent: span, ?err, "Failed to read metadata: {err}"),
         Ok(metadata) => {
@@ -229,7 +229,7 @@ fn spawn_library_load(
     cx: &mut App,
 ) {
     let pool = cx.global::<Pool>().0.clone();
-    let task = crate::RUNTIME.spawn(async move {
+    let task = meliora_core::RUNTIME.spawn(async move {
         let track = db::get_track_by_id(&pool, track_id).await;
         let album = db::get_album_by_id(&pool, album_id).await;
         // Ok(None)（行已不在库里）是正常路径不告警；Err（DB 锁冲突/IO 故障）

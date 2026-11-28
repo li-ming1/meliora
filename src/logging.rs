@@ -153,7 +153,7 @@ pub fn active_log_path() -> PathBuf {
 }
 
 fn default_active_log_path() -> PathBuf {
-    active_log_path_in(&crate::paths::log_dir())
+    active_log_path_in(&meliora_core::paths::log_dir())
 }
 
 fn active_log_path_in(log_dir: &Path) -> PathBuf {
@@ -328,7 +328,7 @@ impl Drop for FileWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
     use tracing_subscriber::fmt::writer::BoxMakeWriter;
 
     fn create_test_dir() -> TestDir {

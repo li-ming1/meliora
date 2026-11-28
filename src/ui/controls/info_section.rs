@@ -1,4 +1,3 @@
-use crate::sync::RecoveredRwLock;
 #[cfg(feature = "kugou")]
 use crate::ui::kugou::{
     KugouTrackInfo, like_track as kugou_like_track, online_track_is_liked,
@@ -30,6 +29,7 @@ use crate::{
 };
 use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
+use meliora_core::sync::RecoveredRwLock;
 use std::{path::PathBuf, rc::Rc};
 
 use super::observe_notify;
@@ -170,7 +170,7 @@ impl InfoSection {
     /// 用流元数据覆写展示名。只取流真正提供的值：在线文件可能带标签（或只有封面 /
     /// ReplayGain 帧）却没有可用的标题/艺术家，为那种情形抹掉由队列条目得出的名字，
     /// 会让播放栏一直显示 "Unknown Track" 直到下次切歌。
-    fn update_track_metadata(&mut self, metadata: &crate::media::metadata::Metadata) {
+    fn update_track_metadata(&mut self, metadata: &meliora_core::media::metadata::Metadata) {
         if let Some(name) = metadata.name.clone() {
             self.track_name = Some(SharedString::from(name));
         }
@@ -249,7 +249,7 @@ impl InfoSection {
     #[cfg(feature = "kugou")]
     fn detect_online_track(&mut self) {
         let matched = self.current_track_path.as_ref().and_then(|path| {
-            if !crate::media::is_http_path(path) {
+            if !meliora_core::media::is_http_path(path) {
                 return None;
             }
             if let Some(track) = online_track_matching_path(path) {
@@ -387,7 +387,7 @@ impl InfoSection {
         let pool = cx.global::<crate::ui::app::Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let resolved = crate::RUNTIME
+            let resolved = meliora_core::RUNTIME
                 .spawn(async move {
                     let track = crate::library::db::get_track_by_path(&pool, &track_path)
                         .await

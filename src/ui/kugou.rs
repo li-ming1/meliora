@@ -21,12 +21,9 @@ use cntp_i18n::tr;
 use gpui::{App, SharedString};
 use serde_json::Value;
 
-use crate::sync::RecoveredRwLock;
 use crate::{
-    kugou,
     playback::queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData},
     settings::SettingsGlobal,
-    toasts::{Toast, emit_toast},
     ui::{
         library::context_menus::{play_now, queue_item},
         online_common::{
@@ -36,16 +33,21 @@ use crate::{
         online_track_row::OnlineTrackDisplay,
     },
 };
+use meliora_core::sync::RecoveredRwLock;
+use meliora_core::{
+    kugou,
+    toasts::{Toast, emit_toast},
+};
 
 // ①步下沉：流注册表（stream map）、播放 URL 获取与 liked 缓存已搬至
-// `crate::online_sources::kugou`（A-1 第①步，playback/stats 不再反向依赖
+// `meliora_core::online_sources::kugou`（A-1 第①步，playback/stats 不再反向依赖
 // crate::ui），此处按原可见性再导出，保证 ui 侧全部既有调用点零改动；
 // ②步收编（trait 化）时清理这些再导出。
-pub use crate::online_sources::kugou::{
+pub use meliora_core::online_sources::kugou::{
     KugouTrackInfo, extract_song_url, fetch_stream_url, liked_set_contains,
     online_track_matching_path, remember_online_track,
 };
-pub(crate) use crate::online_sources::kugou::{
+pub(crate) use meliora_core::online_sources::kugou::{
     LIKED_SET_INIT, fetch_liked_entries, liked_fileids, liked_generation, liked_load_lock,
     liked_set, refresh_liked_set_from_service, store_liked_entries,
 };
@@ -105,7 +107,7 @@ pub async fn fetch_online_lyric(track: &KugouTrackInfo) -> Option<OnlineLyric> {
     let client = kugou::shared_client();
     let track = track.clone();
 
-    match crate::RUNTIME
+    match meliora_core::RUNTIME
         .spawn(async move {
             let keyword = lyric_search_keyword(&track);
 
@@ -169,7 +171,7 @@ impl OnlineLyric {
 /// 让账号能播整曲；未登录时是空操作。和其他所有酷狗调用一样跑在 Tokio
 /// 运行时上。
 pub fn claim_daily_vip_async() {
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         // 启动错峰：领取是启动期最不紧急的请求；先让出一下，让扫描/更新器的
         // 流量先走。客户端构造（会话文件读取 + TLS 客户端建立）一并放在错峰
         // 之后——此前它在 spawn 前同步执行，把首帧前的启动装配线程也搭了进去
@@ -177,7 +179,7 @@ pub fn claim_daily_vip_async() {
         // 失败模式差异，OnceLock 让其余消费点仍惰性初始化）。
         tokio::time::sleep(Duration::from_secs(2)).await;
         let client = kugou::shared_client();
-        use crate::kugou::api::VipClaimOutcome;
+        use meliora_core::kugou::api::VipClaimOutcome;
         match client.ensure_daily_vip().await {
             VipClaimOutcome::Claimed => {
                 tracing::info!("kugou: daily VIP claimed");
@@ -560,7 +562,7 @@ fn play_track(cx: &mut App, track: &KugouTrackInfo, intent: PlayIntent) {
 
         let client = kugou::shared_client();
         let fetch_track = track.clone();
-        let request = crate::RUNTIME
+        let request = meliora_core::RUNTIME
             .spawn(async move { fetch_play_url(&client, &fetch_track, &quality).await })
             .await;
 
@@ -579,7 +581,7 @@ fn play_track(cx: &mut App, track: &KugouTrackInfo, intent: PlayIntent) {
         };
         tracing::info!(
             hash = %track.hash,
-            url = %crate::media::redact_media_path(&url),
+            url = %meliora_core::media::redact_media_path(&url),
             "kugou play_track: got play URL"
         );
 
@@ -701,7 +703,7 @@ pub fn like_track(cx: &mut App, track: &KugouTrackInfo) {
             tracing::warn!(hash = %hash, "kugou like cancelled: account switched mid-flight");
             Ok(Err(kugou::KugouError::local("account switched")))
         } else {
-            crate::RUNTIME
+            meliora_core::RUNTIME
                 .spawn(async move {
                     client
                         .playlist_add_songs(2, &[(name, hash, album_id, mixsongid)])
@@ -778,7 +780,7 @@ pub fn queue_track(cx: &mut App, track: &KugouTrackInfo) {
 /// 两个闭包参数从来只是注入本模块自己的锁与刷新函数，只剩一个提供方之后它们
 /// 就是纯间接层（§12）。
 pub fn prime_liked_cache() {
-    crate::RUNTIME.spawn(async {
+    meliora_core::RUNTIME.spawn(async {
         // 启动分阶段：等过首帧窗口再发出这次整份收藏列表的预热，与更新器的
         // 启动延迟同一纪律——这是后台预热，不是首帧工作。
         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -857,7 +859,7 @@ pub fn unlike_track(cx: &mut App, track: &KugouTrackInfo) {
             Ok(Err(kugou::KugouError::local("account switched")))
         } else {
             match fileid {
-                Some(fid) => crate::RUNTIME
+                Some(fid) => meliora_core::RUNTIME
                     .spawn(async move { client.playlist_remove_songs(2, &[fid]).await })
                     .await
                     .map(|result| result.map(|_| true)),

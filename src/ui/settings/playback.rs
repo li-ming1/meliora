@@ -17,10 +17,8 @@ use gpui::{
 use super::debounced_save::DebouncedSave;
 
 #[cfg(feature = "online_sources")]
-use crate::{
-    toasts::{Toast, emit_toast},
-    ui::components::button::{ButtonIntent, ButtonStyle, button},
-};
+use crate::ui::components::button::{ButtonIntent, ButtonStyle, button};
+use meliora_core::toasts::{Toast, emit_toast};
 
 /// 一个勾选行：点击标签即经 `update_playback_settings` 切换 `settings.playback` 的
 /// 一个 `bool` 字段。勾选框 id 显式传入，好让一行的两个 id 都可 grep。点击不只是
@@ -149,8 +147,8 @@ impl PlaybackSettings {
                             cx.notify();
 
                             cx.spawn(async move |weak, cx| {
-                                let outcome = crate::RUNTIME
-                                    .spawn(crate::media::audio_cache::clear_audio_cache())
+                                let outcome = meliora_core::RUNTIME
+                                    .spawn(meliora_core::media::audio_cache::clear_audio_cache())
                                     .await
                                     .unwrap_or_default();
                                 weak.update(cx, |this, cx| {

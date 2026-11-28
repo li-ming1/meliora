@@ -22,10 +22,8 @@ use super::{
     record::{SCAN_VERSION, ScanRecord, load_scan_record},
     watch::WatcherState,
 };
-use crate::{
-    paths,
-    settings::scan::{MissingFolderPolicy, ScanSettings},
-};
+use crate::settings::scan::{MissingFolderPolicy, ScanSettings};
+use meliora_core::paths;
 
 pub(super) async fn run_scanner(
     pool: SqlitePool,

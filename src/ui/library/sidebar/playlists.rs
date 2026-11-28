@@ -8,7 +8,6 @@ use gpui::{
 };
 use tracing::error;
 
-use crate::sync::RecoveredRwLock;
 use crate::{
     library::{
         db::{self},
@@ -16,7 +15,6 @@ use crate::{
         types::{Playlist, PlaylistType},
     },
     playback::interface::PlaybackInterface,
-    toasts::{Toast, emit_toast},
     ui::{
         app::Pool,
         components::{
@@ -44,6 +42,8 @@ use crate::{
         util::{reduced_motion_enabled, two_column_enabled},
     },
 };
+use meliora_core::sync::RecoveredRwLock;
+use meliora_core::toasts::{Toast, emit_toast};
 
 const PLAYLIST_SIDEBAR_LIST_ID: &str = "sidebar-playlists";
 const PLAYLIST_SIDEBAR_ITEM_HEIGHT: f32 = 55.0; // 因为有 gap，实际高度还要 + 1 px
@@ -145,7 +145,7 @@ impl PlaylistList {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let playlists = crate::RUNTIME
+            let playlists = meliora_core::RUNTIME
                 .spawn(async move { db::list_all_playlists(&pool).await })
                 .await;
 
@@ -282,7 +282,7 @@ fn spawn_add_missing_tracks(
     let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
 
     cx.spawn(async move |_, cx| {
-        let task = crate::RUNTIME.spawn(async move {
+        let task = meliora_core::RUNTIME.spawn(async move {
             db::add_tracks_to_playlist_if_missing(&pool, pl_id, &track_ids).await
         });
 

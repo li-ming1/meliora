@@ -42,11 +42,11 @@ pub struct QueueItemData {
     online_identity: Option<OnlineIdentity>,
 }
 
-// ①步下沉：OnlineIdentity 的定义已整体搬至 `crate::online_sources`（A-1
+// ①步下沉：OnlineIdentity 的定义已整体搬至 `meliora_core::online_sources`（A-1
 // 第①步，playback → online_sources 为允许的依赖方向），此处按原 cfg 门再
 // 导出，保持本模块与全部既有使用点不变；②步收编（trait 身份解析）时移除。
 #[cfg(feature = "online_sources")]
-pub use crate::online_sources::OnlineIdentity;
+pub use meliora_core::online_sources::OnlineIdentity;
 
 /// 展示元数据中必须跨重启存活的那份 serde 友好拷贝（在线曲目没有库条目可供
 /// 重新推导）。

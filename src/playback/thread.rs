@@ -16,7 +16,6 @@ use tokio::sync::{
 use tracing::{debug, error, info, warn};
 
 use crate::{
-    media::errors::PlaybackStartError,
     playback::{
         dsp::spectrum::spectrum_tap, events::RepeatState, session_storage::PlaybackSessionData,
     },
@@ -26,6 +25,7 @@ use crate::{
         replaygain::{ReplayGainAutoHint, ReplayGainMode, calculate_gain},
     },
 };
+use meliora_core::media::errors::PlaybackStartError;
 
 use super::{
     events::{PlaybackCommand, PlaybackEvent},
@@ -75,7 +75,7 @@ const STABLE_PREPARE_DELAY_MS: u64 = 3_000;
 /// 一个 HTTP(S) 流 URL。
 fn path_playable(path: &Path) -> bool {
     #[cfg(feature = "online_sources")]
-    if crate::media::is_http_path(path) {
+    if meliora_core::media::is_http_path(path) {
         return true;
     }
 
@@ -167,7 +167,7 @@ fn collapse_commands(batch: &mut Vec<PlaybackCommand>) {
 #[cfg(test)]
 mod collapse_bench {
     use super::*;
-    use crate::test_support::alloc_guard::count_allocations;
+    use meliora_test_support::alloc_guard::count_allocations;
 
     fn template() -> Vec<PlaybackCommand> {
         let mut commands = Vec::new();
@@ -250,7 +250,7 @@ impl PlaybackThread {
                 // 下保住环形缓冲的生产者——2026-10-04 的 696 次 underrun
                 // 就是泵线程被后台构建饿穿（见 devices::mmcss 模块文档）。
                 // 守卫绑定线程闭包：泵线程与进程同寿，Drop 实际不会发生。
-                let _mmcss_registration = crate::devices::mmcss::register_playback_thread();
+                let _mmcss_registration = meliora_core::devices::mmcss::register_playback_thread();
                 // 恢复出来的会话里当前曲目若是在线直链，其签名 URL 跨进程
                 // 必然过期：首个打开前先刷新，省掉一轮注定 403 的陈旧打开
                 // （见 open_with_resampler 的先行刷新分支）。
@@ -260,7 +260,7 @@ impl PlaybackThread {
                     session
                         .queue
                         .get(position)
-                        .is_some_and(|item| crate::media::is_http_path(item.get_path()))
+                        .is_some_and(|item| meliora_core::media::is_http_path(item.get_path()))
                 };
                 let queue_manager =
                     QueueManager::new(queue, playback_settings.clone(), session, storage_tx);
@@ -516,7 +516,7 @@ impl PlaybackThread {
     fn open_or_log(&mut self, path: &Path) {
         if let Err(err) = self.open(path) {
             error!(
-                path = %crate::media::redact_media_path(&path.to_string_lossy()),
+                path = %meliora_core::media::redact_media_path(&path.to_string_lossy()),
                 ?err,
                 "Unable to open file: {err}"
             );
@@ -528,7 +528,7 @@ impl PlaybackThread {
     fn open_or_log_resampled(&mut self, path: &Path, preserve_resampler: bool) {
         if let Err(err) = self.open_with_resampler(path, preserve_resampler) {
             error!(
-                path = %crate::media::redact_media_path(&path.to_string_lossy()),
+                path = %meliora_core::media::redact_media_path(&path.to_string_lossy()),
                 ?err,
                 "Unable to open file: {err}"
             );
@@ -545,7 +545,7 @@ impl PlaybackThread {
             // 这些 URL 背后的曲目（酷狗在 URL 里嵌了 `mx{mixsongid}` 标记），
             // 于是编译期注册表能为重新取链还原出完整身份。
             let path = self.queue.current_path()?;
-            crate::online_sources::identify_path(&path).map(|m| m.identity)
+            meliora_core::online_sources::identify_path(&path).map(|m| m.identity)
         })?;
         let display = self
             .queue
@@ -566,15 +566,17 @@ impl PlaybackThread {
     /// （队列条目持久化的身份，或流注册表兜底）。在打开时就装到 source 上，
     /// 过期的签名 URL 于是在填充线程自愈，而不是拖到触发致命跳过。
     #[cfg(feature = "online_sources")]
-    fn build_current_refresh_hook(&self) -> Option<crate::media::http_source::MediaUrlRefresh> {
+    fn build_current_refresh_hook(
+        &self,
+    ) -> Option<meliora_core::media::http_source::MediaUrlRefresh> {
         let path = self.queue.current_path()?;
-        if !crate::media::is_http_path(&path) {
+        if !meliora_core::media::is_http_path(&path) {
             return None;
         }
         let identity = self
             .queue
             .current_online_identity()
-            .or_else(|| crate::online_sources::identify_path(&path).map(|m| m.identity))?;
+            .or_else(|| meliora_core::online_sources::identify_path(&path).map(|m| m.identity))?;
         let display = self
             .queue
             .current_display()
@@ -583,7 +585,9 @@ impl PlaybackThread {
     }
 
     #[cfg(not(feature = "online_sources"))]
-    fn build_current_refresh_hook(&self) -> Option<crate::media::http_source::MediaUrlRefresh> {
+    fn build_current_refresh_hook(
+        &self,
+    ) -> Option<meliora_core::media::http_source::MediaUrlRefresh> {
         None
     }
 
@@ -601,22 +605,22 @@ impl PlaybackThread {
     #[cfg(feature = "online_sources")]
     fn build_refresh_hook(
         &self,
-        identity: crate::online_sources::OnlineIdentity,
-        display: crate::online_sources::OnlineDisplay,
-    ) -> crate::media::http_source::MediaUrlRefresh {
+        identity: meliora_core::online_sources::OnlineIdentity,
+        display: meliora_core::online_sources::OnlineDisplay,
+    ) -> meliora_core::media::http_source::MediaUrlRefresh {
         // `as_str` 返回 `&'static str`，因此音质快照能直接随闭包带走，不必借用 `self`。
         #[cfg(feature = "kugou")]
         let kugou_quality = self.playback_settings.online_quality.as_str();
         Arc::new(move || {
-            let ctx = crate::online_sources::RefreshContext {
+            let ctx = meliora_core::online_sources::RefreshContext {
                 #[cfg(feature = "kugou")]
                 kugou_quality,
                 display: display.clone(),
             };
-            let refreshed = crate::RUNTIME.block_on(async {
+            let refreshed = meliora_core::RUNTIME.block_on(async {
                 tokio::time::timeout(
                     STREAM_REFRESH_TIMEOUT,
-                    crate::online_sources::refresh_online_url(&identity, &ctx),
+                    meliora_core::online_sources::refresh_online_url(&identity, &ctx),
                 )
                 .await
             });
@@ -653,13 +657,13 @@ impl PlaybackThread {
     /// 在那里阻塞等待提供者刷新不会拖住播放循环。
     #[cfg(feature = "online_sources")]
     fn build_prepare_refresh(&self, next_path: &Path) -> Option<OnlineRefresh> {
-        if !crate::media::is_http_path(next_path) {
+        if !meliora_core::media::is_http_path(next_path) {
             return None;
         }
         let identity = self.queue.peek_next_online_identity().or_else(|| {
             // 与切换重试同一兜底：歌单条目只持久化裸流 URL，而各提供者的流
             // 注册表记得这些 URL 背后的曲目。
-            crate::online_sources::identify_path(next_path).map(|m| m.identity)
+            meliora_core::online_sources::identify_path(next_path).map(|m| m.identity)
         })?;
         let display = self
             .queue
@@ -689,7 +693,7 @@ impl PlaybackThread {
         // 行为与没有这个分支时完全一致。
         #[cfg(feature = "online_sources")]
         let pre_refreshed = if std::mem::take(&mut self.initial_online_open)
-            && crate::media::is_http_path(path)
+            && meliora_core::media::is_http_path(path)
         {
             let refreshed = self.refresh_expired_online_url();
             if refreshed.is_some() {
@@ -705,7 +709,7 @@ impl PlaybackThread {
 
         info!(
             "Opening track '{}'",
-            crate::media::redact_media_path(&path.to_string_lossy())
+            meliora_core::media::redact_media_path(&path.to_string_lossy())
         );
 
         self.last_track_gain = None;
@@ -725,7 +729,7 @@ impl PlaybackThread {
                 Err(first_error) => {
                     // 持久化的在线直链带签名、会过期（403）。跳过之前先用该条目的
                     // 提供者身份重新取一个新 URL，并重试打开一次。
-                    let fresh_path = if crate::media::is_http_path(path) {
+                    let fresh_path = if meliora_core::media::is_http_path(path) {
                         self.refresh_expired_online_url()
                     } else {
                         None
@@ -744,7 +748,7 @@ impl PlaybackThread {
         // [mem] 探针：每次换曲都采样，让长会话的日志能看出已提交的 private 字节是
         // 逐曲持续爬升还是回落到稳定基线（真实的存活增长，而非工作集噪声）。
         let (private, working) = crate::process_memory_mb();
-        tracing::info!(path = %crate::media::redact_media_path(&open_path.to_string_lossy()), private_mb = private, working_mb = working, "[mem] track open");
+        tracing::info!(path = %meliora_core::media::redact_media_path(&open_path.to_string_lossy()), private_mb = private, working_mb = working, "[mem] track open");
 
         // 单曲循环开启时启用循环点感知解码
         self.engine
@@ -1017,7 +1021,7 @@ impl PlaybackThread {
     fn queue_item(&mut self, item: &QueueItemData) {
         info!(
             "Adding file to queue: {}",
-            crate::media::redact_media_path(&item.get_path().to_string_lossy())
+            meliora_core::media::redact_media_path(&item.get_path().to_string_lossy())
         );
 
         let index = self.queue.queue_item(item.clone());
@@ -1217,7 +1221,7 @@ impl PlaybackThread {
         info!(
             "Inserting file to queue at position {}: {}",
             position,
-            crate::media::redact_media_path(&item.get_path().to_string_lossy())
+            meliora_core::media::redact_media_path(&item.get_path().to_string_lossy())
         );
 
         match self.queue.insert_item(position, item.clone()) {
@@ -1661,7 +1665,8 @@ impl PlaybackThread {
 mod tests {
     use super::*;
     use crate::playback::tests::harness::{configure_dummy_device, engine_lock, write_wav_i16};
-    use crate::test_support::{TestDir, register_test_media_providers};
+    use crate::test_support::register_test_media_providers;
+    use meliora_test_support::TestDir;
 
     /// 组装一个真实的 PlaybackThread（真实通道 + QueueManager + 引擎），引擎
     /// 保持 Idle（不 initialize 设备）：open 只走媒体级。按 thread.rs 构造形态

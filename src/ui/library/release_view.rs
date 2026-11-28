@@ -353,7 +353,7 @@ impl ReleaseView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let loaded = crate::RUNTIME
+            let loaded = meliora_core::RUNTIME
                 .spawn(async move {
                     // 查询失败按原样降级（保留占位头部/空列表/未全赞），但不静默：
                     // 照 sidebar 先例记 warn，使 Err 与正常空结果在日志里可分辨。

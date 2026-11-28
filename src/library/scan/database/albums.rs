@@ -1,10 +1,10 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlx::SqliteConnection;
 
-use crate::{
-    library::types::{DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH},
-    media::metadata::Metadata,
+use crate::library::types::{
+    DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH,
 };
+use meliora_core::media::metadata::Metadata;
 
 pub type AlbumCacheKey = (String, String, Option<String>);
 

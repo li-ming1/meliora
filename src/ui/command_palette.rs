@@ -11,9 +11,9 @@ use serde::Deserialize;
 use std::hash::Hash;
 use tracing::error;
 
-use crate::sync::{RecoveredMutex, RecoveredRwLock};
 use crate::ui::components::modal::{ModalActive, modal};
 use crate::ui::components::palette::{FinderItemLeft, Palette, PaletteItem};
+use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 
 actions!(meliora, [OpenPalette]);
 

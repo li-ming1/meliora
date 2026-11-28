@@ -1,0 +1,13 @@
+[package]
+name = "meliora-test-support"
+version = "0.0.8"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+camino = "1"
+lofty = "0.25"
+# 测试夹具的封面 JPEG 在内存合成（image-trim 经 workspace [patch] 生效）。
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rand = "0.9"

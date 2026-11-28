@@ -19,10 +19,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
-use crate::{
-    settings::SettingsGlobal,
-    toasts::{Toast, emit_toast},
-};
+use crate::settings::SettingsGlobal;
+use meliora_core::toasts::{Toast, emit_toast};
 
 const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/li-ming1/meliora/releases/latest";
@@ -173,7 +171,7 @@ pub fn init(cx: &mut App) {
 
     // 可执行文件旁边的 `meliora.exe.old` / `.new`：通常是上一次更新重启的残留，
     // 此时前一个进程还短暂持有已改名的镜像——所以才需要延迟与重试。
-    crate::RUNTIME.spawn(async {
+    meliora_core::RUNTIME.spawn(async {
         tokio::time::sleep(Duration::from_secs(5)).await;
         cleanup_stale_install_files().await;
     });
@@ -223,7 +221,7 @@ pub fn check_for_updates(cx: &mut App, source: CheckSource) {
     set_status(cx, UpdateStatus::Checking);
 
     cx.spawn(async move |cx| {
-        let fetched = crate::RUNTIME.spawn(fetch_latest_release()).await;
+        let fetched = meliora_core::RUNTIME.spawn(fetch_latest_release()).await;
         cx.update(|cx| match fetched {
             Ok(Ok(release)) => apply_check_result(cx, release, source),
             Ok(Err(error)) => mark_check_failed(cx, error),
@@ -322,7 +320,7 @@ pub fn start_download(cx: &mut App) {
 
     cx.spawn(async move |cx| {
         let (progress_tx, mut progress_rx) = tokio::sync::watch::channel((0u64, 0u64));
-        let mut task = crate::RUNTIME.spawn(async move {
+        let mut task = meliora_core::RUNTIME.spawn(async move {
             download_and_swap(
                 binary_url,
                 checksums_url,
@@ -430,14 +428,15 @@ pub fn restart_to_apply(cx: &mut App) {
         // settings/storage 仍由 on_app_quit 落盘（不依赖池），session 由
         // watch worker 持续写。主线程上 block_on 安全（本函数已有同款先例）。
         if let Some((stats, pool)) = crate::EXIT_STATS_FLUSH.get() {
-            use crate::sync::RecoveredMutex;
+            use meliora_core::sync::RecoveredMutex;
             let pending_rows = {
                 let mut recorder = stats.0.lock_recovered();
                 recorder.on_state(crate::playback::thread::PlaybackState::Stopped);
                 recorder.take_pending()
             };
             if !pending_rows.is_empty() {
-                crate::RUNTIME.block_on(crate::stats::queries::write_rows(pool, pending_rows));
+                meliora_core::RUNTIME
+                    .block_on(crate::stats::queries::write_rows(pool, pending_rows));
             }
         }
         // 与硬上限阀门同一收口：先确定性关池再退出，子进程建池不会撞
@@ -446,7 +445,7 @@ pub fn restart_to_apply(cx: &mut App) {
             .try_global::<crate::ui::app::Pool>()
             .map(|pool| pool.0.clone());
         if let Some(pool) = pool {
-            crate::RUNTIME.block_on(crate::library::db::close_pool_for_exit(&pool));
+            meliora_core::RUNTIME.block_on(crate::library::db::close_pool_for_exit(&pool));
         }
         cx.quit();
     } else {
@@ -896,7 +895,7 @@ mod tests {
 
     #[test]
     fn swap_install_moves_staged_binary_into_place() {
-        let dir = crate::test_support::TestDir::new("meliora-updater-swap");
+        let dir = meliora_test_support::TestDir::new("meliora-updater-swap");
         let exe = dir.join("meliora.exe");
         let staged = append_suffix(&exe, ".new");
         std::fs::write(&exe, b"old-binary").unwrap();
@@ -914,7 +913,7 @@ mod tests {
 
     #[test]
     fn swap_install_overwrites_a_stale_backup() {
-        let dir = crate::test_support::TestDir::new("meliora-updater-swap-stale");
+        let dir = meliora_test_support::TestDir::new("meliora-updater-swap-stale");
         let exe = dir.join("meliora.exe");
         let staged = append_suffix(&exe, ".new");
         std::fs::write(&exe, b"old-binary").unwrap();
@@ -938,7 +937,7 @@ mod tests {
     fn flowing_download_with_inter_chunk_pauses_is_not_killed() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let dir = crate::test_support::TestDir::new("updater-slow-download");
+        let dir = meliora_test_support::TestDir::new("updater-slow-download");
         let exe = dir.path().join("meliora.exe");
         let staged = append_suffix(&exe, ".new");
         std::fs::write(&exe, b"running-binary").unwrap();
@@ -958,7 +957,7 @@ mod tests {
         let (port_tx, port_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
 
-        crate::RUNTIME.spawn(async move {
+        meliora_core::RUNTIME.spawn(async move {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             port_tx.send(port).unwrap();
@@ -1021,7 +1020,7 @@ mod tests {
         let (progress_tx, _progress_rx) = tokio::sync::watch::channel((0u64, 0u64));
         let exe_task = exe.clone();
         let staged_task = staged.clone();
-        crate::RUNTIME.spawn(async move {
+        meliora_core::RUNTIME.spawn(async move {
             let result = download_and_swap(
                 binary_url,
                 Some(checksums_url),

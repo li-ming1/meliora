@@ -236,7 +236,7 @@ fn queue_batch_items(
     let ticket = BATCH_ACTION_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     cx.spawn(async move |cx| {
         let paths: Vec<PathBuf> = items.iter().map(|(path, _)| path.to_path_buf()).collect();
-        let available = crate::RUNTIME
+        let available = meliora_core::RUNTIME
             .spawn_blocking(move || available_paths(paths))
             .await
             .unwrap_or_default();

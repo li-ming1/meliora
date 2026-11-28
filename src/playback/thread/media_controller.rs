@@ -5,7 +5,7 @@ use std::{
 
 use tracing::{debug, info};
 
-use crate::{
+use meliora_core::{
     devices::format::ChannelSpec,
     media::{
         errors::{
@@ -64,18 +64,18 @@ impl MediaController {
     /// （签名 URL 过期时在填充线程自愈）。
     pub(super) fn open_stream(
         path: &Path,
-        refresh: Option<crate::media::http_source::MediaUrlRefresh>,
+        refresh: Option<meliora_core::media::http_source::MediaUrlRefresh>,
         purpose: OpenPurpose,
     ) -> Result<(Box<dyn MediaStream>, Option<u64>), PlaybackStartError> {
         // 远端 HTTP(S) 流绕过基于文件的提供者查找
         #[cfg(feature = "online_sources")]
-        let src = if crate::media::is_http_path(path) {
+        let src = if meliora_core::media::is_http_path(path) {
             match purpose {
                 OpenPurpose::Playback => {
-                    crate::media::http_source::open_http_media(path, refresh).map(Some)
+                    meliora_core::media::http_source::open_http_media(path, refresh).map(Some)
                 }
                 OpenPurpose::Prepare => {
-                    crate::media::http_source::open_http_media_without_cache(path, refresh)
+                    meliora_core::media::http_source::open_http_media_without_cache(path, refresh)
                         .map(Some)
                 }
             }
@@ -114,11 +114,11 @@ impl MediaController {
     pub fn open(
         &mut self,
         path: &Path,
-        refresh: Option<crate::media::http_source::MediaUrlRefresh>,
+        refresh: Option<meliora_core::media::http_source::MediaUrlRefresh>,
     ) -> Result<Option<u64>, PlaybackStartError> {
         debug!(
             "Opening track '{}'",
-            crate::media::redact_media_path(&path.to_string_lossy())
+            meliora_core::media::redact_media_path(&path.to_string_lossy())
         );
 
         // 先关掉已有的流
@@ -130,7 +130,7 @@ impl MediaController {
         self.current_path = Some(path.to_path_buf());
 
         info!(
-            path = %crate::media::redact_media_path(&path.to_string_lossy()),
+            path = %meliora_core::media::redact_media_path(&path.to_string_lossy()),
             ?duration_ms,
             "media prepared for playback"
         );
@@ -145,7 +145,7 @@ impl MediaController {
         prepared: PreparedMedia,
     ) -> Result<Option<u64>, PlaybackStartError> {
         info!(
-            path = %crate::media::redact_media_path(&prepared.path.to_string_lossy()),
+            path = %meliora_core::media::redact_media_path(&prepared.path.to_string_lossy()),
             "attaching pre-opened media stream"
         );
         self.close();
@@ -156,8 +156,8 @@ impl MediaController {
         // 已存在则 audio_cache 自行短路）。
         #[cfg(feature = "online_sources")]
         {
-            if crate::media::is_http_path(&prepared.path) {
-                crate::media::http_source::spawn_audio_cache_for_path(&prepared.path, false);
+            if meliora_core::media::is_http_path(&prepared.path) {
+                meliora_core::media::http_source::spawn_audio_cache_for_path(&prepared.path, false);
             }
         }
         self.current_path = Some(prepared.path);
@@ -212,7 +212,7 @@ impl MediaController {
 
         let mut metadata = stream.read_metadata().ok()?;
         if let Some(path) = &self.current_path
-            && !crate::media::is_http_path(path)
+            && !meliora_core::media::is_http_path(path)
         {
             metadata.fill_from_filename(path);
         }

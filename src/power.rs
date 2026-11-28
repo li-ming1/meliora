@@ -196,7 +196,7 @@ impl PlatformPower {
     }
 
     fn inhibit(&mut self) {
-        crate::RUNTIME.spawn(async {
+        meliora_core::RUNTIME.spawn(async {
             let mut state = state().lock().await;
             if state.cookie.is_some() {
                 return;
@@ -223,7 +223,7 @@ impl PlatformPower {
     }
 
     fn uninhibit(&mut self) {
-        crate::RUNTIME.spawn(async {
+        meliora_core::RUNTIME.spawn(async {
             let mut state = state().lock().await;
             let Some(cookie) = state.cookie.take() else {
                 return;

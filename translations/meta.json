@@ -905,42 +905,6 @@
     "plural": false,
     "description": null
   },
-  "KUGOU_IMPORT_NETEASE_BAD_RESPONSE": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:245",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_NETEASE_FETCH_FAILED": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:285",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_NETEASE_NO_ID": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:59",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_NETEASE_NO_SONGS": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:303",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_NETEASE_PARSE_FAILED": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:236",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_NETEASE_REQUEST_FAILED": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:220",
-    "plural": false,
-    "description": null
-  },
   "KUGOU_IMPORT_NOT_FOUND": {
     "context": "kugou_playlists.rs",
     "definedIn": "src/ui/library/kugou_playlists.rs:708",
@@ -950,12 +914,6 @@
   "KUGOU_IMPORT_NO_MATCH": {
     "context": "kugou_playlists.rs",
     "definedIn": "src/ui/library/kugou_playlists.rs:717",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_NO_VALID_LINK": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:68",
     "plural": false,
     "description": null
   },
@@ -971,39 +929,9 @@
     "plural": false,
     "description": null
   },
-  "KUGOU_IMPORT_QQ_FETCH_FAILED": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:542",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_QQ_NO_ID": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:452",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_QQ_NO_SONGS": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:486",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_RESPONSE_READ_FAILED": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:228",
-    "plural": false,
-    "description": null
-  },
   "KUGOU_IMPORT_RUNNING": {
     "context": "kugou_playlists.rs",
     "definedIn": "src/ui/library/kugou_playlists.rs:1196",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_IMPORT_SHORTLINK_FAILED": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:158",
     "plural": false,
     "description": null
   },
@@ -1019,45 +947,39 @@
     "plural": false,
     "description": null
   },
-  "KUGOU_IMPORT_UNSUPPORTED_LINK": {
-    "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:51",
-    "plural": false,
-    "description": null
-  },
   "KUGOU_LIKE_ADDED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:733",
+    "definedIn": "src/ui/kugou.rs:735",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:745",
+    "definedIn": "src/ui/kugou.rs:747",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:895",
+    "definedIn": "src/ui/kugou.rs:897",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:899",
+    "definedIn": "src/ui/kugou.rs:901",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:759",
+    "definedIn": "src/ui/kugou.rs:761",
     "plural": false,
     "description": null
   },
   "KUGOU_LOADING": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:290",
+    "definedIn": "src/ui/settings/kugou.rs:292",
     "plural": false,
     "description": null
   },
@@ -1075,19 +997,13 @@
   },
   "KUGOU_LOGGED_IN": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:279",
+    "definedIn": "src/ui/settings/kugou.rs:281",
     "plural": false,
     "description": null
   },
   "KUGOU_LOGIN": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:319",
-    "plural": false,
-    "description": null
-  },
-  "KUGOU_LOGIN_EXPIRED": {
-    "context": "client.rs",
-    "definedIn": "src/kugou/client.rs:45",
+    "definedIn": "src/ui/settings/kugou.rs:321",
     "plural": false,
     "description": null
   },
@@ -1099,13 +1015,13 @@
   },
   "KUGOU_LOGOUT": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:302",
+    "definedIn": "src/ui/settings/kugou.rs:304",
     "plural": false,
     "description": null
   },
   "KUGOU_NICKNAME_UNAVAILABLE": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:286",
+    "definedIn": "src/ui/settings/kugou.rs:288",
     "plural": false,
     "description": null
   },
@@ -1129,13 +1045,13 @@
   },
   "KUGOU_NO_URL": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:575",
+    "definedIn": "src/ui/kugou.rs:577",
     "plural": false,
     "description": null
   },
   "KUGOU_NO_VIP": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:214",
+    "definedIn": "src/ui/kugou.rs:216",
     "plural": false,
     "description": null
   },
@@ -1165,55 +1081,55 @@
   },
   "KUGOU_QR_CANCEL": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:420",
+    "definedIn": "src/ui/settings/kugou.rs:422",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_EXPIRED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:238",
+    "definedIn": "src/ui/settings/kugou.rs:240",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:223",
+    "definedIn": "src/ui/settings/kugou.rs:225",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_HINT": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:418",
+    "definedIn": "src/ui/settings/kugou.rs:420",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_LOADING": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:235",
+    "definedIn": "src/ui/settings/kugou.rs:237",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_REGENERATE": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:419",
+    "definedIn": "src/ui/settings/kugou.rs:421",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_SCANNED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:237",
+    "definedIn": "src/ui/settings/kugou.rs:239",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_TITLE": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:417",
+    "definedIn": "src/ui/settings/kugou.rs:419",
     "plural": false,
     "description": null
   },
   "KUGOU_QR_WAITING": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:236",
+    "definedIn": "src/ui/settings/kugou.rs:238",
     "plural": false,
     "description": null
   },
@@ -1249,7 +1165,7 @@
   },
   "KUGOU_SETTINGS_INTRO": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:311",
+    "definedIn": "src/ui/settings/kugou.rs:313",
     "plural": false,
     "description": null
   },
@@ -1261,31 +1177,31 @@
   },
   "KUGOU_UNLIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:904",
+    "definedIn": "src/ui/kugou.rs:906",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_CLAIMED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:185",
+    "definedIn": "src/ui/kugou.rs:187",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_CLAIM_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:200",
+    "definedIn": "src/ui/kugou.rs:202",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_STATUS_FETCH_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:150",
+    "definedIn": "src/ui/settings/kugou.rs:152",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_TILL": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:245",
+    "definedIn": "src/ui/kugou.rs:247",
     "plural": false,
     "description": null
   },
@@ -1399,25 +1315,25 @@
   },
   "ONLINE_QUALITY_128": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:345",
+    "definedIn": "src/ui/settings/kugou.rs:347",
     "plural": false,
     "description": null
   },
   "ONLINE_QUALITY_320": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:350",
+    "definedIn": "src/ui/settings/kugou.rs:352",
     "plural": false,
     "description": null
   },
   "ONLINE_QUALITY_FLAC": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:355",
+    "definedIn": "src/ui/settings/kugou.rs:357",
     "plural": false,
     "description": null
   },
   "ONLINE_QUALITY_HIRES": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:360",
+    "definedIn": "src/ui/settings/kugou.rs:362",
     "plural": false,
     "description": null
   },
@@ -1459,151 +1375,151 @@
   },
   "PLAYBACK_ALWAYS_REPEAT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:208",
+    "definedIn": "src/ui/settings/playback.rs:206",
     "plural": false,
     "description": null
   },
   "PLAYBACK_ALWAYS_REPEAT_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:211",
+    "definedIn": "src/ui/settings/playback.rs:209",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:136",
+    "definedIn": "src/ui/settings/playback.rs:134",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEARED": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:168",
+    "definedIn": "src/ui/settings/playback.rs:166",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEARING": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:129",
+    "definedIn": "src/ui/settings/playback.rs:127",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_CONFIRM": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:132",
+    "definedIn": "src/ui/settings/playback.rs:130",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_PARTIAL": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:163",
+    "definedIn": "src/ui/settings/playback.rs:161",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:115",
+    "definedIn": "src/ui/settings/playback.rs:113",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_TITLE": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:112",
+    "definedIn": "src/ui/settings/playback.rs:110",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_ENABLED": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:96",
+    "definedIn": "src/ui/settings/playback.rs:94",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_ENABLED_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:101",
+    "definedIn": "src/ui/settings/playback.rs:99",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_SECTION": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:88",
+    "definedIn": "src/ui/settings/playback.rs:86",
     "plural": false,
     "description": null
   },
   "PLAYBACK_CONSUME": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:256",
+    "definedIn": "src/ui/settings/playback.rs:254",
     "plural": false,
     "description": null
   },
   "PLAYBACK_CONSUME_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:259",
+    "definedIn": "src/ui/settings/playback.rs:257",
     "plural": false,
     "description": null
   },
   "PLAYBACK_DOWNLOAD_DIR": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:387",
+    "definedIn": "src/ui/settings/kugou.rs:389",
     "plural": false,
     "description": null
   },
   "PLAYBACK_DOWNLOAD_DIR_SUBTEXT": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:390",
+    "definedIn": "src/ui/settings/kugou.rs:392",
     "plural": false,
     "description": null
   },
   "PLAYBACK_KEEP_CURRENT_ON_CLEAR": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:237",
+    "definedIn": "src/ui/settings/playback.rs:235",
     "plural": false,
     "description": null
   },
   "PLAYBACK_KEEP_CURRENT_ON_CLEAR_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:242",
+    "definedIn": "src/ui/settings/playback.rs:240",
     "plural": false,
     "description": null
   },
   "PLAYBACK_ONLINE_QUALITY": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:333",
+    "definedIn": "src/ui/settings/kugou.rs:335",
     "plural": false,
     "description": null
   },
   "PLAYBACK_ONLINE_QUALITY_SUBTEXT": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:336",
+    "definedIn": "src/ui/settings/kugou.rs:338",
     "plural": false,
     "description": null
   },
   "PLAYBACK_PREVENT_IDLE": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:311",
+    "definedIn": "src/ui/settings/playback.rs:309",
     "plural": false,
     "description": null
   },
   "PLAYBACK_PREVENT_IDLE_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:314",
+    "definedIn": "src/ui/settings/playback.rs:312",
     "plural": false,
     "description": null
   },
   "PLAYBACK_PREVIOUS_JUMPS": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:224",
+    "definedIn": "src/ui/settings/playback.rs:222",
     "plural": false,
     "description": null
   },
   "PLAYBACK_RG_FALLBACK_PREAMP": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:271",
+    "definedIn": "src/ui/settings/playback.rs:269",
     "plural": false,
     "description": null
   },
   "PLAYBACK_RG_FALLBACK_PREAMP_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:274",
+    "definedIn": "src/ui/settings/playback.rs:272",
     "plural": false,
     "description": null
   },
@@ -1615,7 +1531,7 @@
   },
   "PLAYLIST_NAME_TAKEN": {
     "context": "library_access.rs",
-    "definedIn": "src/ui/library_access.rs:136",
+    "definedIn": "src/ui/library_access.rs:134",
     "plural": false,
     "description": null
   },
@@ -1963,31 +1879,31 @@
   },
   "SCAN_CRASHED": {
     "context": "scan.rs",
-    "definedIn": "src/library/scan.rs:55",
+    "definedIn": "src/library/scan.rs:53",
     "plural": false,
     "description": null
   },
   "SCAN_FAILED_ARTIST_RECOMPUTE": {
     "context": "execution.rs",
-    "definedIn": "src/library/scan/execution.rs:136",
+    "definedIn": "src/library/scan/execution.rs:133",
     "plural": false,
     "description": null
   },
   "SCAN_FAILED_FILES": {
     "context": "execution.rs",
-    "definedIn": "src/library/scan/execution.rs:130",
+    "definedIn": "src/library/scan/execution.rs:127",
     "plural": false,
     "description": null
   },
   "SCAN_FAILED_TRANSACTION": {
     "context": "execution.rs",
-    "definedIn": "src/library/scan/execution.rs:142",
+    "definedIn": "src/library/scan/execution.rs:139",
     "plural": false,
     "description": null
   },
   "SCAN_FAILED_WORKER": {
     "context": "execution.rs",
-    "definedIn": "src/library/scan/execution.rs:124",
+    "definedIn": "src/library/scan/execution.rs:121",
     "plural": false,
     "description": null
   },
@@ -2053,7 +1969,7 @@
   },
   "SELECT_DOWNLOAD_DIR": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/settings/kugou.rs:181",
+    "definedIn": "src/ui/settings/kugou.rs:183",
     "plural": false,
     "description": null
   },
@@ -2575,7 +2491,7 @@
   },
   "UPDATE_AVAILABLE_TOAST": {
     "context": "updater.rs",
-    "definedIn": "src/updater.rs:271",
+    "definedIn": "src/updater.rs:269",
     "plural": false,
     "description": null
   },
@@ -2623,13 +2539,13 @@
   },
   "UPDATE_READY_TOAST": {
     "context": "updater.rs",
-    "definedIn": "src/updater.rs:395",
+    "definedIn": "src/updater.rs:393",
     "plural": false,
     "description": null
   },
   "UPDATE_RESTART_FAILED_TOAST": {
     "context": "updater.rs",
-    "definedIn": "src/updater.rs:455",
+    "definedIn": "src/updater.rs:454",
     "plural": false,
     "description": null
   },
@@ -2698,5 +2614,89 @@
     "definedIn": "src/ui/global_actions.rs:118",
     "plural": false,
     "description": "The Window menu. Must *exactly* match the text required by macOS."
+  },
+  "KUGOU_IMPORT_NETEASE_BAD_RESPONSE": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:245",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_NETEASE_FETCH_FAILED": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:285",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_NETEASE_NO_ID": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:59",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_NETEASE_NO_SONGS": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:303",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_NETEASE_PARSE_FAILED": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:236",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_NETEASE_REQUEST_FAILED": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:220",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_NO_VALID_LINK": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:68",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_QQ_FETCH_FAILED": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:542",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_QQ_NO_ID": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:452",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_QQ_NO_SONGS": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:486",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_RESPONSE_READ_FAILED": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:228",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_SHORTLINK_FAILED": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:158",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_IMPORT_UNSUPPORTED_LINK": {
+    "context": "import.rs",
+    "definedIn": "src/kugou/import.rs:51",
+    "plural": false,
+    "description": null
+  },
+  "KUGOU_LOGIN_EXPIRED": {
+    "context": "client.rs",
+    "definedIn": "src/kugou/client.rs:45",
+    "plural": false,
+    "description": null
   }
 }

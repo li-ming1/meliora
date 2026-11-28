@@ -12,10 +12,11 @@ use tokio::sync::{
 
 use super::*;
 pub(crate) use crate::test_support::{
-    TestDir, add_track_to_playlist, count_rows, create_test_pool, insert_metadata,
+    add_track_to_playlist, count_rows, create_test_pool, insert_metadata,
     register_test_media_providers, track_metadata,
 };
 use crate::{library::scan::record::ScanRecord, settings::scan::ScanSettings};
+pub(crate) use meliora_test_support::TestDir;
 
 pub fn scan_settings(root: Utf8PathBuf) -> ScanSettings {
     ScanSettings {
@@ -78,7 +79,7 @@ pub fn run_rescan(
     recursive: bool,
 ) -> (u64, Receiver<DiscoveredPath>, Receiver<Relocation>) {
     let (path_tx, path_rx, relocate_tx, relocate_rx) = channels();
-    let count = crate::RUNTIME.block_on(rescan_discover(
+    let count = meliora_core::RUNTIME.block_on(rescan_discover(
         paths,
         record,
         respect_record,
@@ -97,7 +98,7 @@ pub fn run_discover(
     record: ScanRecord,
 ) -> (u64, Receiver<DiscoveredPath>, Receiver<Relocation>) {
     let (path_tx, path_rx, relocate_tx, relocate_rx) = channels();
-    let count = crate::RUNTIME.block_on(discover(
+    let count = meliora_core::RUNTIME.block_on(discover(
         settings,
         Arc::new(Mutex::new(record)),
         path_tx,
@@ -129,7 +130,7 @@ pub async fn insert_track_file_with_meta(
     pool: &SqlitePool,
     dir: &Utf8Path,
     name: &str,
-    meta: crate::media::metadata::Metadata,
+    meta: meliora_core::media::metadata::Metadata,
 ) -> Utf8PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, b"").unwrap();
@@ -140,7 +141,7 @@ pub async fn insert_track_file_with_meta(
 pub async fn insert_track_row(
     pool: &SqlitePool,
     path: &Utf8Path,
-    meta: crate::media::metadata::Metadata,
+    meta: meliora_core::media::metadata::Metadata,
 ) {
     let mut conn = pool.acquire().await.unwrap();
     insert_metadata(&mut conn, &meta, path).await.unwrap();

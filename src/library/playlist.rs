@@ -104,7 +104,7 @@ pub fn export_playlist(cx: &App, pl_id: i64, playlist_name: &str) -> anyhow::Res
     );
     let pool = cx.global::<Pool>().0.clone();
 
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         let path = match path_future.err_into().await.flatten() {
             Ok(Some(path)) => path,
             Ok(None) => return info!("Playlist export cancelled by user"),
@@ -279,7 +279,7 @@ pub fn import_playlist(cx: &App, playlist_id: i64, playlist_tracker: Entity<Play
     let pool = cx.global::<Pool>().0.clone();
 
     cx.spawn(async move |cx| {
-        let task = crate::RUNTIME.spawn(async move {
+        let task = meliora_core::RUNTIME.spawn(async move {
             let Some(path) = path_future.await??.and_then(|v| v.into_iter().next()) else {
                 info!("Playlist import cancelled by user");
                 return anyhow::Ok(false);

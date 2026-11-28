@@ -458,7 +458,7 @@ async fn qq(raw: &str) -> Result<ExternalPlaylist, String> {
 
     let first = qq_page(&headers, id, 0, QQ_PAGE_SIZE).await?;
     let name = if first.name.is_empty() {
-        tr!("KUGOU_IMPORT_DEFAULT_NAME").to_string()
+        tr!("KUGOU_IMPORT_DEFAULT_NAME", "Imported playlist").to_string()
     } else {
         first.name
     };

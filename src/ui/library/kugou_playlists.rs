@@ -18,27 +18,27 @@ use gpui::{
 };
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::{
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, button},
+        icons::{ARROW_LEFT, PLAYLIST, icon},
+        modal::modal,
+        nav_button::nav_button,
+        scrollbar::floating_scrollbar,
+        textbox::Textbox,
+    },
+    kugou::{KugouPlaylistInfo, KugouTrackInfo, parse_playlists, parse_tracks},
+    library::{kugou_view_common, view_header::view_header},
+    online_common::{
+        CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
+        page_scroll_container, store_root,
+    },
+    settings::{SettingsSectionKind, open_settings_window_with_section},
+    theme::Theme,
+};
+use meliora_core::{
     kugou,
     toasts::{Toast, emit_toast},
-    ui::{
-        components::{
-            button::{ButtonIntent, button},
-            icons::{ARROW_LEFT, PLAYLIST, icon},
-            modal::modal,
-            nav_button::nav_button,
-            scrollbar::floating_scrollbar,
-            textbox::Textbox,
-        },
-        kugou::{KugouPlaylistInfo, KugouTrackInfo, parse_playlists, parse_tracks},
-        library::{kugou_view_common, view_header::view_header},
-        online_common::{
-            CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
-            page_scroll_container, store_root,
-        },
-        settings::{SettingsSectionKind, open_settings_window_with_section},
-        theme::Theme,
-    },
 };
 
 /// 每页抓取多少条曲目。
@@ -266,7 +266,7 @@ impl KugouPlaylistsView {
         }
         let weak = cx.weak_entity();
         cx.spawn(async move |_, cx| {
-            let _ = crate::RUNTIME
+            let _ = meliora_core::RUNTIME
                 .spawn(async move { client.user_profile().await })
                 .await;
             weak.update(cx, |_, cx| cx.notify()).ok();
@@ -284,7 +284,7 @@ impl KugouPlaylistsView {
 
         cx.spawn(async move |this, cx| {
             let client = kugou::shared_client();
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     let response = client.user_playlists(1, PLAYLISTS_PER_PAGE).await?;
                     Ok::<_, kugou::KugouError>(parse_playlists(&response.body))
@@ -375,7 +375,7 @@ impl KugouPlaylistsView {
             let client = kugou::shared_client();
             let listid = selected.listid;
             let count = selected.count;
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     // 歌单列表本身已带上曲目数，所以直接取最后一页；探测第 1 页
                     // 只作为列表没返回曲目数时的兜底。
@@ -458,7 +458,7 @@ impl KugouPlaylistsView {
         cx.spawn(async move |this, cx| {
             let client = kugou::shared_client();
             let listid = selected.listid;
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     let response = client
                         .playlist_tracks(listid, page, TRACKS_PER_PAGE)
@@ -637,7 +637,7 @@ impl KugouPlaylistsView {
             // 任务持有通道的发送端，所以管线发出最终结果时本循环自然结束
             // （任务死掉时也一样结束，留下与旧 JoinHandle 错误路径完全相同的陈旧 busy 态）。
             let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel();
-            crate::RUNTIME.spawn(async move {
+            meliora_core::RUNTIME.spawn(async move {
                 let outcome = run_import(text, default_name, &progress_tx).await;
                 let _ = progress_tx.send(ImportEvent::Finished(outcome));
             });

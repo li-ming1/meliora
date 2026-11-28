@@ -12,9 +12,9 @@ use std::{
 use gpui::{AsyncApp, Entity, Global};
 use tracing::warn;
 
-#[cfg(feature = "online_sources")]
-use crate::online_sources::{OnlineIdentity, identify_path};
 use crate::ui::models::Queue;
+#[cfg(feature = "online_sources")]
+use meliora_core::online_sources::{OnlineIdentity, identify_path};
 
 pub use recorder::ListenRow;
 use recorder::StatsRecorder;
@@ -73,7 +73,7 @@ pub fn flush_rows_async(pool: sqlx::SqlitePool, rows: Vec<ListenRow>) {
         return;
     }
     FLUSH_INFLIGHT.fetch_add(1, Ordering::Release);
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         queries::write_rows(&pool, rows).await;
         FLUSH_INFLIGHT.fetch_sub(1, Ordering::Release);
         FLUSH_DONE.1.notify_all();
@@ -121,7 +121,7 @@ pub fn song_info(
     queue: &Entity<Queue>,
     cx: &mut AsyncApp,
 ) -> (String, Option<TrackMeta>) {
-    if !crate::media::is_http_path(path) {
+    if !meliora_core::media::is_http_path(path) {
         return (format!("local:{}", path.to_string_lossy()), None);
     }
 

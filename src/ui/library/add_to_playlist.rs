@@ -17,7 +17,6 @@ use crate::{
         playlist::announce_playlist_update,
         types::Playlist,
     },
-    toasts::emit_toast,
     ui::{
         app::Pool,
         components::{
@@ -29,6 +28,7 @@ use crate::{
         models::{Models, PlaylistInfoTransfer},
     },
 };
+use meliora_core::toasts::emit_toast;
 
 #[derive(Clone, Debug, PartialEq)]
 enum TrackList {
@@ -285,10 +285,10 @@ impl AddToPlaylist {
                     let track_id = track_ids[0];
                     let has_track = cx.playlist_has_track(playlist_id, track_id).ok().flatten();
                     let task = if let Some(id) = has_track {
-                        crate::RUNTIME
+                        meliora_core::RUNTIME
                             .spawn(async move { db::remove_playlist_item(&pool, id).await })
                     } else {
-                        crate::RUNTIME.spawn(async move {
+                        meliora_core::RUNTIME.spawn(async move {
                             db::add_playlist_item(&pool, playlist_id, track_id)
                                 .await
                                 .map(|_| ())
@@ -303,7 +303,7 @@ impl AddToPlaylist {
                         "remove/add from playlist task panicked",
                     );
                 } else {
-                    let task = crate::RUNTIME.spawn(async move {
+                    let task = meliora_core::RUNTIME.spawn(async move {
                         db::add_playlist_items(&pool, playlist_id, &track_ids, None).await
                     });
                     spawn_write_and_announce(
@@ -367,7 +367,7 @@ impl AddToPlaylist {
                         let show_for_close = show_clone2.clone();
 
                         cx.spawn(async move |cx| {
-                            let task = crate::RUNTIME.spawn(async move {
+                            let task = meliora_core::RUNTIME.spawn(async move {
                                 let playlist_id = db::create_playlist(&pool, &name_string).await?;
                                 db::add_playlist_items(&pool, playlist_id, &create_track_ids, None)
                                     .await?;
@@ -445,7 +445,7 @@ impl AddToPlaylist {
 
         let pool = cx.global::<Pool>().0.clone();
         cx.spawn(async move |this, cx| {
-            let tracks = crate::RUNTIME
+            let tracks = meliora_core::RUNTIME
                 .spawn(async move { db::list_tracks_in_album(&pool, album_id).await })
                 .await
                 .ok()

@@ -264,7 +264,7 @@ impl SearchModel {
         let previous = self.local_items.clone();
 
         cx.spawn(async move |this, cx| {
-            let new_items = crate::RUNTIME
+            let new_items = meliora_core::RUNTIME
                 .spawn(async move {
                     load_search_items_off_thread(pool, cached_available_albums)
                         .await
@@ -354,7 +354,7 @@ impl SearchModel {
                 return;
             }
 
-            let request = crate::RUNTIME
+            let request = meliora_core::RUNTIME
                 .spawn(async move {
                     let body = P::fetch(query).await?;
                     Ok::<_, P::Error>(P::parse_items(&body))
@@ -439,7 +439,7 @@ struct KugouSearch;
 
 #[cfg(feature = "kugou")]
 impl OnlineSearchProvider for KugouSearch {
-    type Error = crate::kugou::KugouError;
+    type Error = meliora_core::kugou::KugouError;
 
     const LABEL: &'static str = "kugou";
 
@@ -464,7 +464,7 @@ impl OnlineSearchProvider for KugouSearch {
     }
 
     async fn fetch(query: String) -> Result<serde_json::Value, Self::Error> {
-        crate::kugou::shared_client()
+        meliora_core::kugou::shared_client()
             .search(&query, 1, 15)
             .await
             .map(|response| response.body)

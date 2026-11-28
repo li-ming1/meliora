@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn in_placeholders_paired_allocation_bench() {
-    use crate::test_support::alloc_guard::count_allocations;
+    use meliora_test_support::alloc_guard::count_allocations;
 
     const N: usize = 900;
     const ROUNDS: usize = 200;

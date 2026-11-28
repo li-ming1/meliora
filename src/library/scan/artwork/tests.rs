@@ -14,8 +14,9 @@ use crate::library::scan::{
     decode::{ArtSource, FileArt, ProcessedArt, RawArt, ScannedArt, process_owned_album_art},
     discover::{FolderArtCandidate, FolderArtObservationMap, read_scan_directory},
 };
-use crate::media::metadata::Metadata;
-use crate::test_support::{TestDir, count_rows, create_test_pool, seed_library, track_metadata};
+use crate::test_support::{count_rows, create_test_pool, seed_library, track_metadata};
+use meliora_core::media::metadata::Metadata;
+use meliora_test_support::TestDir;
 
 /// 合法的小 PNG。颜色不同则字节不同。
 fn png(r: u8, g: u8, b: u8) -> Vec<u8> {

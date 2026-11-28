@@ -1,5 +1,6 @@
 use super::*;
-use crate::test_support::{TestDir, register_test_media_providers};
+use crate::test_support::register_test_media_providers;
+use meliora_test_support::TestDir;
 use std::fs;
 
 #[test]
@@ -92,7 +93,7 @@ fn missing_or_zero_metadata_duration_uses_the_decoder_fallback() {
 
 #[test]
 fn process_owned_album_art_creates_thumbnail() {
-    let image = crate::test_support::audio_fixtures::fixture("cover.jpg");
+    let image = meliora_test_support::audio_fixtures::fixture("cover.jpg");
     let (full, thumb) = process_owned_album_art(RawArt::Owned(image.into_boxed_slice())).unwrap();
     assert!(!full.as_ref().is_empty());
     assert!(thumb.starts_with(b"BM"));
@@ -143,7 +144,7 @@ fn read_metadata_for_path_prefers_sidecar_lyrics() {
     let track = dir.utf8_join("track.flac");
     fs::write(
         &track,
-        crate::test_support::audio_fixtures::fixture("fixture.flac"),
+        meliora_test_support::audio_fixtures::fixture("fixture.flac"),
     )
     .unwrap();
     fs::write(dir.join("track.lrc"), "[00:00.00] override lyrics").unwrap();
@@ -196,7 +197,7 @@ fn read_metadata_for_truncated_file_is_corrupt() {
     let dir = TestDir::new("decode-truncated-test");
     let track = dir.utf8_join("truncated.flac");
     // 被截断的码流是损坏，不是临时状态
-    let bytes = crate::test_support::audio_fixtures::fixture("fixture.flac");
+    let bytes = meliora_test_support::audio_fixtures::fixture("fixture.flac");
     fs::write(&track, &bytes[..bytes.len() / 4]).unwrap();
 
     let err = read_metadata_for_path(&track, SidecarLyrics::Unknown).unwrap_err();
@@ -212,7 +213,7 @@ fn read_metadata_for_unreadable_file_is_transient() {
     let track = dir.utf8_join("locked.flac");
     fs::write(
         &track,
-        crate::test_support::audio_fixtures::fixture("fixture.flac"),
+        meliora_test_support::audio_fixtures::fixture("fixture.flac"),
     )
     .unwrap();
     fs::set_permissions(&track, fs::Permissions::from_mode(0o000)).unwrap();

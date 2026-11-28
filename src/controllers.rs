@@ -17,10 +17,10 @@ use tokio::sync::mpsc::Sender;
 use tracing::{Instrument as _, debug, debug_span, error, info, trace_span, warn};
 
 use crate::{
-    media::metadata::Metadata,
     playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState},
     ui::models::{ImageEvent, Models, PlaybackInfo},
 };
+use meliora_core::media::metadata::Metadata;
 
 #[async_trait]
 /// 把外部控制器（如系统媒体控制键）接到 Meliora 上。
@@ -307,7 +307,7 @@ pub fn init_pbc_task(cx: &mut App, window: &Window) {
     // macOS 的控制器是纯同步 API（0 处 await）；Linux 的 MPRIS 是真正 await
     // D-Bus 的 zbus 调用，与 shell RPC 无关，两者都留在 async 循环上。
     #[cfg(windows)]
-    crate::RUNTIME.spawn_blocking(move || {
+    meliora_core::RUNTIME.spawn_blocking(move || {
         let span = debug_span!("pbc_task");
 
         while let Some(event) = pbc_rx.blocking_recv() {
@@ -329,7 +329,7 @@ pub fn init_pbc_task(cx: &mut App, window: &Window) {
     });
 
     #[cfg(not(windows))]
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         let span = debug_span!("pbc_task");
 
         while let Some(event) = pbc_rx.recv().await {

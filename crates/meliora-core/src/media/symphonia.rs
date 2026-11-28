@@ -45,13 +45,19 @@ fn time_to_millis(time: Time) -> u64 {
 
 /// 让一次上游 symphonia 调用豁免于测试分配守卫，因为 symphonia 的分配方式
 /// 我们无法控制。
+///
+/// 门控用 feature 而非 cfg(test)：member 作为根 bin 的依赖编译时永远不带
+/// cfg(test)（cfg(test) 只对被测 crate 本身生效），拆分前的单 crate 结构里
+/// 这两者恰好重合，拆分后豁免会静默失效（alloc_guard 守卫测试实测当场抓获
+/// 1148/1148 周期逐次分配）。根测试闸命令须带 `,alloc-guard`；生产/CI 默认
+/// 关闭 = 该依赖与钩子完全不进图。
 #[inline]
 fn symphonia_alloc_exempt<T>(f: impl FnOnce() -> T) -> T {
-    #[cfg(test)]
+    #[cfg(feature = "alloc-guard")]
     {
-        crate::test_support::alloc_guard::exempt(f)
+        meliora_test_support::alloc_guard::exempt(f)
     }
-    #[cfg(not(test))]
+    #[cfg(not(feature = "alloc-guard"))]
     {
         f()
     }
@@ -859,7 +865,7 @@ fn validated_loop_window(start: Option<f64>, end: Option<f64>) -> (Option<f64>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
 
     #[test]
     fn invalid_loop_windows_do_not_loop() {
@@ -903,7 +909,7 @@ mod tests {
 
     fn open_fixture(dir: &TestDir, name: &str) -> Box<dyn MediaStream> {
         let path = dir.join(name);
-        std::fs::write(&path, crate::test_support::audio_fixtures::fixture(name)).unwrap();
+        std::fs::write(&path, meliora_test_support::audio_fixtures::fixture(name)).unwrap();
         let file = std::fs::File::open(&path).unwrap();
         SymphoniaProvider.open(file, path.extension()).unwrap()
     }

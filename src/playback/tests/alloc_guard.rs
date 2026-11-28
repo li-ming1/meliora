@@ -1,7 +1,7 @@
-use crate::devices::dummy;
 use crate::playback::thread::audio_engine::{AudioEngine, EngineCycleResult};
 use crate::settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
-use crate::test_support::{TestDir, alloc_guard::count_allocations};
+use meliora_core::devices::dummy;
+use meliora_test_support::{TestDir, alloc_guard::count_allocations};
 
 use super::harness::{
     configure_dummy_device, engine_lock, engine_playing, i16_test_signal, write_wav_i16,

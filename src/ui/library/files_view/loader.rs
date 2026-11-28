@@ -4,11 +4,8 @@ use std::sync::Arc;
 use gpui::SharedString;
 use rustc_hash::FxHashMap;
 
-use crate::{
-    media::{lookup_table::can_be_read, traits::MediaProviderFeatures},
-    playback::queue::QueueItemData,
-    ui::models::LIKED_SONGS_PLAYLIST_ID,
-};
+use crate::{playback::queue::QueueItemData, ui::models::LIKED_SONGS_PLAYLIST_ID};
+use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
 
 use super::model::{RawEntry, TrackRef};
 
@@ -41,7 +38,7 @@ pub(super) fn queue_items_from_entries(
 }
 
 pub(super) async fn load_dir_entries(path: PathBuf, pool: sqlx::SqlitePool) -> Vec<RawEntry> {
-    let mut raw = crate::RUNTIME
+    let mut raw = meliora_core::RUNTIME
         .spawn_blocking(move || -> Vec<RawEntry> {
             let Ok(rd) = std::fs::read_dir(&path) else {
                 return Vec::new();
@@ -182,7 +179,7 @@ pub(super) async fn collect_audio_recursive(
         }
     }
 
-    let (files, truncated): (Vec<PathBuf>, bool) = crate::RUNTIME
+    let (files, truncated): (Vec<PathBuf>, bool) = meliora_core::RUNTIME
         .spawn_blocking(move || {
             let mut out = Vec::new();
             let mut truncated = false;

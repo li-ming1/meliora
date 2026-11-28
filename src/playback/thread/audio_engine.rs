@@ -8,6 +8,14 @@ use tokio::sync::mpsc::UnboundedSender;
 use tracing::{debug, error, info, trace_span, warn};
 
 use crate::{
+    playback::{
+        dsp::{equalizer::EqualizerProcessor, spectrum::SpectrumTap},
+        events::PlaybackEvent,
+        thread::media_controller::{CompleteMetadata, OpenPurpose, PreparedMedia},
+    },
+    settings::{equalizer::EqualizerSettings, playback::PlaybackSettings},
+};
+use meliora_core::{
     devices::{
         format::{ChannelSpec, FormatInfo},
         mix::{ChannelMixer, MixOptions},
@@ -18,12 +26,6 @@ use crate::{
         pipeline::{AudioPipeline, DEFAULT_BUFFER_FRAMES, DecodeResult, output_frame_bound},
         traits::MediaStream,
     },
-    playback::{
-        dsp::{equalizer::EqualizerProcessor, spectrum::SpectrumTap},
-        events::PlaybackEvent,
-        thread::media_controller::{CompleteMetadata, OpenPurpose, PreparedMedia},
-    },
-    settings::{equalizer::EqualizerSettings, playback::PlaybackSettings},
 };
 
 use super::device_controller::{DeviceController, DeviceError};
@@ -180,7 +182,7 @@ struct PrepareOutcome {
 /// 已打开的流作为其流中刷新（见 `MediaUrlRefresh`），所以可共享的 `Arc`/`Fn`
 /// 形态是必需项而非偶然。
 pub struct OnlineRefresh {
-    pub retry: crate::media::http_source::MediaUrlRefresh,
+    pub retry: meliora_core::media::http_source::MediaUrlRefresh,
 }
 
 /// 一次已完成的后台预备，经 [`AudioEngine::poll_prepared`] 上报，让播放线程能把
@@ -341,7 +343,7 @@ impl AudioEngine {
                 // （PREPARE_LEAD_MS）的预备提前量。登记失败静默降级（mmcss
                 // 模块契约）；线程一次性、随结果发送退出，守卫 Drop 成对归还
                 // 登记句柄。
-                let _mmcss_registration = crate::devices::mmcss::register_playback_thread();
+                let _mmcss_registration = meliora_core::devices::mmcss::register_playback_thread();
                 // 过期的签名 URL：首次打开失败，钩子重新取一个新路径，并对它
                 // 重试打开一次。结果里上报最终路径，好让调用方把它回写给队列。
                 let (path, result) =
@@ -401,7 +403,7 @@ impl AudioEngine {
                 match outcome.result {
                     Ok((stream, duration_ms)) => {
                         info!(
-                            path = %crate::media::redact_media_path(&outcome.path.to_string_lossy()),
+                            path = %meliora_core::media::redact_media_path(&outcome.path.to_string_lossy()),
                             "next track pre-opened for gapless advance"
                         );
                         self.prepared = Some(PreparedMedia {
@@ -484,11 +486,11 @@ impl AudioEngine {
         &mut self,
         path: &Path,
         preserve_resampler: bool,
-        refresh: Option<crate::media::http_source::MediaUrlRefresh>,
+        refresh: Option<meliora_core::media::http_source::MediaUrlRefresh>,
     ) -> Result<Option<u64>, PlaybackStartError> {
         debug!(
             "AudioEngine: Opening track '{}'",
-            crate::media::redact_media_path(&path.to_string_lossy())
+            meliora_core::media::redact_media_path(&path.to_string_lossy())
         );
 
         self.drain = DrainState::Inactive;
@@ -1307,7 +1309,7 @@ impl AudioEngine {
                 // current_duration 赋值先于写环节），比当前环大就按真值重建。
                 // 与 ChannelCountChanged 走同一条 Rebuild 通道，MAX_REBUILD_ATTEMPTS
                 // 封顶。
-                if let crate::media::errors::PlaybackReadError::Unknown(_) = e
+                if let meliora_core::media::errors::PlaybackReadError::Unknown(_) = e
                     && let Some(actual) = self.media.frame_duration().ok().map(|d| d as usize)
                     && actual > p.decoder_buffer_frames
                 {
@@ -1581,8 +1583,8 @@ impl AudioEngine {
     fn passthrough_to_device(
         input: &[Vec<f64>],
         frames: usize,
-        output: &mut crate::media::pipeline::ChannelProducers,
-    ) -> Result<(), crate::media::pipeline::WriteError> {
+        output: &mut meliora_core::media::pipeline::ChannelProducers,
+    ) -> Result<(), meliora_core::media::pipeline::WriteError> {
         if frames == 0 {
             return Ok(());
         }
@@ -1594,10 +1596,10 @@ impl AudioEngine {
     /// 统一处理解码错误。`unknown_logged` 是 Unknown 错误的「每曲一次」日志
     /// 限频旗标（open 复位）：真坏文件的 Unknown 仍逐包发生，日志只记首次。
     fn handle_decode_error(
-        e: crate::media::errors::PlaybackReadError,
+        e: meliora_core::media::errors::PlaybackReadError,
         unknown_logged: &mut bool,
     ) -> Result<DecodeStepResult, EngineError> {
-        use crate::media::errors::PlaybackReadError;
+        use meliora_core::media::errors::PlaybackReadError;
 
         match e {
             PlaybackReadError::InvalidState => {
@@ -1650,9 +1652,9 @@ enum DecodeStepResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::devices::channels::{ChannelLayout, ChannelPosition};
     use crate::playback::thread::spectrum_tap;
     use crate::settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
+    use meliora_core::devices::channels::{ChannelLayout, ChannelPosition};
 
     fn sine(frequency: f64, frames: usize, sample_rate: f64) -> Vec<f64> {
         (0..frames)

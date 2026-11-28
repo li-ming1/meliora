@@ -15,7 +15,7 @@
 //! *does not receive broadcast messages*），explorer 重启发的那条广播到不了
 //! 本进程。检测改为自己发现，见 `ShellRecovery`。
 
-use crate::sync::RecoveredMutex;
+use meliora_core::sync::RecoveredMutex;
 use std::sync::{
     Mutex, OnceLock,
     atomic::{AtomicBool, AtomicUsize, Ordering},

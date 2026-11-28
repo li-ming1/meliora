@@ -71,12 +71,24 @@ fn main() -> Result<()> {
             .context("failed to compile assets/icon.rc")?;
     }
 
-    // 生成翻译（构建时重写 translations/meta.json 的行号引用，出现 diff 属正常）
+    // 生成翻译（构建时重写 translations/meta.json 的行号引用，出现 diff 属正常）。
+    // Phase 0 拆分后 tr! 键分布在多个 workspace member：generator 只扫
+    // `<manifest>/src` 且每次**擦除重建** en.json（上游 TODO 自证该语义），所以
+    // 这里按 manifest 逐个生成——member 先在自己目录产出片段（其 tr! 编译期
+    // 校验读自己的片段），根 crate 再把全部片段并回共享目录。单 build.rs 内
+    // 顺序执行无竞态；合并键冲突以根扫描为准（tr! 默认串一致，冲突即缺陷）。
+    // 合并结果就是 tr_load!（根侧 proc-macro）读到的完整运行时词条表。
     let path: PathBuf = env::var("CARGO_MANIFEST_DIR")
         .expect("CARGO_MANIFEST_DIR is not set")
         .into();
 
+    const CORE_MEMBER: &str = "crates/meliora-core";
     cntp_i18n_gen::generate_default(&path);
+    println!("cargo:rerun-if-changed={CORE_MEMBER}/src");
+    let core_manifest = path.join(CORE_MEMBER);
+    cntp_i18n_gen::generate_default(&core_manifest);
+    merge_member_i18n(&path, &core_manifest)
+        .context("failed to merge meliora-core member translations")?;
 
     // 翻译词条指纹：tr_load! 是 proc-macro，在宏展开期读盘，stable 的 dep-info
     // 不追踪 proc-macro 的文件读取，而生成器只发射 rerun-if-changed=src——纯翻译
@@ -141,4 +153,32 @@ fn main() -> Result<()> {
         );
         Ok(())
     })
+}
+
+/// 把 member 生成的 en.json / meta.json 片段并进根 translations/ 目录：
+/// generator 每次按单 manifest 擦除重建，多 manifest 场景由这里补齐缺键。
+/// 写盘格式逐字节复刻 generator（to_string_pretty + CRLF 转义归一 + 无尾换行），
+/// 保证输入不变时输出字节不变，不产生每次构建的 git diff 抖动。
+fn merge_member_i18n(root: &std::path::Path, member: &std::path::Path) -> Result<()> {
+    use serde_json::Value;
+
+    for name in ["en.json", "meta.json"] {
+        let member_file = member.join("translations").join(name);
+        let root_file = root.join("translations").join(name);
+        let read_map = |file: &std::path::Path| -> Result<serde_json::Map<String, Value>> {
+            let text = std::fs::read_to_string(file)
+                .with_context(|| format!("failed to read {}", file.display()))?;
+            serde_json::from_str(&text)
+                .with_context(|| format!("failed to parse {}", file.display()))
+        };
+        let mut merged = read_map(&root_file)?;
+        let member_map = read_map(&member_file)?;
+        for (key, value) in member_map {
+            merged.entry(key).or_insert(value);
+        }
+        let serialized = serde_json::to_string_pretty(&Value::Object(merged))?;
+        std::fs::write(&root_file, serialized.replace("\r\n", "\n").as_bytes())
+            .with_context(|| format!("failed to write {}", root_file.display()))?;
+    }
+    Ok(())
 }

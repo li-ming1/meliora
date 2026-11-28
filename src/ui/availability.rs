@@ -10,7 +10,7 @@ use crate::library::types::Track;
 #[cfg_attr(not(feature = "online_sources"), allow(unused_variables))]
 fn is_http(path: &Path) -> bool {
     #[cfg(feature = "online_sources")]
-    if crate::media::is_http_path(path) {
+    if meliora_core::media::is_http_path(path) {
         return true;
     }
     false
@@ -220,7 +220,7 @@ pub fn compute_available_albums(rows: Vec<(i64, String)>) -> FxHashSet<i64> {
 #[cfg(test)]
 mod tests {
     use super::{PathExistence, compute_availability_from_tracks, compute_available_albums};
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
 
     /// 枚举式探针必须与 `Path::exists()` 逐条同答复（含"目录本身""父目录不存在"
     /// 这两种边界），并且**每个不同的父目录只枚举一次**——后者就是 19× 收益的来源。

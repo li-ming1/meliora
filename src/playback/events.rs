@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    media::metadata::Metadata,
-    settings::{equalizer::EqualizerSettings, playback::PlaybackSettings},
-};
+use crate::settings::{equalizer::EqualizerSettings, playback::PlaybackSettings};
+use meliora_core::media::metadata::Metadata;
 
 use super::{queue::QueueItemData, thread::PlaybackState};
 use std::{path::PathBuf, sync::Arc};

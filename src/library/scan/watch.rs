@@ -19,9 +19,9 @@ use crate::{
     library::scan::{
         control::ScanCommand, decode::is_folder_art_name, discover::is_lyrics_sidecar_name,
     },
-    media::{lookup_table::can_be_read, traits::MediaProviderFeatures},
     settings::scan::ScanSettings,
 };
+use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
 
 /// 合并成一批防抖事件的文件系统活动。
 const DEBOUNCE_WINDOW: Duration = Duration::from_secs(2);
@@ -445,7 +445,8 @@ mod tests {
     use tokio::sync::mpsc::channel;
 
     use super::*;
-    use crate::test_support::{TestDir, register_test_media_providers, strip_verbatim_prefix};
+    use crate::test_support::register_test_media_providers;
+    use meliora_test_support::{TestDir, strip_verbatim_prefix};
 
     fn handle_for_test(result: DebounceEventResult, tx: &tokio::sync::mpsc::Sender<ScanCommand>) {
         let weak_tx = tx.downgrade();
@@ -671,7 +672,7 @@ mod tests {
 fn probe_roots_classifies_lost_and_recoverable() {
     // 十五轮测试缺口矩阵中危档收尾：probe_roots 是「网络盘恢复后监视器
     // 装回去」的唯一入口——丢失/恢复的分类错了，自动扫描就静默失效。
-    let dir = crate::test_support::TestDir::new("probe-roots-test");
+    let dir = meliora_test_support::TestDir::new("probe-roots-test");
     let alive = dir.join("alive");
     std::fs::create_dir_all(&alive).unwrap();
     let alive_path = camino::Utf8PathBuf::from_path_buf(alive.clone()).unwrap();

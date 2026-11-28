@@ -20,7 +20,7 @@ use smallvec::SmallVec;
 use tokio::sync::mpsc::Sender;
 
 use crate::library::scan::fs_case::{fold_path, same_file};
-use crate::sync::RecoveredMutex;
+use meliora_core::sync::RecoveredMutex;
 
 #[cfg(test)]
 pub(crate) use directory::read_scan_directory;

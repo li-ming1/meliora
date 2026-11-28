@@ -17,10 +17,8 @@ use sqlx::SqlitePool;
 use tokio::sync::mpsc::{UnboundedReceiver, channel, unbounded_channel};
 use tracing::error;
 
-use crate::{
-    settings::scan::ScanSettings,
-    toasts::{Toast, emit_toast},
-};
+use crate::settings::scan::ScanSettings;
+use meliora_core::toasts::{Toast, emit_toast};
 
 pub use control::{MissingFolderDecision, ScanEvent, ScanInterface};
 
@@ -41,14 +39,14 @@ pub fn start_scanner(
     // 扫描器是库内容（曲目/专辑/歌手/封面）的唯一写入者，而它的 handle 过去是被丢弃的：
     // 它内部任何一处 panic 都会让 UI 卡在「正在扫描」上，且完全不提示发生了什么。盯着这个任务，
     // 至少让失败被记录并暴露出来。
-    let handle = crate::RUNTIME.spawn(scanner::run_scanner(
+    let handle = meliora_core::RUNTIME.spawn(scanner::run_scanner(
         pool,
         settings,
         command_rx,
         cmd_tx.downgrade(),
         event_tx,
     ));
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         if let Err(error) = handle.await {
             error!("library scanner task panicked: {error}");
             emit_toast(Toast::error(tr!(

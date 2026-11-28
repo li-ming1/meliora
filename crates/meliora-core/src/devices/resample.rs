@@ -41,14 +41,14 @@ impl SampleInto<f64> for f64 {
 /// 把缩放后的 `i32` 转成 [`I24`]：样本落在 24-bit 范围外时饱和取值而非 panic
 /// （例如增益 > 1.0 或样本间过冲）。
 #[inline]
-pub(crate) fn i24_saturating(scaled: i32) -> I24 {
+pub fn i24_saturating(scaled: i32) -> I24 {
     let clamped = scaled.clamp(i32::from(I24::MIN), i32::from(I24::MAX));
     I24::try_from(clamped).unwrap_or(I24::MAX)
 }
 
 /// 把缩放后的 `u32` 转成 [`U24`]：饱和收进 24-bit 范围。
 #[inline]
-pub(crate) fn u24_saturating(scaled: u32) -> U24 {
+pub fn u24_saturating(scaled: u32) -> U24 {
     U24::try_from(scaled.min(u32::from(U24::MAX))).unwrap_or(U24::MAX)
 }
 

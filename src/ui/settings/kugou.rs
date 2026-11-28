@@ -10,9 +10,7 @@ use gpui::{
 };
 
 use crate::{
-    kugou::{self, api::QrStatus},
     settings::{Settings, SettingsGlobal, playback::OnlineQuality},
-    toasts::Toast,
     ui::{
         components::{
             button::{ButtonIntent, button},
@@ -27,6 +25,10 @@ use crate::{
         },
         theme::Theme,
     },
+};
+use meliora_core::{
+    kugou::{self, api::QrStatus},
+    toasts::Toast,
 };
 
 /// profile 拉取瞬态失败的补试上限：86fc0b8b49 的分区缓存让设置窗存活期内
@@ -108,9 +110,9 @@ impl KugouSettings {
             let detail_client = client.clone();
             // 两个请求互不依赖（不同端点、写 session 不相交字段），先全部
             // spawn 再按序 await：登录 Loading 时长从 RTT1+RTT2 变为 max。
-            let request = crate::RUNTIME.spawn(async move { client.user_profile().await });
-            let vip_refreshed =
-                crate::RUNTIME.spawn(async move { detail_client.refresh_vip_detail().await });
+            let request = meliora_core::RUNTIME.spawn(async move { client.user_profile().await });
+            let vip_refreshed = meliora_core::RUNTIME
+                .spawn(async move { detail_client.refresh_vip_detail().await });
             let (request, vip_refreshed) = (request.await, vip_refreshed.await);
 
             this.update(cx, |this, cx| {

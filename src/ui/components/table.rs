@@ -86,7 +86,7 @@ fn schedule_row_prefetch<T, C>(
     if let Some(prefetch) = T::prefetch_rows(pool, &items[start..end]) {
         // 丢弃 JoinHandle 即让任务脱离
         #[allow(clippy::let_underscore_future)]
-        let _ = crate::RUNTIME.spawn(prefetch);
+        let _ = meliora_core::RUNTIME.spawn(prefetch);
     }
 }
 
@@ -164,7 +164,7 @@ where
 
         cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
-            let rows = crate::RUNTIME
+            let rows = meliora_core::RUNTIME
                 .spawn(async move { T::get_rows(pool, sort).await })
                 .await;
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;

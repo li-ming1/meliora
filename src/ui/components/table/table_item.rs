@@ -225,7 +225,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::alloc_guard::count_allocations;
+    use meliora_test_support::alloc_guard::count_allocations;
 
     #[core::prelude::v1::test]
     fn table_item_cell_borrow_avoids_unnecessary_option_allocation() {

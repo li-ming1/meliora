@@ -8,7 +8,6 @@ use camino::Utf8PathBuf;
 use cntp_i18n::{I18nString, tr};
 use gpui::{App, Entity, Pixels, Point, SharedString};
 
-use crate::sync::RecoveredRwLock;
 use crate::{
     library::{
         db::{self},
@@ -36,6 +35,7 @@ use crate::{
         models::{Models, PlaybackInfo, PlaylistInfoTransfer, is_song_liked},
     },
 };
+use meliora_core::sync::RecoveredRwLock;
 
 #[derive(Clone, Copy)]
 pub struct PlaylistMenuInfo {
@@ -212,8 +212,8 @@ pub fn remove_from_playlist(
     cx: &mut App,
 ) {
     cx.spawn(async move |cx| {
-        let task =
-            crate::RUNTIME.spawn(async move { db::remove_playlist_item(&pool, item_id).await });
+        let task = meliora_core::RUNTIME
+            .spawn(async move { db::remove_playlist_item(&pool, item_id).await });
 
         match task.await {
             Ok(Ok(())) => {}

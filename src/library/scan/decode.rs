@@ -5,7 +5,7 @@ use camino::Utf8Path;
 use image::{DynamicImage, EncodableLayout, codecs::jpeg::JpegEncoder, imageops};
 use xxhash_rust::xxh3::xxh3_64;
 
-use crate::media::{
+use meliora_core::media::{
     errors::OpenError, lookup_table::try_open_media, metadata::Metadata,
     traits::MediaProviderFeatures,
 };
@@ -243,7 +243,7 @@ fn resolve_lyrics(
                 // 每次重扫重复失败
                 std::fs::read(lrc_path)
                     .ok()
-                    .map(|bytes| crate::media::text::decode_sidecar_text(&bytes))
+                    .map(|bytes| meliora_core::media::text::decode_sidecar_text(&bytes))
             })
             .filter(|content| !content.trim().is_empty()),
     };
@@ -280,7 +280,7 @@ const RESIZED_JPEG_QUALITY: u8 = 70;
 
 fn process_source_image(image: SourceImage) -> anyhow::Result<(ProcessedImage, Vec<u8>)> {
     let mut reader = image::ImageReader::new(Cursor::new(image.bytes())).with_guessed_format()?;
-    reader.limits(crate::media::image_decode_limits());
+    reader.limits(meliora_core::media::image_decode_limits());
     let decoded = reader.decode()?.into_rgb8();
 
     let thumb_rgb = imageops::thumbnail(&decoded, THUMBNAIL_SIZE, THUMBNAIL_SIZE);

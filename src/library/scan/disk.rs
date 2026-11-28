@@ -240,7 +240,7 @@ fn windows_physical_drive_id(letter: char) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
     use std::path::Path;
 
     #[test]

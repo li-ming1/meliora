@@ -266,7 +266,7 @@ impl FilesView {
             .collect();
         let ticket = BATCH_ACTION_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         cx.spawn(async move |_this, cx| {
-            let available = crate::RUNTIME
+            let available = meliora_core::RUNTIME
                 .spawn_blocking(move || available_paths(paths))
                 .await
                 .unwrap_or_default();
@@ -309,7 +309,7 @@ impl FilesView {
     fn collect_folder_then(path: PathBuf, replace: bool, cx: &mut Context<Self>) {
         let pool = cx.global::<Pool>().0.clone();
         cx.spawn(async move |_this, cx| {
-            let collected = crate::RUNTIME
+            let collected = meliora_core::RUNTIME
                 .spawn(collect_audio_recursive(path, pool))
                 .await
                 .unwrap_or_default();
@@ -380,7 +380,7 @@ impl FilesView {
 
         let pool = cx.global::<Pool>().0.clone();
 
-        let handle = crate::RUNTIME.spawn({
+        let handle = meliora_core::RUNTIME.spawn({
             let path = path.clone();
             async move { load_dir_entries(path, pool).await }
         });

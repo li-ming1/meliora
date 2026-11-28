@@ -11,34 +11,21 @@ use gpui::set_trace_enabled;
 #[cfg(not(test))]
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{LazyLock, OnceLock, RwLock};
+use std::sync::{OnceLock, RwLock};
 
-use crate::media::{
+use meliora_core::media::{
     lofty::LoftyProvider, lookup_table::register_providers, symphonia::SymphoniaProvider,
 };
 
 mod controllers;
-mod devices;
-#[cfg(feature = "kugou")]
-mod kugou;
 mod library;
 mod logging;
-mod media;
-#[cfg(not(test))]
-mod mimalloc_stats;
-#[cfg(feature = "online_sources")]
-mod online_sources;
-mod paths;
 mod playback;
 mod power;
-#[cfg(feature = "kugou")]
-mod session_io;
 mod settings;
 mod stats;
-mod sync;
 #[cfg(test)]
 mod test_support;
-mod toasts;
 // 托盘只在 Windows / macOS 存在；Linux 无托盘，调用点就地回退（见
 // window_header.rs 的关闭分支与 app.rs 的 init 调用）。
 #[cfg(any(windows, target_os = "macos"))]
@@ -91,19 +78,10 @@ fn tune_mimalloc_purge_delay() {
         }
         mi_option_set(MI_OPTION_PURGE_DELAY, 0);
         let applied = mi_option_get(MI_OPTION_PURGE_DELAY);
-        MIMALLOC_PURGE_DELAY_APPLIED.store(applied == 0, std::sync::atomic::Ordering::Relaxed);
+        meliora_core::MIMALLOC_PURGE_DELAY_APPLIED
+            .store(applied == 0, std::sync::atomic::Ordering::Relaxed);
     }
 }
-
-/// purge-delay 覆盖是否生效；日志起来后由内存探针上报。
-#[cfg(not(test))]
-pub static MIMALLOC_PURGE_DELAY_APPLIED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// page-reset 覆盖是否生效（见 [`tune_mimalloc_page_reset`]）。
-#[cfg(not(test))]
-pub static MIMALLOC_PAGE_RESET_APPLIED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
 
 /// 让空闲页空间尽早去提交，而不是滞留在 arena 里：v3 的 `page_reset` 在每次释放时
 /// 把页空间重置给 OS，`abandoned_page_purge` 在线程抛弃某页的瞬间就 purge 它。只有
@@ -112,7 +90,7 @@ pub static MIMALLOC_PAGE_RESET_APPLIED: std::sync::atomic::AtomicBool =
 /// `mi_option_get_name`，所以这两个选项只能按枚举下标寻址（v3 表里 page_reset = 10、
 /// abandoned_page_purge = 11；由 `tune_mimalloc_purge_delay` 的锚点间接验证：
 /// purge_delay 在下标 15、出厂默认 1000，据此钉死表布局）。故障安全：回读值不符就
-/// 把旗标置 off，并由探针上报。
+/// 把旗标置 off，并由探针上报。旗标本体住 meliora-core（R35 spike 随 RUNTIME 下沉）。
 #[cfg(not(test))]
 fn tune_mimalloc_page_reset() {
     use std::ffi::{c_int, c_long};
@@ -127,7 +105,7 @@ fn tune_mimalloc_page_reset() {
     // 幂等闸：本函数设计为每进程一次（main_inner）；二次调用会把已置 1/1 的
     // 选项回读判成「未应用」而把旗标打回 false（探针误报 page_reset0=false，
     // R30 main.rs 深审）。旗标已真即幂等退出。
-    if MIMALLOC_PAGE_RESET_APPLIED.load(std::sync::atomic::Ordering::Relaxed) {
+    if meliora_core::MIMALLOC_PAGE_RESET_APPLIED.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
     // 两者出厂都是禁用；回读非零说明表布局与预期不符，改动它会误伤无关选项。
@@ -141,25 +119,8 @@ fn tune_mimalloc_page_reset() {
         applied = unsafe { mi_option_get(MI_OPTION_PAGE_RESET) } == 1
             && unsafe { mi_option_get(MI_OPTION_ABANDONED_PAGE_PURGE) } == 1;
     }
-    MIMALLOC_PAGE_RESET_APPLIED.store(applied, std::sync::atomic::Ordering::Relaxed);
+    meliora_core::MIMALLOC_PAGE_RESET_APPLIED.store(applied, std::sync::atomic::Ordering::Relaxed);
 }
-
-static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .worker_threads(2)
-        // 所有 spawn_blocking 共用这个上限：扫描管线最多 15 个元数据读取
-        // （normal_worker_count = cores-1，每个文件一次短 spawn_blocking）加最多
-        // 8 个封面解码/缩放（cores/2，另有它自己的信号量守护）——本机峰值 23 个
-        // 并发阻塞项。若设为 16，多出的提交会排在该池无界 FIFO 的队尾，于是同样
-        // 需要这个池的交互工作（背景 sharp-fill、封面解码、行元数据、设置/会话
-        // 写入、QR）要为剩余扫描等上最多一次封面缩放（~0.5s）。32 在扫描自身的
-        // 并发上限之上留余量，又不抬高扫描并发（扫描自带封顶）。空闲阻塞线程只预留栈——
-        // 不产生已提交页——所以这不会和内存上限互相拉扯。
-        .max_blocking_threads(32)
-        .build()
-        .unwrap()
-});
 
 /// 当前进程内存，单位 MiB：`(private_committed, working_set)`。
 /// `private_committed` 是*提交电荷*（任务管理器显示的那个 / OS 实际保留的量），
@@ -742,7 +703,7 @@ fn log_frame_aggregate(collector: &mut gpui::profiler::FrameTimingCollector) {
     // 登记过、本窗口内零帧的标签：显式 frames=0，按标签排序保持日志可读顺序。
     // 只在"静默集合变化"时记：主窗常驻托盘/设置窗关闭后集合稳定，逐窗口重放
     // 会变成每分钟数行、每天约 1MB 的纯噪声；而进入静默的那一次仍会留下证据。
-    use crate::sync::RecoveredMutex;
+    use meliora_core::sync::RecoveredMutex;
     static LAST_SILENT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
     if let Some(history) = history.as_ref() {
         // 每个标签只看它**最新**登记的那个世代：旧世代早已不再画帧，把旧世代也
@@ -861,7 +822,7 @@ fn spawn_memory_probe() {
         HARD_CAP_MIN_UPTIME.as_secs(),
     );
 
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         let started_at = std::time::Instant::now();
         let mut hard_cap_valve = HardCapValve::default();
         let mut tick = tokio::time::interval(SAMPLE_INTERVAL);
@@ -950,7 +911,7 @@ fn spawn_memory_probe() {
             // mi_process_info 的 commit 只是镜像 OS 电荷（它由
             // GetProcessMemoryInfo 回填），所以真正的 mimalloc 记账来自 stats API：
             // heap = 分配器拥有的量，non-heap = 驱动/D3D/图集/栈的提交。
-            let heap_committed_mb = crate::mimalloc_stats::committed_mb().unwrap_or(mi_commit_mb);
+            let heap_committed_mb = meliora_core::mimalloc_stats::committed_mb().unwrap_or(mi_commit_mb);
             // 每第 10 次采样（~5 分钟）强制一次完整 purge，并记录它换回多少：
             // 大量回收 = 空闲页碎片，约 0 = 增长是实时数据、泄漏是真的。
             tick_count += 1;
@@ -966,7 +927,7 @@ fn spawn_memory_probe() {
             // 刷新，告警路径不受影响。
             if tick_count == 1 || tick_count.is_multiple_of(10) {
                 // 封面缓存目录可达数千文件，同步枚举走阻塞池，不占 async worker。
-                covers_mb = crate::RUNTIME
+                covers_mb = meliora_core::RUNTIME
                     .spawn_blocking(disk_cover_cache_mb)
                     .await
                     .unwrap_or(0);
@@ -999,7 +960,7 @@ fn spawn_memory_probe() {
                 // 探针跑在只有 2 个 worker 的 RUNTIME 上，同步执行等于长期占住一半
                 // 异步产能数十至上百 ms，而软顶看门狗触发时正是最需要响应的时候——
                 // 交阻塞池，与本探针内 covers_mb 的既有做法一致。
-                let reclaimed = crate::RUNTIME
+                let reclaimed = meliora_core::RUNTIME
                     .spawn_blocking(move || mimalloc_force_collect_reclaim_mb(mi_commit_mb))
                     .await
                     .unwrap_or(0);
@@ -1082,7 +1043,7 @@ fn spawn_memory_probe() {
             // 分档统计，此时搁浅页处于最少。那里的较大搁浅提交是收集器无法归还的
             // 碎片；较大的 live 总量则是真正驻留的数据，靠 top bins 看是哪些尺寸。
             if tick_count.is_multiple_of(10) {
-                crate::mimalloc_stats::log_snapshot(mi_collect_reclaim_mb);
+                meliora_core::mimalloc_stats::log_snapshot(mi_collect_reclaim_mb);
             }
 
             let step_alert = match baseline {
@@ -1102,7 +1063,7 @@ fn spawn_memory_probe() {
 
             if let Some(delta) = step_alert {
                 // 可疑增长之后立刻抓取分配器状态
-                crate::mimalloc_stats::dump_once();
+                meliora_core::mimalloc_stats::dump_once();
                 tracing::warn!(
                     step_mb = delta,
                     private_mb = private,
@@ -1136,7 +1097,7 @@ fn spawn_memory_probe() {
             // （collect 只回收空闲页，活内存收不动，真泄漏照常重启）。代价 =
             // 重启路径上一次整堆扫描（毫秒级）。
             let hard_cap_restart = if hard_cap_restart {
-                let reclaimed = crate::RUNTIME
+                let reclaimed = meliora_core::RUNTIME
                     .spawn_blocking(move || mimalloc_force_collect_reclaim_mb(private))
                     .await
                     .unwrap_or(0);
@@ -1175,7 +1136,7 @@ fn spawn_memory_probe() {
                     // settings::patch_desktop_lyrics_pos_on_exit），硬阀门
                     // 重启后桌面歌词不回退到旧位置。
                     if let Some(pos) = crate::ui::desktop_lyrics::last_known_position() {
-                        let settings_path = crate::paths::data_dir().join("settings.json");
+                        let settings_path = meliora_core::paths::data_dir().join("settings.json");
                         crate::settings::patch_desktop_lyrics_pos_on_exit(&settings_path, pos);
                     }
                     // 收听统计同补：exit(70) 不走 gpui 退出路径，on_app_quit
@@ -1186,7 +1147,7 @@ fn spawn_memory_probe() {
                     // await 语义等同"exit 前同步完成"，时间预算与 flush 同
                     // 量级（几行 SQLite 插入）。
                     if let Some((stats, pool)) = EXIT_STATS_FLUSH.get() {
-                        use crate::sync::RecoveredMutex;
+                        use meliora_core::sync::RecoveredMutex;
                         let pending_rows = {
                             let mut recorder = stats.0.lock_recovered();
                             recorder.on_state(crate::playback::thread::PlaybackState::Stopped);
@@ -1206,9 +1167,9 @@ fn spawn_memory_probe() {
                 hard_cap_valve.reset();
             } else {
                 let purge0 =
-                    MIMALLOC_PURGE_DELAY_APPLIED.load(std::sync::atomic::Ordering::Relaxed);
+                    meliora_core::MIMALLOC_PURGE_DELAY_APPLIED.load(std::sync::atomic::Ordering::Relaxed);
                 let page_reset0 =
-                    MIMALLOC_PAGE_RESET_APPLIED.load(std::sync::atomic::Ordering::Relaxed);
+                    meliora_core::MIMALLOC_PAGE_RESET_APPLIED.load(std::sync::atomic::Ordering::Relaxed);
                 // 只在 atlas-probe feature 打开时才会解析（本地打过补丁的 gpui
                 // checkout）；其余场合用 None，既保住日志字段形状，又不碰那个缺失
                 // 的 extern 符号。
@@ -1265,7 +1226,7 @@ fn spawn_memory_probe() {
 /// 的读数。
 #[cfg(all(not(test), feature = "online_sources"))]
 fn disk_cover_cache_mb() -> u64 {
-    let dir = crate::paths::data_dir().join("image-cache");
+    let dir = meliora_core::paths::data_dir().join("image-cache");
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -1409,8 +1370,8 @@ fn main_inner() -> anyhow::Result<()> {
     // 把遗留在旧名 `li-ming1/meliora` 与 `mailliw/hummingbird` 下的数据/日志目录
     // 迁移过来，让登录态和缓存在改名后仍然存活。必须跑在 logging::init 之前，
     // 因为后续每次初始化都读这些路径；失败项先收集在这里，logger 起来后立刻记录。
-    let mut migration_failures = crate::paths::migrate_legacy_li_ming1_dirs();
-    migration_failures.extend(crate::paths::migrate_legacy_dirs());
+    let mut migration_failures = meliora_core::paths::migrate_legacy_li_ming1_dirs();
+    migration_failures.extend(meliora_core::paths::migrate_legacy_dirs());
 
     I18N_MANAGER.load_source(tr_load!());
     crate::logging::init()?;
@@ -1443,9 +1404,9 @@ fn main_inner() -> anyhow::Result<()> {
 
     // 即使本次会话还没写入过任何封面或音频，也要把在线图片与音频缓存约束到它的 30 天年龄窗口。
     #[cfg(feature = "online_sources")]
-    crate::media::http_source::prune_image_cache_background();
+    meliora_core::media::http_source::prune_image_cache_background();
     #[cfg(feature = "online_sources")]
-    crate::media::audio_cache::prune_audio_cache_background();
+    meliora_core::media::audio_cache::prune_audio_cache_background();
 
     crate::ui::app::run()
 }

@@ -99,6 +99,12 @@ impl DummyDeviceProvider {
     }
 }
 
+impl Default for DummyDeviceProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DeviceProvider for DummyDeviceProvider {
     fn initialize(&mut self) {
         info!("DummyDeviceProvider initialized");

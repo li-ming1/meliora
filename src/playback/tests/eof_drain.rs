@@ -1,5 +1,5 @@
-use crate::devices::dummy;
-use crate::test_support::TestDir;
+use meliora_core::devices::dummy;
+use meliora_test_support::TestDir;
 
 use super::harness::{
     configure_bounded_device, configure_dummy_device, engine_lock, engine_playing, run_to_eof,

@@ -3,11 +3,11 @@ use smallvec::{SmallVec, smallvec};
 use std::path::Path;
 use std::str::FromStr;
 
-pub(crate) fn parse_rg_float_str(value: &str) -> Option<f64> {
+pub fn parse_rg_float_str(value: &str) -> Option<f64> {
     value.trim().parse().ok()
 }
 
-pub(crate) fn parse_rg_gain_str(value: &str) -> Option<f64> {
+pub fn parse_rg_gain_str(value: &str) -> Option<f64> {
     let s = value.trim();
     // 按字节探测后缀：字节比较对任何输入都安全，只有它命中后，下面的 str
     // 切片才一定落在字符边界上——以多字节字符结尾的标签解析为 None，
@@ -21,7 +21,7 @@ pub(crate) fn parse_rg_gain_str(value: &str) -> Option<f64> {
     s.parse().ok()
 }
 
-pub(crate) fn parse_r128_gain_str(value: &str) -> Option<f64> {
+pub fn parse_r128_gain_str(value: &str) -> Option<f64> {
     let v: i16 = value.trim().parse().ok()?;
     Some(v as f64 / 256.0)
 }
@@ -338,7 +338,7 @@ fn parse_iso_release_date(value: &str) -> Result<Option<ParsedReleaseDate>, ()> 
     }
 }
 
-pub(crate) fn parse_release_date(value: &str) -> Option<ParsedReleaseDate> {
+pub fn parse_release_date(value: &str) -> Option<ParsedReleaseDate> {
     match parse_iso_release_date(value) {
         Ok(Some(date)) => Some(date),
         Err(()) => None,
@@ -396,7 +396,7 @@ fn parse_slash_pair(value: &str) -> Option<(u64, Option<u64>)> {
 ///   解析通过但只落轨号，不再整号返回 None；
 /// - 黑胶单曲的面字母连写（`"AA"` = 面 A 第 2 轨）；
 /// - 黑胶面 + section（`"A1.2"`）。
-pub(crate) fn parse_track_number(value: &str) -> Option<ParsedTrackNumber> {
+pub fn parse_track_number(value: &str) -> Option<ParsedTrackNumber> {
     parse_track_number_grammar(value).or_else(|| parse_track_number_lenient(value))
 }
 
@@ -524,7 +524,7 @@ pub struct ParsedDiscNumber {
     pub disc_subtitle: Option<String>,
 }
 
-pub(crate) fn parse_disc_number(value: &str) -> Option<ParsedDiscNumber> {
+pub fn parse_disc_number(value: &str) -> Option<ParsedDiscNumber> {
     if let Some((disc, disc_max)) = parse_slash_pair(value) {
         return Some(ParsedDiscNumber {
             disc,

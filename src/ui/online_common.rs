@@ -16,8 +16,8 @@ use gpui::{
 use serde_json::Value;
 use smallvec::SmallVec;
 
-use crate::sync::{RecoveredMutex, RecoveredRwLock};
 use crate::ui::components::{button::button, scrollbar::floating_scrollbar};
+use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 
 /// 激活在线曲目的意图：立刻开始播放，还是追加到队列。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

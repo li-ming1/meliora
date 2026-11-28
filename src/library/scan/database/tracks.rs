@@ -4,10 +4,8 @@ use sqlx::SqliteConnection;
 use tracing::warn;
 
 use super::{albums::bind_release_date, artists::TrackArtistRow, artists::encode_artist_list};
-use crate::{
-    library::scan::fs_case::paths_equal,
-    media::{SUPPORTED_EXTENSIONS, metadata::Metadata},
-};
+use crate::library::scan::fs_case::paths_equal;
+use meliora_core::media::{SUPPORTED_EXTENSIONS, metadata::Metadata};
 
 /// 每次扫描的专辑路径缓存的键：`(album id, disc 号)`。
 pub type AlbumPathCacheKey = (i64, i64);

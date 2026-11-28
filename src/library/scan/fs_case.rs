@@ -1,7 +1,7 @@
 //! 大小写敏感性检查与用于比较的路径折叠。
 //! 折叠后的路径只用于比较——绝不用于 I/O 或存储。
 
-use crate::sync::RecoveredRwLock;
+use meliora_core::sync::RecoveredRwLock;
 use std::{
     borrow::Cow,
     sync::{LazyLock, RwLock},
@@ -210,7 +210,7 @@ pub fn same_file(a: &Utf8Path, b: &Utf8Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
 
     #[test]
     fn verbatim_prefixes_are_normalized_on_windows() {

@@ -361,7 +361,9 @@ pub fn save_settings(cx: &mut App, settings: &Settings) {
 
     // 音频缓存开关不住在播放线程的消费路径里：设置一翻就要同时停掉在途下载。
     #[cfg(feature = "online_sources")]
-    crate::media::audio_cache::set_audio_cache_enabled(settings.playback.audio_cache_enabled);
+    meliora_core::media::audio_cache::set_audio_cache_enabled(
+        settings.playback.audio_cache_enabled,
+    );
 
     let path = cx.global::<SettingsGlobal>().path.clone();
     let snapshot = Arc::new(settings.clone());
@@ -383,7 +385,7 @@ pub fn save_settings(cx: &mut App, settings: &Settings) {
             path: path.clone(),
         });
     }
-    crate::RUNTIME.spawn(async move {
+    meliora_core::RUNTIME.spawn(async move {
         tokio::time::sleep(SETTINGS_SAVE_DEBOUNCE).await;
         if SETTINGS_SAVE_GENERATION.load(Ordering::Relaxed) != generation {
             return;
@@ -545,7 +547,7 @@ pub fn setup_settings_with_outcome(cx: &mut App, path: PathBuf, outcome: Setting
     // 启动即按持久化的开关初始化媒体层，否则一份 `audio_cache_enabled=false`
     // 的 settings.json 要到用户再次改动设置才生效。
     #[cfg(feature = "online_sources")]
-    crate::media::audio_cache::set_audio_cache_enabled(
+    meliora_core::media::audio_cache::set_audio_cache_enabled(
         settings.read(cx).playback.audio_cache_enabled,
     );
     let settings_model = settings.clone(); // 供 watcher 闭包使用
@@ -677,7 +679,7 @@ fn apply_settings_outcome(
             #[cfg(feature = "online_sources")]
             {
                 if current.playback.audio_cache_enabled != settings.playback.audio_cache_enabled {
-                    crate::media::audio_cache::set_audio_cache_enabled(
+                    meliora_core::media::audio_cache::set_audio_cache_enabled(
                         settings.playback.audio_cache_enabled,
                     );
                 }
@@ -711,7 +713,7 @@ mod tests {
         Settings, SettingsLoadOutcome, apply_legacy_theme_selection, create_settings,
         has_stored_theme_setting,
     };
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
     use serde_json::json;
     use std::{fs, path::PathBuf};
 

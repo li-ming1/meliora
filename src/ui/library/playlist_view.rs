@@ -15,7 +15,6 @@ use gpui::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::error;
 
-use crate::sync::RecoveredMutex;
 use crate::{
     library::{
         db::{self, PlaylistTrackRow, PlaylistTrackSortMethod},
@@ -53,6 +52,7 @@ use crate::{
         util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
     },
 };
+use meliora_core::sync::RecoveredMutex;
 
 use super::track_item::TrackPlaylistInfo;
 use crate::ui::design::ICON_LG;
@@ -157,7 +157,7 @@ fn schedule_row_prefetch(
 
     // 丢弃 JoinHandle 即让任务脱离托管
     #[allow(clippy::let_underscore_future)]
-    let _ = crate::RUNTIME.spawn(async move {
+    let _ = meliora_core::RUNTIME.spawn(async move {
         // 跳过缓存已持有的行：重叠窗口保持廉价；重复 id 去重，
         // 让同一首曲目列两次也只付一次取回
         let mut seen = FxHashSet::default();
@@ -498,7 +498,7 @@ impl PlaylistView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let loaded = crate::RUNTIME
+            let loaded = meliora_core::RUNTIME
                 .spawn(async move {
                     // 查询失败按原样降级为 None（视图保留旧数据），但不静默：照
                     // sidebar 先例记 warn，使 Err 与 Ok(None) 在日志里可分辨。
@@ -739,7 +739,7 @@ impl PlaylistView {
         cx.spawn(async move |_, cx| {
             // 一次批量调用完成追加与可选搬移（单事务），取代逐首
             // add_playlist_item + 逐首 move_playlist_item 的 N 次事务
-            let task = crate::RUNTIME.spawn(async move {
+            let task = meliora_core::RUNTIME.spawn(async move {
                 db::add_playlist_items(&pool, playlist_id, &track_ids, target_position).await
             });
 

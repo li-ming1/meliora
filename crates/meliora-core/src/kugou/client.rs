@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn session_round_trips_through_disk() {
-        let dir = crate::test_support::TestDir::new("kugou-session-test");
+        let dir = meliora_test_support::TestDir::new("kugou-session-test");
         let path = dir.join("kugou_session.json");
         let session = KugouSession {
             token: Some("tok".into()),
@@ -728,7 +728,7 @@ mod tests {
     #[test]
     fn has_active_vip_reads_busi_vip_array_both_shapes() {
         use serde_json::json;
-        let dir = crate::test_support::TestDir::new("kugou-vip-shape-test");
+        let dir = meliora_test_support::TestDir::new("kugou-vip-shape-test");
         let write_session = |vip_detail: Option<serde_json::Value>| {
             let session = KugouSession {
                 vip_detail,

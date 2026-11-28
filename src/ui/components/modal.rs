@@ -5,8 +5,8 @@ use gpui::*;
 use prelude::FluentBuilder;
 use smallvec::SmallVec;
 
-use crate::sync::RecoveredMutex;
 use crate::ui::{constants::APP_SHADOW_SIZE, theme::Theme};
+use meliora_core::sync::RecoveredMutex;
 
 use super::window_chrome::round_untiled_corners;
 

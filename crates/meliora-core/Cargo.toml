@@ -1,0 +1,93 @@
+[package]
+name = "meliora-core"
+version = "0.0.8"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# 与根 meliora 的同名 feature 逐级透传（根 kugou/online_sources 转发到这里）。
+# kugou 附带 zed-reqwest：session_io 的 HTTP builder 在 kugou 门控内无条件引用。
+kugou = ["dep:md-5", "dep:num-bigint-dig", "dep:zed-reqwest"]
+# 测试分配守卫的豁免钩子：仅在显式启用时把 meliora-test-support 链进 member
+# 的 lib（根 feature 转发；生产/CI 默认关闭 = 零足迹，测试命令需带 ,alloc-guard）。
+alloc-guard = ["dep:meliora-test-support"]
+online_sources = ["dep:zed-reqwest"]
+# toasts 的 with_duration 门控（无自有依赖，由根 online 转发）。
+online = []
+
+[dependencies]
+anyhow = "1"
+# alloc-guard feature 下链进 lib 的豁免钩子载体（与 [dev-dependencies] 同路径：
+# dev 供 member 自身测试目标，optional 供 feature 门控的 lib 代码）。
+meliora-test-support = { path = "../meliora-test-support", optional = true }
+async-trait = "0.1"
+audioadapter-buffers = "5"
+base64 = "0.22"
+bytes = "1"
+bitflags = "2"
+chrono = "0.4"
+cntp_i18n = { version = "0.3", features = ["gpui"] }
+cpal = { version = "0.18.2", features = ["pipewire"] }
+dateparser = "0.3"
+directories = "6"
+encoding_rs = "0.8"
+# 与根 gpui 同源（workspace [patch] 见根 Cargo.toml；toasts 的 ToastAction 回调
+# 签名引用 gpui::App）。
+gpui = { package = "gpui-unofficial", path = "../../vendor/gpui-unofficial-shim" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+intx = "0.1"
+lofty = "0.25"
+md-5 = { version = "0.11", optional = true }
+num-bigint-dig = { version = "0.9", optional = true, default-features = false, features = ["std"] }
+rand = "0.9"
+rtrb = "0.3"
+rubato = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+symphonia = { version = "0.6", default-features = false, features = [
+    "adpcm",
+    "aiff",
+    "alac",
+    "flac",
+    "id3v2",
+    "isomp4",
+    "mp3",
+    "ogg",
+    "opt-simd",
+    "pcm",
+    "vorbis",
+    "wav",
+] }
+symphonia-adapter-fdk-aac = "0.2"
+symphonia-adapter-libopus = "0.3"
+thiserror = "2"
+tokio = { version = "1", features = [
+    "fs",
+    "io-util",
+    "net",
+    "rt-multi-thread",
+    "macros",
+    "time",
+    "sync",
+] }
+tracing = "0.1"
+url = "2.5"
+zed-reqwest = { version = "0.12.15-zed", default-features = false, optional = true, features = [
+    "json",
+    "gzip",
+    "macos-system-configuration",
+    "rustls-tls-webpki-roots",
+] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# MMCSS 线程角色（devices/mmcss.rs 的 AvSetMmThreadCharacteristicsW）。
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+meliora-test-support = { path = "../meliora-test-support" }
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+
+[build-dependencies]
+cntp_i18n_gen = "0.3"

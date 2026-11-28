@@ -477,7 +477,7 @@ mod reuse_tests {
 
     #[test]
     fn search_item_content_access_is_zero_allocation_for_shared_strings() {
-        use crate::test_support::alloc_guard::count_allocations;
+        use meliora_test_support::alloc_guard::count_allocations;
 
         let item = SearchPaletteItem::Track {
             id: 1,

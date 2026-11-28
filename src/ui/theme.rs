@@ -7,8 +7,8 @@ use std::{
 };
 
 use crate::settings::SettingsGlobal;
-use crate::sync::RecoveredRwLock;
 use gpui::{App, AppContext, AsyncApp, Entity, EventEmitter, Global, Rgba, rgb, rgba};
+use meliora_core::sync::RecoveredRwLock;
 use notify::{Event, RecursiveMode, Watcher};
 use serde::{
     Deserialize, Deserializer,

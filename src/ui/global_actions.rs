@@ -7,8 +7,6 @@ use gpui::{Action, App, AppContext, Menu, MenuItem, SharedString, actions};
 use tracing::error;
 use tracing::{debug, info, warn};
 
-#[cfg(debug_assertions)]
-use crate::toasts::{Toast, emit_toast};
 use crate::{
     library::{db, scan::ScanInterface},
     playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState},
@@ -18,6 +16,8 @@ use crate::{
         troubleshooting::{copy_troubleshooting_info, open_log},
     },
 };
+#[cfg(debug_assertions)]
+use meliora_core::toasts::{Toast, emit_toast};
 
 use super::models::{Models, PlaybackInfo};
 
@@ -270,7 +270,7 @@ fn shuffle_all(_: &ShuffleAll, cx: &mut App) {
         // 失败保留旧队列（"失败保留旧快照"惯例）：查询失败若吞错为空表，下面
         // 会 replace_queue(空) 把队列直接清空。空库（Ok(空 vec)）是合法状态，
         // 维持"替换为空"的现有行为。
-        let tracks = match crate::RUNTIME
+        let tracks = match meliora_core::RUNTIME
             .spawn(async move { db::list_all_tracks(&pool).await })
             .await
         {
@@ -315,7 +315,7 @@ fn stop_after_current(_: &StopAfterCurrent, cx: &mut App) {
 }
 
 fn open_theme_folder(_: &OpenThemeFolder, cx: &mut App) {
-    let themes_dir = crate::paths::data_dir().join(crate::ui::theme::THEMES_DIR_NAME);
+    let themes_dir = meliora_core::paths::data_dir().join(crate::ui::theme::THEMES_DIR_NAME);
     let _ = std::fs::create_dir_all(&themes_dir);
     cx.open_with_system(&themes_dir);
 }

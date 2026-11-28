@@ -17,13 +17,11 @@ use windows::{
     core::HSTRING,
 };
 
-use crate::{
-    media::metadata::Metadata,
-    playback::{
-        events::{PlaybackCommand, RepeatState},
-        thread::PlaybackState,
-    },
+use crate::playback::{
+    events::{PlaybackCommand, RepeatState},
+    thread::PlaybackState,
 };
+use meliora_core::media::metadata::Metadata;
 
 use super::PlaybackController;
 

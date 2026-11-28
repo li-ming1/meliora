@@ -10,7 +10,6 @@ use gpui::{
 
 use crate::{
     settings::SettingsGlobal,
-    toasts::{Toast, emit_toast},
     ui::components::managed_image::queue_orphan_tile_drop,
     ui::{
         components::{
@@ -21,6 +20,7 @@ use crate::{
         theme::Theme,
     },
 };
+use meliora_core::toasts::{Toast, emit_toast};
 
 /// 轮询循环在放弃（按码失效处理）之前能容忍的连续传输失败次数——网络断了不能让
 /// 循环空转到永远。
@@ -190,7 +190,7 @@ fn spawn_login<H: QrLoginHost>(cx: &mut Context<H>) {
         };
 
         // 第 1 步：申请一个新 key 并渲染成二维码图
-        let key_task = crate::RUNTIME.spawn(async move { H::create_key().await });
+        let key_task = meliora_core::RUNTIME.spawn(async move { H::create_key().await });
         let key = match flatten_task_result(key_task).await {
             Ok(key) => key,
             Err(err) => {
@@ -207,7 +207,7 @@ fn spawn_login<H: QrLoginHost>(cx: &mut Context<H>) {
         };
 
         let key_for_qr = key.clone();
-        let image_task = crate::RUNTIME.spawn_blocking(move || H::build_qr(&key_for_qr));
+        let image_task = meliora_core::RUNTIME.spawn_blocking(move || H::build_qr(&key_for_qr));
         let image = flatten_task_result(image_task).await;
         let start_polling = this
             .update(cx, |this, cx| {
@@ -244,7 +244,7 @@ fn spawn_login<H: QrLoginHost>(cx: &mut Context<H>) {
             cx.background_executor().timer(H::POLL_INTERVAL).await;
 
             let poll_key = key.clone();
-            let poll_task = crate::RUNTIME.spawn(async move { H::poll(poll_key).await });
+            let poll_task = meliora_core::RUNTIME.spawn(async move { H::poll(poll_key).await });
             let check = flatten_task_result(poll_task).await;
 
             let keep_going = this

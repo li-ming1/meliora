@@ -15,12 +15,12 @@ use zbus::fdo;
 
 use crate::{
     controllers::PlaybackController,
-    media::metadata::Metadata,
     playback::{
         events::{PlaybackCommand, RepeatState},
         thread::PlaybackState,
     },
 };
+use meliora_core::media::metadata::Metadata;
 
 pub struct MprisControllerData {
     last_mdata: Option<Metadata>,
@@ -370,7 +370,7 @@ impl MprisController {
             data: data.clone(),
         };
 
-        let server = crate::RUNTIME.block_on(Server::new("org.li-ming1.meliora", server))?;
+        let server = meliora_core::RUNTIME.block_on(Server::new("org.li-ming1.meliora", server))?;
 
         Ok(Box::new(MprisController { data, server }))
     }

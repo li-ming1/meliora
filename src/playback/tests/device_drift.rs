@@ -4,15 +4,15 @@
 //! 混音器布局都停在旧格式，consume_from 按管线声道数交织写进新声道布局的
 //! 设备环（静默垃圾音频：声道错拆 / 变调变速）。
 
-use crate::devices::{
+use crate::playback::events::PlaybackEvent;
+use meliora_core::devices::{
     dummy,
     errors::SubmissionError,
     format::{BufferSize, ChannelSpec, FormatInfo, SampleFormat},
     traits::Device,
 };
-use crate::media::pipeline::ChannelBuffers;
-use crate::playback::events::PlaybackEvent;
-use crate::test_support::TestDir;
+use meliora_core::media::pipeline::ChannelBuffers;
+use meliora_test_support::TestDir;
 
 use super::harness::{
     configure_device_death, configure_dummy_device, configure_hotplug_format, constant_signal,

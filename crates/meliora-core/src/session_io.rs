@@ -152,7 +152,7 @@ mod bench {
 
     use serde_json::{Value, json};
 
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
 
     use crate::kugou::client::KugouSession;
 
@@ -258,7 +258,7 @@ mod tolerance_tests {
     //! 损坏容错钉子（十五轮测试缺口矩阵中危档）：会话文件损坏/截断时 load 必须
     //! 归 None（凭据静默重置），save 的 tmp+rename 不得留下半成品。
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
     use serde::{Deserialize, Serialize};
 
     #[derive(Serialize, Deserialize, PartialEq, Debug)]

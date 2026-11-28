@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn partial_path_is_unique_per_call_for_same_dest() {
-        let dir = crate::test_support::TestDir::new("download-part-unique");
+        let dir = meliora_test_support::TestDir::new("download-part-unique");
         let dest = dir.path().join("song.mp3");
         let a = partial_path(&dest);
         let b = partial_path(&dest);
@@ -354,7 +354,7 @@ mod tests {
         use std::sync::mpsc;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let dir = crate::test_support::TestDir::new("download-part-concurrent");
+        let dir = meliora_test_support::TestDir::new("download-part-concurrent");
         let dest = dir.path().join("artist - title.mp3");
         // 等长但逐字节不同的两份载荷：任何交错都会产出混合字节，断言必失败
         let body_a = vec![0xAAu8; 4096];
@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn sweep_removes_only_stale_part_files() {
-        let dir = crate::test_support::TestDir::new("download-part-sweep");
+        let dir = meliora_test_support::TestDir::new("download-part-sweep");
         std::fs::write(dir.path().join("a.0.part"), b"x").unwrap();
         // 旧版确定性命名 `dest.part`（崩溃残骸迁移面）同样纳入清扫
         std::fs::write(dir.path().join("a.part"), b"x").unwrap();
@@ -463,10 +463,10 @@ fn embed_tags_writes_all_fields_and_round_trips() {
     // 十五轮测试缺口矩阵中危档：embed_tags 是下载链路的最后一跳（注释里
     // 的两个事故形态——截断已下载文件、半成品入库——都在它上游的
     // http_download_to_file，本测试钉住「写进去的标签能原样读回来」）。
-    use crate::test_support::audio_fixtures;
     use lofty::tag::TagType;
+    use meliora_test_support::audio_fixtures;
 
-    let dir = crate::test_support::TestDir::new("download-embed-tags");
+    let dir = meliora_test_support::TestDir::new("download-embed-tags");
     for (fixture, ext, tag_type) in [
         ("fixture.mp3", "mp3", TagType::Id3v2),
         ("fixture.flac", "flac", TagType::VorbisComments),

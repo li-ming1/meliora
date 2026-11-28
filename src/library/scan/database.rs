@@ -9,16 +9,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sqlx::SqliteConnection;
 use tracing::debug;
 
-use crate::{
-    library::scan::{
-        artwork::{
-            ArtIdCache, ArtworkData, FolderArtCandidates, consider_folder_art,
-            get_or_create_artwork,
-        },
-        decode::{ArtSource, FileArt, ScannedArt},
+use crate::library::scan::{
+    artwork::{
+        ArtIdCache, ArtworkData, FolderArtCandidates, consider_folder_art, get_or_create_artwork,
     },
-    media::metadata::Metadata,
+    decode::{ArtSource, FileArt, ScannedArt},
 };
+use meliora_core::media::metadata::Metadata;
 
 pub use albums::AlbumCacheKey;
 use albums::insert_album;

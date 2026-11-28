@@ -541,13 +541,13 @@ mod tests {
     use chrono::{TimeZone, Utc};
 
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
 
     /// 把合成出来的测试素材写进临时目录，再经 provider 打开它，
     /// 与读取真实文件的路径完全一致。
     fn read_fixture(dir: &TestDir, name: &str) -> (Metadata, bool) {
         let path = dir.join(name);
-        std::fs::write(&path, crate::test_support::audio_fixtures::fixture(name)).unwrap();
+        std::fs::write(&path, meliora_test_support::audio_fixtures::fixture(name)).unwrap();
         let file = File::open(&path).unwrap_or_else(|err| panic!("failed to open {name}: {err}"));
         let mut stream = LoftyProvider
             .open(file, path.extension())
@@ -563,7 +563,7 @@ mod tests {
 
     fn fixture_bytes(dir: &TestDir, name: &str) -> File {
         let path = dir.join(name);
-        std::fs::write(&path, crate::test_support::audio_fixtures::fixture(name)).unwrap();
+        std::fs::write(&path, meliora_test_support::audio_fixtures::fixture(name)).unwrap();
         File::open(&path).unwrap()
     }
 

@@ -270,7 +270,7 @@ impl ArtistDetailView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let loaded = crate::RUNTIME
+            let loaded = meliora_core::RUNTIME
                 .spawn(async move {
                     let artist = db::get_artist_by_id(&pool, artist_id).await.ok();
                     let album_ids = db::list_albums_by_artist(&pool, artist_id)
@@ -353,7 +353,7 @@ impl ArtistDetailView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let liked_tracks = crate::RUNTIME
+            let liked_tracks = meliora_core::RUNTIME
                 .spawn(async move {
                     db::list_liked_tracks_by_artist(&pool, artist_id, sort)
                         .await
@@ -385,7 +385,7 @@ impl ArtistDetailView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let standalone_tracks = crate::RUNTIME
+            let standalone_tracks = meliora_core::RUNTIME
                 .spawn(async move {
                     db::list_standalone_tracks_by_artist(&pool, artist_id, sort)
                         .await

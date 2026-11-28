@@ -1,6 +1,6 @@
 use intx::{I24, U24};
 
-use crate::devices::resample::{SampleFrom, SampleInto};
+use meliora_core::devices::resample::{SampleFrom, SampleInto};
 
 use super::harness::xorshift64;
 

@@ -1,4 +1,4 @@
-use crate::sync::RecoveredMutex;
+use meliora_core::sync::RecoveredMutex;
 use std::{
     borrow::Cow,
     collections::VecDeque,
@@ -83,7 +83,7 @@ fn load_table_asset(
     // block_on 只是等待；配合上面的缓存，热路径上的重复等待已被
     // 消除。
     let row: Option<(Option<Vec<u8>>,)> =
-        crate::RUNTIME.block_on(sqlx::query_as(query).bind(id).fetch_optional(pool))?;
+        meliora_core::RUNTIME.block_on(sqlx::query_as(query).bind(id).fetch_optional(pool))?;
 
     match row {
         Some((Some(image),)) if !image.is_empty() => {

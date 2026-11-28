@@ -5,9 +5,10 @@ use xxhash_rust::xxh3::xxh3_64;
 use super::*;
 use crate::library::scan::decode::{ProcessedArt, RawArt, process_owned_album_art};
 use crate::test_support::{
-    TestDir, add_track_to_playlist, count_rows, create_test_pool, insert_metadata, track_metadata,
+    add_track_to_playlist, count_rows, create_test_pool, insert_metadata, track_metadata,
 };
 use chrono::{TimeZone, Utc};
+use meliora_test_support::TestDir;
 
 fn names(values: &[&str]) -> smallvec::SmallVec<[String; 2]> {
     values.iter().map(|value| (*value).to_string()).collect()

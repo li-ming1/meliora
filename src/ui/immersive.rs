@@ -50,7 +50,6 @@ use gpui::{
     canvas, div, linear_color_stop, linear_gradient, point, px, relative,
 };
 
-use crate::sync::RecoveredRwLock;
 use crate::{
     playback::{interface::PlaybackInterface, thread::PlaybackState},
     ui::{
@@ -76,6 +75,7 @@ use crate::{
         util::{CachedTimeText, reduced_motion_enabled, sample_rate_badge_text, seek_to_fraction},
     },
 };
+use meliora_core::sync::RecoveredRwLock;
 
 /// 圆盘标签封面的解码尺寸——小图，走渲染缓存。
 const LABEL_THUMB_PX: u32 = 512;
@@ -558,7 +558,7 @@ impl ImmersiveView {
         backdrop_cache_shrink(1);
         // 退出沉浸页时异步触发一次 mimalloc purge：大图卸载后的几十兆堆碎片立刻归还系统，
         // 杜绝退出全屏后内存数字迟迟不降。
-        crate::RUNTIME.spawn(async {
+        meliora_core::RUNTIME.spawn(async {
             tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
             let (before, _) = crate::mimalloc_memory_mb();
             crate::mimalloc_force_collect_reclaim_mb(before);
@@ -726,7 +726,7 @@ impl ImmersiveView {
         if let Some(old_task) = self.prefetch_task.take() {
             old_task.abort();
         }
-        self.prefetch_task = Some(crate::RUNTIME.spawn(async move {
+        self.prefetch_task = Some(meliora_core::RUNTIME.spawn(async move {
             // 开播 3 秒稳定播放防抖：快速切歌/试听期间直接 abort，不占用 CPU 与百兆内存管线。
             tokio::time::sleep(BACKDROP_PREFETCH_DELAY).await;
 
@@ -815,7 +815,7 @@ impl ImmersiveView {
                         }
                         continue;
                     }
-                    let decoded = crate::RUNTIME
+                    let decoded = meliora_core::RUNTIME
                         .spawn({
                             let key = key.clone();
                             let pool = pool.clone();
@@ -2514,7 +2514,7 @@ mod tests {
 
     #[test]
     fn kinetic_char_text_paired_allocation_bench() {
-        use crate::test_support::alloc_guard::count_allocations;
+        use meliora_test_support::alloc_guard::count_allocations;
 
         const ROUNDS: usize = 1000;
         let ch = '晴';
@@ -2538,7 +2538,7 @@ mod tests {
 
     #[test]
     fn stage_labels_and_spectrum_buffer_paired_allocation_bench() {
-        use crate::test_support::alloc_guard::count_allocations;
+        use meliora_test_support::alloc_guard::count_allocations;
 
         const ROUNDS: usize = 1000;
         let position_ms: u64 = 125_000;
@@ -2614,7 +2614,7 @@ mod tests {
 
     #[test]
     fn kinetic_element_vectors_paired_allocation_bench() {
-        use crate::test_support::alloc_guard::count_allocations;
+        use meliora_test_support::alloc_guard::count_allocations;
 
         const ROUNDS: usize = 1000;
         // 只量化容器这一层：AnyElement 自身的 Box 分配在生产路径里每个元素

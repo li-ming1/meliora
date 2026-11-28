@@ -13,7 +13,6 @@ use super::{
     DATE_PRECISION_YEAR_MONTH, DBString, Track,
 };
 use crate::settings::storage::TableSettings;
-use crate::sync::{RecoveredMutex, RecoveredRwLock};
 use crate::{
     library::db::{self, AlbumSortMethod, ArtistSortMethod, TrackSortMethod},
     ui::{
@@ -34,6 +33,7 @@ use crate::{
         util::format_duration,
     },
 };
+use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 
 /// 把旧版以本地化显示名为键的表格设置迁移到稳定键（`get_table_key` /
 /// `Column::ident`）。显示名随界面语言漂移，用它做键曾让切换语言后三张表的
@@ -1130,7 +1130,7 @@ mod bench {
         // 启动期数据库那一半：建池 + 迁移（[startup] 日志里的
         // `database pool ready elapsed_ms` 在现场量的是同一件事）。
         let pool_start = std::time::Instant::now();
-        let (_dir, pool) = crate::RUNTIME.block_on(async {
+        let (_dir, pool) = meliora_core::RUNTIME.block_on(async {
             let (dir, pool) = create_test_pool("table-bench").await;
             seed_library(&pool, ALBUMS, TRACKS_PER_ALBUM, ARTISTS).await;
             (dir, pool)
@@ -1161,7 +1161,7 @@ mod bench {
         ];
         for (label, sort) in sorts {
             summarize_table(label, 5, || {
-                let _ = crate::RUNTIME
+                let _ = meliora_core::RUNTIME
                     .block_on(db::list_tracks(&pool, sort))
                     .unwrap();
             });
@@ -1180,7 +1180,7 @@ mod bench {
                 }
                 clear_row_cache(track_row_cache());
                 let start = std::time::Instant::now();
-                crate::RUNTIME.block_on(prefetch_rows_chunked(
+                meliora_core::RUNTIME.block_on(prefetch_rows_chunked(
                     track_row_cache(),
                     pool.clone(),
                     slice,

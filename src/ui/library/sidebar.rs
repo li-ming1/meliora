@@ -17,8 +17,6 @@ use crate::ui::theme::LIGHT_THEME_ID;
 use crate::ui::util::two_column_enabled;
 
 #[cfg(feature = "kugou")]
-use crate::kugou::shared_client;
-#[cfg(feature = "kugou")]
 use crate::ui::components::icons::KUGOU;
 #[cfg(feature = "kugou")]
 use crate::ui::components::icons::RANKING;
@@ -26,6 +24,8 @@ use crate::ui::components::icons::RANKING;
 use crate::ui::components::icons::icon;
 use crate::ui::components::icons::{FOLDER, MOON, MUSIC, SETTINGS, SIDEBAR, SIDEBAR_INACTIVE, SUN};
 use crate::ui::components::tooltip::build_tooltip;
+#[cfg(feature = "kugou")]
+use meliora_core::kugou::shared_client;
 // ICON_SM 的唯二使用点在 account_pill（在线账号药丸）内。
 #[cfg(feature = "kugou")]
 use crate::ui::design::ICON_SM;

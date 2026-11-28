@@ -6,7 +6,6 @@ use lrc::{LrcLine, LrcWord, parse_lrc};
 #[cfg(feature = "kugou")]
 use crate::ui::kugou::{OnlineLyric, fetch_online_lyric};
 
-use crate::sync::RecoveredRwLock;
 use crate::ui::design::ICON_MD;
 use crate::{
     playback::{interface::PlaybackInterface, thread::PlaybackState},
@@ -22,6 +21,7 @@ use crate::{
         util::{extract_accent, reduced_motion_enabled},
     },
 };
+use meliora_core::sync::RecoveredRwLock;
 // 取色的在线分支（resolve_accent）读旁表 cover_url；offline 构建无该分支。
 #[cfg(feature = "online_sources")]
 use crate::ui::queue_metadata;
@@ -353,7 +353,7 @@ impl Lyrics {
             // 2. 紧接着探测同名 .lrc（全网通用外挂歌词；UTF-8 优先、GBK 回退）
             let sidecar_lrc = path.with_file_name(format!("{}.lrc", stem.to_string_lossy()));
             if let Ok(bytes) = tokio::fs::read(&sidecar_lrc).await {
-                let lrc = crate::media::text::decode_sidecar_text(&bytes);
+                let lrc = meliora_core::media::text::decode_sidecar_text(&bytes);
                 if let Some(parsed) = parse_lyrics(&lrc) {
                     return (Some(lrc), Some(Arc::new(parsed)));
                 }
@@ -382,7 +382,7 @@ impl Lyrics {
         pool: sqlx::SqlitePool,
         path: Option<PathBuf>,
     ) -> (Option<String>, Option<Arc<Vec<LrcLine>>>) {
-        crate::RUNTIME
+        meliora_core::RUNTIME
             .spawn(async move {
                 match path {
                     Some(path) => Self::load_lyrics_off_thread(&pool, path).await,
@@ -605,7 +605,7 @@ impl Lyrics {
         let pool = cx.global::<crate::ui::app::Pool>().0.clone();
         let key_for_guard = key.clone();
         cx.spawn(async move |this, cx| {
-            let accent = crate::RUNTIME
+            let accent = meliora_core::RUNTIME
                 .spawn(async move {
                     key.retrieve(pool, ACCENT_THUMB_PX, ImageCacheMode::None)
                         .await
@@ -753,7 +753,7 @@ impl Lyrics {
             // 在 UI 线程之外解析：KRC 是两趟全文扫描加 JSON 块反序列化，而
             // 上面的抓取本就跑在运行时上，所以这里继续留在那里，不必为了
             // 解析回到主线程。
-            let (parsed, content) = crate::RUNTIME
+            let (parsed, content) = meliora_core::RUNTIME
                 .spawn(async move {
                     let parsed = match &lyric {
                         // 在线 LRC 与本地走同一入口：绕过 parse_lyrics 会跳过
@@ -1328,7 +1328,7 @@ pub(crate) fn lerp_color(start: Rgba, end: Rgba, progress: f32) -> Rgba {
 mod allocation_bench {
     use std::path::{Path, PathBuf};
 
-    use crate::test_support::alloc_guard::count_allocations;
+    use meliora_test_support::alloc_guard::count_allocations;
 
     /// 生产路径的形状：clone_from + 轮换缓冲。
     fn reused_step(start: &mut Vec<f32>, scratch: &mut Vec<f32>, target: &Vec<f32>, n: usize) {

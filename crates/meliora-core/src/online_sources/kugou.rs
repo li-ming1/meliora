@@ -305,7 +305,7 @@ pub fn online_track_matching_path(path: &Path) -> Option<KugouTrackInfo> {
 
 /// 酷狗流 URL 以 `_mx<digits>_` 的形式内嵌 mixsong id（例如 `..._pi2_mx29048099_qu128_...`）。
 /// 同一曲目的不同签名 URL 之间这个 id 稳定，所以它能可靠地标识队列里的一条在线曲目。
-pub(crate) fn mixsongid_in_url(url: &str) -> Option<i64> {
+pub fn mixsongid_in_url(url: &str) -> Option<i64> {
     let idx = url.find("_mx")?;
     let rest = &url[idx + 3..];
     let digits = rest
@@ -527,7 +527,7 @@ fn stream_url_cache_store_if_current(key: StreamUrlKey, url: String, generation:
 /// 与 UI 层的 `invalidate_online_account_caches` 钩子配套——那个钩子清歌单/榜单/liked
 /// 与代际信号，但原先漏了这一层。本函数与之同在 UI 线程同步调用，拿的是
 /// `RecoveredRwLock`（不中毒），无需 await。
-pub(crate) fn invalidate_stream_url_cache() {
+pub fn invalidate_stream_url_cache() {
     let mut cache = stream_url_cache().write_recovered();
     cache.invalidate_all();
     // 世代递增与清空同守卫域：与 store_if_current 的比对在同一把锁上互斥，
@@ -754,7 +754,7 @@ async fn liked_entries_raw() -> Option<Vec<(String, i64)>> {
 
 /// 在 Tokio 运行时上包一层 `liked_entries_raw`（为什么每个 kugou 网络调用都必须 spawn 到它
 /// 上面，见 UI 侧的 `fetch_online_lyric`）。拉取失败或任务被取消时返回 `None`。
-pub(crate) async fn fetch_liked_entries() -> Option<Vec<(String, i64)>> {
+pub async fn fetch_liked_entries() -> Option<Vec<(String, i64)>> {
     crate::RUNTIME
         .spawn(liked_entries_raw())
         .await
@@ -766,11 +766,11 @@ pub(crate) async fn fetch_liked_entries() -> Option<Vec<(String, i64)>> {
 /// 而不必每次换歌都等一个网络往返。
 static LIKED_SET: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
 /// 缓存填充过一次后置位；避免用户本来就是空列表时，每条在线曲目都重拉整个喜欢列表。
-pub(crate) static LIKED_SET_INIT: AtomicBool = AtomicBool::new(false);
+pub static LIKED_SET_INIT: AtomicBool = AtomicBool::new(false);
 
-/// 内存里的喜欢 hash 集。`pub(crate)`：UI 侧的喜欢/取消喜欢动作经 `crate::ui::kugou` 的再
+/// 内存里的喜欢 hash 集。`pub`：UI 侧的喜欢/取消喜欢动作经 `crate::ui::kugou` 的再
 /// 导出直接改它。
-pub(crate) fn liked_set() -> &'static RwLock<HashSet<String>> {
+pub fn liked_set() -> &'static RwLock<HashSet<String>> {
     LIKED_SET.get_or_init(|| RwLock::new(HashSet::new()))
 }
 
@@ -779,7 +779,7 @@ pub(crate) fn liked_set() -> &'static RwLock<HashSet<String>> {
 /// 每次取消都重拉最多 10 页完整歌曲实体。
 static LIKED_FILEIDS: OnceLock<RwLock<HashMap<String, i64>>> = OnceLock::new();
 
-pub(crate) fn liked_fileids() -> &'static RwLock<HashMap<String, i64>> {
+pub fn liked_fileids() -> &'static RwLock<HashMap<String, i64>> {
     LIKED_FILEIDS.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
@@ -795,20 +795,20 @@ pub fn liked_set_contains(hash: &str) -> bool {
 static LIKED_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// 当前喜欢缓存世代（抓取方在开工前捕获）。
-pub(crate) fn liked_generation() -> u64 {
+pub fn liked_generation() -> u64 {
     LIKED_GENERATION.load(Ordering::Relaxed)
 }
 
 /// 串行化首次喜欢列表加载，让并发的 `online_track_is_liked` 查询（例如缓存预热前的快速换歌）
 /// 等第一次完整分页拉取跑完，而不是各自发一份。
-pub(crate) fn liked_load_lock() -> &'static tokio::sync::Mutex<()> {
+pub fn liked_load_lock() -> &'static tokio::sync::Mutex<()> {
     static LIKED_LOAD_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LIKED_LOAD_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
 /// 从服务刷新内存里的喜欢集（尽力而为）。拉取失败会保留先前的缓存与 init 旗标，于是下次
 /// 查询是重试，而不是相信一个空列表（那会静默地把每首歌都取消喜欢直到重启）。
-pub(crate) async fn refresh_liked_set_from_service() {
+pub async fn refresh_liked_set_from_service() {
     // 抓取开工前捕获世代：抓取期间发生 invalidate（登录/登出/换号）则结果整份作废。
     let generation = liked_generation();
     let Some(entries) = fetch_liked_entries().await else {
@@ -824,7 +824,7 @@ pub(crate) async fn refresh_liked_set_from_service() {
 /// 真正互斥——只守卫 set 半边的话，invalidate 落在 set 写入与 fileids 写入
 /// 之间会留下「hash 集已清、fileids/INIT 却是旧账号」的半清状态（2026-10-25
 /// 终审抓到的残余窗口），INIT 错置为 true 还会让惰性刷新整个会话不再自愈。
-pub(crate) fn store_liked_entries(entries: Vec<(String, i64)>, generation: u64) {
+pub fn store_liked_entries(entries: Vec<(String, i64)>, generation: u64) {
     let mut hashes = HashSet::with_capacity(entries.len());
     let mut fileids = HashMap::with_capacity(entries.len());
     for (hash, fileid) in entries {
@@ -855,7 +855,7 @@ pub(crate) fn store_liked_entries(entries: Vec<(String, i64)>, generation: u64) 
 /// 把 fileids/INIT 留在守卫域外，在途 store 落在「双写完成与 INIT=false 之间」
 /// 会把缓存钉死在「已初始化但为空」，惰性刷新整个会话不再自愈（CONC-1，
 /// 2026-11-14）。在途抓取拿不了这把锁，靠世代在落地前自行丢弃。
-pub(crate) fn invalidate_liked_cache() {
+pub fn invalidate_liked_cache() {
     let mut set_guard = liked_set().write_recovered();
     set_guard.clear();
     LIKED_GENERATION.fetch_add(1, Ordering::Relaxed);

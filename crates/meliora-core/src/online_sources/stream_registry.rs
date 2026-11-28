@@ -10,7 +10,7 @@ use crate::sync::RecoveredMutex;
 use std::{path::PathBuf, sync::Mutex};
 
 /// 注册表条目上限：LRU 语义，最新条目在头部。各在线源共用同一口径。
-pub(crate) const STREAM_MAP_CAP: usize = 200;
+pub const STREAM_MAP_CAP: usize = 200;
 
 /// 一个在线源的流注册表持久化设施。见模块文档：每个在线源各持一份。
 pub struct StreamMapPersistence {
@@ -86,6 +86,13 @@ impl StreamMapPersistence {
     }
 }
 
+// clippy new_without_default：`new()` 随 pub(crate)→pub 放宽后触发的标准伴生实现。
+impl Default for StreamMapPersistence {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod persist_guard_tests {
     //! 持久化去重守卫的钉子（十五轮测试缺口矩阵中危档）：相同快照必须跳写、
@@ -125,7 +132,7 @@ mod persist_tests {
     //! - spawn_persist 写失败回滚基线：相同快照是重试而非静默跳过；
     //!   不匹配的失败不得覆盖更新的写者
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
     use std::time::Duration;
 
     #[test]

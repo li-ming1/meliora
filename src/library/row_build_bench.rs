@@ -35,7 +35,7 @@ fn cycler(ids: &[i64]) -> impl FnMut() -> i64 + '_ {
 fn report_row_build_query_costs() {
     // 播种在运行时内部跑；测量则跑在本普通线程上，每条查询一次 `RUNTIME.block_on`
     // ——这正是 UI 线程经 `blocking_query` 为每行构建所付的代价。
-    let (_dir, pool) = crate::RUNTIME.block_on(async {
+    let (_dir, pool) = meliora_core::RUNTIME.block_on(async {
         let (_dir, pool) = create_test_pool("row-build-bench").await;
         seed_library(&pool, ALBUMS, TRACKS_PER_ALBUM, ARTISTS).await;
         (_dir, pool)
@@ -58,22 +58,22 @@ fn report_row_build_query_costs() {
     let mut next_album_id = cycler(&album_ids);
     let mut next_artist_id = cycler(&artist_ids);
     bench_summarize("get_track_by_id", || {
-        let _ = crate::RUNTIME
+        let _ = meliora_core::RUNTIME
             .block_on(db::get_track_by_id(&pool, next_track_id()))
             .unwrap();
     });
     bench_summarize("get_album_by_id", || {
-        let _ = crate::RUNTIME
+        let _ = meliora_core::RUNTIME
             .block_on(db::get_album_by_id(&pool, next_album_id()))
             .unwrap();
     });
     bench_summarize("get_artist_with_counts", || {
-        let _ = crate::RUNTIME
+        let _ = meliora_core::RUNTIME
             .block_on(db::get_artist_with_counts(&pool, next_artist_id()))
             .unwrap();
     });
     bench_summarize("list_all_tracks_by_artist", || {
-        let _: Arc<Vec<_>> = crate::RUNTIME
+        let _: Arc<Vec<_>> = meliora_core::RUNTIME
             .block_on(db::list_all_tracks_by_artist(&pool, next_artist_id()))
             .unwrap();
     });

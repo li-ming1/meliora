@@ -16,14 +16,12 @@ use cntp_i18n::tr;
 use gpui::App;
 use rustc_hash::FxHashSet;
 
-use crate::{
-    library::{
-        Pool,
-        db::{self, LikedTrackSortMethod, PlaylistTrackRow, PlaylistTrackSortMethod},
-        types::{Album, Artist, ArtistWithCounts, Playlist, PlaylistItem, Track},
-    },
-    toasts::Toast,
+use crate::library::{
+    Pool,
+    db::{self, LikedTrackSortMethod, PlaylistTrackRow, PlaylistTrackSortMethod},
+    types::{Album, Artist, ArtistWithCounts, Playlist, PlaylistItem, Track},
 };
+use meliora_core::toasts::Toast;
 
 pub trait LibraryAccess {
     fn list_tracks_in_album(&self, album_id: i64) -> sqlx::Result<Arc<Vec<Track>>>;
@@ -103,7 +101,7 @@ pub(crate) fn ui_query_stats() -> (u64, u64, u64) {
 /// 跑一次 UI 线程上的数据库查询，并记录它把 UI 线程停了多久。
 fn blocking_query<T>(method: &'static str, future: impl std::future::Future<Output = T>) -> T {
     let started = std::time::Instant::now();
-    let result = crate::RUNTIME.block_on(future);
+    let result = meliora_core::RUNTIME.block_on(future);
     let micros = started.elapsed().as_micros() as u64;
 
     UI_QUERY_CALLS.fetch_add(1, Ordering::Relaxed);

@@ -38,11 +38,11 @@ use cntp_i18n::tr;
 use gpui::{AnyWindowHandle, App, Entity, Window};
 
 use crate::{
-    media::metadata::Metadata,
     playback::{interface::PlaybackInterface, thread::PlaybackState},
     settings::SettingsGlobal,
     ui::models::{CurrentTrack, Models, PlaybackInfo},
 };
+use meliora_core::media::metadata::Metadata;
 
 /// 平台壳（图标/菜单/tooltip）事件 → 应用侧命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

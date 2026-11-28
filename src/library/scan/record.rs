@@ -213,7 +213,7 @@ pub async fn write_scan_record(scan_record: &ScanRecord, path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TestDir;
+    use meliora_test_support::TestDir;
     use std::time::{Duration, UNIX_EPOCH};
 
     async fn assert_loads_record(path: &Path, expected_path: &Utf8PathBuf, timestamp: SystemTime) {

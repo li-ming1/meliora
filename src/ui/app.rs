@@ -16,14 +16,12 @@ use gpui_platform::current_platform;
 use prelude::FluentBuilder;
 use tracing::{debug, error, info};
 
-use crate::sync::{RecoveredMutex, RecoveredRwLock};
 use crate::{
     controllers::{init_pbc_task, register_pbc_event_handlers},
     library::{
         db::create_pool,
         scan::{ScanInterface, start_scanner},
     },
-    paths,
     playback::{
         interface::PlaybackInterface, queue::QueueItemData,
         session_storage::PlaybackSessionStorageWorker, thread::PlaybackThread,
@@ -33,7 +31,6 @@ use crate::{
         SettingsGlobal, setup_settings_with_outcome,
         storage::{Storage, StorageData},
     },
-    toasts,
     ui::{
         assets::MelioraAssetSource,
         caching::MelioraImageCache,
@@ -44,6 +41,8 @@ use crate::{
         toasts::ToastLayer,
     },
 };
+use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
+use meliora_core::{paths, toasts};
 
 use super::{
     about::about_dialog,
@@ -623,19 +622,20 @@ pub fn run() -> anyhow::Result<()> {
     let preload_app_data = {
         let path = data_dir.join("app_data.json");
         // `Storage::new` 只是包一个路径，读取逻辑原样跑在 blocking 池上
-        crate::RUNTIME.spawn_blocking(move || Storage::new(path).load_or_default())
+        meliora_core::RUNTIME.spawn_blocking(move || Storage::new(path).load_or_default())
     };
     let preload_session = {
         let path = data_dir.join("playback_session.json");
-        crate::RUNTIME.spawn_blocking(move || PlaybackSessionStorageWorker::load(&path))
+        meliora_core::RUNTIME.spawn_blocking(move || PlaybackSessionStorageWorker::load(&path))
     };
     let preload_settings = {
         let path = data_dir.join("settings.json");
-        crate::RUNTIME.spawn_blocking(move || crate::settings::create_settings(&path))
+        meliora_core::RUNTIME.spawn_blocking(move || crate::settings::create_settings(&path))
     };
     let preload_theme_options = {
         let path = data_dir.clone();
-        crate::RUNTIME.spawn_blocking(move || crate::ui::theme::discover_theme_options(&path))
+        meliora_core::RUNTIME
+            .spawn_blocking(move || crate::ui::theme::discover_theme_options(&path))
     };
 
     // 一次性启动打点：create_pool（连接 + 迁移）的耗时决定它是否值得异步化
@@ -646,7 +646,7 @@ pub fn run() -> anyhow::Result<()> {
     // 两者重叠——原先"建池 21ms → 建平台 ~195ms"的串行等待缩短为较长的一段。
     // 四个启动预取任务同样在这段平台初始化期间并行完成。
     let pool_create_started_at = std::time::Instant::now();
-    let pool_task = crate::RUNTIME.spawn(create_pool(data_dir.join("library.db")));
+    let pool_task = meliora_core::RUNTIME.spawn(create_pool(data_dir.join("library.db")));
 
     let platform_started_at = std::time::Instant::now();
     let application = Application::with_platform(current_platform(false));
@@ -658,7 +658,7 @@ pub fn run() -> anyhow::Result<()> {
         "[startup] platform created"
     );
 
-    let pool = crate::RUNTIME
+    let pool = meliora_core::RUNTIME
         .block_on(pool_task)
         .expect("database pool task panicked")
         .inspect_err(|error| {
@@ -721,13 +721,13 @@ pub fn run() -> anyhow::Result<()> {
         // 启动预取的收敛点（spawn 见 run() 外）：pool 建立期间这些任务已在
         // tokio blocking 池上并行跑完，正常情况这里只是 join。任务 panic 只
         // 可能是启动期缺陷，与原先同步调用 panic 等价，直接带上下文退出。
-        let storage_data = crate::RUNTIME
+        let storage_data = meliora_core::RUNTIME
             .block_on(preload_app_data)
             .expect("startup preload: app data task failed");
         startup_step!("app data restored");
 
         let session_file = data_dir.join("playback_session.json");
-        let playback_session = crate::RUNTIME
+        let playback_session = meliora_core::RUNTIME
             .block_on(preload_session)
             .expect("startup preload: playback session task failed");
         startup_step!("session restored");
@@ -742,19 +742,20 @@ pub fn run() -> anyhow::Result<()> {
             Arc::new(RwLock::new(Arc::clone(&playback_session.queue)));
 
         let (queue_tx, queue_rx) = tokio::sync::watch::channel(playback_session.clone());
-        crate::RUNTIME.spawn(PlaybackSessionStorageWorker::new(session_file, queue_rx).run());
+        meliora_core::RUNTIME
+            .spawn(PlaybackSessionStorageWorker::new(session_file, queue_rx).run());
 
         setup_settings_with_outcome(
             cx,
             data_dir.join("settings.json"),
-            crate::RUNTIME
+            meliora_core::RUNTIME
                 .block_on(preload_settings)
                 .expect("startup preload: settings task failed"),
         );
         setup_theme_with_options(
             cx,
             data_dir.clone(),
-            crate::RUNTIME
+            meliora_core::RUNTIME
                 .block_on(preload_theme_options)
                 .expect("startup preload: theme options task failed"),
         );
@@ -979,7 +980,7 @@ pub fn run() -> anyhow::Result<()> {
                 cx.background_executor().spawn(async move {
                     storage.save(&data);
                     if !pending_rows.is_empty() {
-                        crate::RUNTIME
+                        meliora_core::RUNTIME
                             .block_on(crate::stats::queries::write_rows(&stats_pool, pending_rows));
                     }
                     crate::logging::flush();
@@ -1075,7 +1076,7 @@ fn refresh_restored_online_urls(
         .iter()
         .enumerate()
         .filter_map(|(idx, item)| {
-            crate::media::is_http_path(item.get_path())
+            meliora_core::media::is_http_path(item.get_path())
                 .then(|| item.online_identity().cloned())
                 .flatten()
                 .map(|identity| (idx, identity))
@@ -1131,12 +1132,12 @@ fn refresh_restored_online_urls(
             // 共用的刷新：取一个新 URL 并把它重新登记进该音源的流注册表
             // （歌词 / 收藏 / 下载都按这张注册表解析，所以刷新过的 URL 必须
             // 重新登记，否则轮到刷新后的流播起来时这些功能就断）。
-            let ctx = crate::online_sources::RefreshContext {
+            let ctx = meliora_core::online_sources::RefreshContext {
                 #[cfg(feature = "kugou")]
                 kugou_quality: kugou_quality.as_str(),
                 display,
             };
-            let url = crate::online_sources::refresh_online_url(&identity, &ctx).await;
+            let url = meliora_core::online_sources::refresh_online_url(&identity, &ctx).await;
 
             let Some(url) = url else { continue };
 

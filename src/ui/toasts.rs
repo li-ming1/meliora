@@ -8,17 +8,15 @@ use gpui::{
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::{
-    toasts::{Severity, Toast, ToastAction},
-    ui::{
-        components::{
-            button::{ButtonIntent, ButtonSize, ButtonStyle, button},
-            icons::{ALERT_CIRCLE, CHECK, CROSS, icon},
-        },
-        theme::Theme,
-        util::reduced_motion_enabled,
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, ButtonSize, ButtonStyle, button},
+        icons::{ALERT_CIRCLE, CHECK, CROSS, icon},
     },
+    theme::Theme,
+    util::reduced_motion_enabled,
 };
+use meliora_core::toasts::{Severity, Toast, ToastAction};
 
 const MAX_VISIBLE: usize = 4;
 

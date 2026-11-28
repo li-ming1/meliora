@@ -7,7 +7,7 @@ use crate::library::scan::{
     decode::folder_art_rank,
     fs_case::{fold_path, is_case_insensitive},
 };
-use crate::test_support::TestDir;
+use meliora_test_support::TestDir;
 
 fn folded_index(records: &FxHashMap<Utf8PathBuf, SystemTime>) -> FoldedIndex {
     let mut index = FoldedIndex::default();
@@ -342,7 +342,7 @@ fn report_classify_from_folded_vs_legacy_two_table_cost() {
         paths.iter().map(|p| (p.clone(), ts)).collect();
 
     let ((legacy_us, legacy_hits), legacy_allocs) =
-        crate::test_support::alloc_guard::count_allocations(|| {
+        meliora_test_support::alloc_guard::count_allocations(|| {
             let t_legacy = std::time::Instant::now();
             let legacy_snapshot = records.clone();
             let mut legacy_index: FxHashMap<Utf8PathBuf, Vec<(Utf8PathBuf, SystemTime)>> =
@@ -365,7 +365,7 @@ fn report_classify_from_folded_vs_legacy_two_table_cost() {
         });
 
     let ((new_us, new_hits), new_allocs) =
-        crate::test_support::alloc_guard::count_allocations(|| {
+        meliora_test_support::alloc_guard::count_allocations(|| {
             let t_new = std::time::Instant::now();
             let mut new_index =
                 FoldedIndex::with_capacity_and_hasher(records.len(), Default::default());

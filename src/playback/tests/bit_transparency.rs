@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use crate::devices::dummy;
-use crate::devices::resample::SampleFrom;
-use crate::test_support::TestDir;
+use meliora_core::devices::dummy;
+use meliora_core::devices::resample::SampleFrom;
+use meliora_test_support::TestDir;
 
 use super::harness::{
     configure_dummy_device, engine_lock, engine_playing, f32_test_signal, i16_test_signal,

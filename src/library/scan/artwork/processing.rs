@@ -17,7 +17,7 @@ use crate::library::scan::{
     decode::{FileArt, ProcessedArt, ScannedArt, process_owned_album_art},
     discover::FolderArtCandidate,
 };
-use crate::sync::RecoveredMutex;
+use meliora_core::sync::RecoveredMutex;
 
 /// 一次已在途的文件夹封面加载，由同一路径的所有请求方共享。
 type FolderArtFuture = Shared<BoxFuture<'static, Option<Arc<Vec<u8>>>>>;
