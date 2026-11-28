@@ -169,11 +169,14 @@ impl OnlineLyric {
 /// 让账号能播整曲；未登录时是空操作。和其他所有酷狗调用一样跑在 Tokio
 /// 运行时上。
 pub fn claim_daily_vip_async() {
-    let client = kugou::shared_client();
     crate::RUNTIME.spawn(async move {
         // 启动错峰：领取是启动期最不紧急的请求；先让出一下，让扫描/更新器的
-        // 流量先走。
+        // 流量先走。客户端构造（会话文件读取 + TLS 客户端建立）一并放在错峰
+        // 之后——此前它在 spawn 前同步执行，把首帧前的启动装配线程也搭了进去
+        // （2026-11-28 启动路径审计；`KugouClient::new` 不可 panic，挪移零
+        // 失败模式差异，OnceLock 让其余消费点仍惰性初始化）。
         tokio::time::sleep(Duration::from_secs(2)).await;
+        let client = kugou::shared_client();
         use crate::kugou::api::VipClaimOutcome;
         match client.ensure_daily_vip().await {
             VipClaimOutcome::Claimed => {
