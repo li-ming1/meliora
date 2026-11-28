@@ -7,13 +7,11 @@ use gpui::{App, Entity, Render, RenderImage, Rgba, SharedString};
 use rustc_hash::FxHashMap;
 use tracing::debug;
 
-use crate::{
-    playback::{interface::PlaybackInterface, thread::PlaybackState},
-    ui::{
-        components::icons::{VOLUME, VOLUME_OFF},
-        models::PlaybackInfo,
-    },
+use crate::ui::{
+    components::icons::{VOLUME, VOLUME_OFF},
+    models::PlaybackInfo,
 };
+use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
 use meliora_settings::SettingsGlobal;
 
 /// 读取 `interface.reduced_motion`——动画降级的统一入口。

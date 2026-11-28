@@ -265,7 +265,6 @@
   "PLAYBACK_PREVIOUS_JUMPS": "Previous button jumps to the beginning of the track if more than 5 seconds has elapsed",
   "PLAYBACK_RG_FALLBACK_PREAMP": "ReplayGain fallback pre-amp",
   "PLAYBACK_RG_FALLBACK_PREAMP_SUBTEXT": "Applied when tracks have no ReplayGain data.",
-  "PLAYBACK_THREAD_GONE": "Playback has stopped responding. Please restart the app.",
   "PLAYLIST_NAME_TAKEN": "A playlist named \"{{name}}\" already exists",
   "PLAYLIST_TRACK_COUNT": {
     "one": "{{count}} track",
@@ -472,5 +471,6 @@
   "SCAN_FAILED_FILES": "Library scan could not index {{failed}} files. Please scan again.",
   "SCAN_FAILED_TRANSACTION": "Library scan hit {{failed}} database errors. Some files were not indexed — see the log for details.",
   "SCAN_FAILED_WORKER": "Library scan stopped early — {{failed}} scan workers failed. Please scan again.",
-  "SELECT_M3U": "Select a M3U file..."
+  "SELECT_M3U": "Select a M3U file...",
+  "PLAYBACK_THREAD_GONE": "Playback has stopped responding. Please restart the app."
 }

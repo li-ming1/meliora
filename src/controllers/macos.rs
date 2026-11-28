@@ -17,11 +17,11 @@ use raw_window_handle::RawWindowHandle;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{debug, error};
 
-use crate::playback::{
+use meliora_core::media::metadata::Metadata;
+use meliora_playback::{
     events::{PlaybackCommand, RepeatState},
     thread::PlaybackState,
 };
-use meliora_core::media::metadata::Metadata;
 
 use super::PlaybackController;
 

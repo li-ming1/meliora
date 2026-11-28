@@ -10,40 +10,38 @@ use gpui::{prelude::FluentBuilder, *};
 use rustc_hash::FxHasher;
 use smallvec::SmallVec;
 
-use crate::{
-    playback::queue::QueueItemData,
-    ui::{
-        availability::{BATCH_ACTION_TICKET, available_paths, is_track_path_available},
-        components::{
-            context::context,
-            icons::{
-                CHEVRON_DOWN, CHEVRON_RIGHT, FILE, FOLDER, FOLDER_OPEN, MUSIC, PLAY, PLAYLIST_ADD,
-                STAR, STAR_FILLED, icon,
-            },
-            managed_image::{ManagedImageKey, managed_image},
-            menu::{menu, menu_item, menu_separator},
-            table::table_data::elevated_menu_element,
+use crate::ui::{
+    availability::{BATCH_ACTION_TICKET, available_paths, is_track_path_available},
+    components::{
+        context::context,
+        icons::{
+            CHEVRON_DOWN, CHEVRON_RIGHT, FILE, FOLDER, FOLDER_OPEN, MUSIC, PLAY, PLAYLIST_ADD,
+            STAR, STAR_FILLED, icon,
         },
-        library::{
-            add_to_playlist::open_add_to_playlist,
-            context_menus::track::TrackContextMenu,
-            context_menus::{
-                TrackContextMenuContext, navigate_to_track_album_and_reveal, play_items_next,
-                play_items_now, queue_items,
-            },
-            files_view::{
-                BatchItems, FilesView, FlatRow, TrackRef, file_context_menu::FileContextMenu,
-            },
-        },
-        library_access::LibraryAccess,
-        models::{
-            HasLikedState, PlaybackInfo, is_song_liked, subscribe_liked_updates, toggle_album_like,
-        },
-        theme::Theme,
-        util::two_column_enabled,
+        managed_image::{ManagedImageKey, managed_image},
+        menu::{menu, menu_item, menu_separator},
+        table::table_data::elevated_menu_element,
     },
+    library::{
+        add_to_playlist::open_add_to_playlist,
+        context_menus::track::TrackContextMenu,
+        context_menus::{
+            TrackContextMenuContext, navigate_to_track_album_and_reveal, play_items_next,
+            play_items_now, queue_items,
+        },
+        files_view::{
+            BatchItems, FilesView, FlatRow, TrackRef, file_context_menu::FileContextMenu,
+        },
+    },
+    library_access::LibraryAccess,
+    models::{
+        HasLikedState, PlaybackInfo, is_song_liked, subscribe_liked_updates, toggle_album_like,
+    },
+    theme::Theme,
+    util::two_column_enabled,
 };
 use meliora_library::types::Track;
+use meliora_playback::queue::QueueItemData;
 
 pub const ROW_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 14.0;

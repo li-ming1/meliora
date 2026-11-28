@@ -50,32 +50,28 @@ use gpui::{
     canvas, div, linear_color_stop, linear_gradient, point, px, relative,
 };
 
-use crate::{
-    playback::{interface::PlaybackInterface, thread::PlaybackState},
-    ui::{
-        app::Pool,
-        components::{
-            icons::{
-                GRID, HEART_FILLED, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon,
-            },
-            managed_image::{
-                ImageCacheMode, ManagedImageKey, RENDER_CACHE_PRESSURE_KEEP,
-                backdrop_cache_contains, backdrop_cache_shrink, backdrop_decode_allowed,
-                managed_image, memory_pressure, render_cache_shrink,
-            },
-            slider::{SLIDER_CHANGE_INTERVAL, slider},
-            tooltip::build_tooltip,
+use crate::ui::{
+    app::Pool,
+    components::{
+        icons::{GRID, HEART_FILLED, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon},
+        managed_image::{
+            ImageCacheMode, ManagedImageKey, RENDER_CACHE_PRESSURE_KEEP, backdrop_cache_contains,
+            backdrop_cache_shrink, backdrop_decode_allowed, managed_image, memory_pressure,
+            render_cache_shrink,
         },
-        equalizer::spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
-        lyrics::{Lyrics, lerp_color, word_progress},
-        models::{CurrentTrack, Models, PlaybackInfo, Queue},
-        queue_metadata,
-        scroll_follow::ease_out_cubic,
-        theme::Theme,
-        util::{CachedTimeText, reduced_motion_enabled, sample_rate_badge_text, seek_to_fraction},
+        slider::{SLIDER_CHANGE_INTERVAL, slider},
+        tooltip::build_tooltip,
     },
+    equalizer::spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
+    lyrics::{Lyrics, lerp_color, word_progress},
+    models::{CurrentTrack, Models, PlaybackInfo, Queue},
+    queue_metadata,
+    scroll_follow::ease_out_cubic,
+    theme::Theme,
+    util::{CachedTimeText, reduced_motion_enabled, sample_rate_badge_text, seek_to_fraction},
 };
 use meliora_core::sync::RecoveredRwLock;
+use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
 
 /// 圆盘标签封面的解码尺寸——小图，走渲染缓存。
 const LABEL_THUMB_PX: u32 = 512;
@@ -917,7 +913,7 @@ impl ImmersiveView {
             })
     }
 
-    fn adopt_names(&mut self, data: crate::playback::queue::QueueItemUIData) {
+    fn adopt_names(&mut self, data: meliora_playback::queue::QueueItemUIData) {
         self.track_name = data.name.or(self.track_name.take());
         self.artist_name = data.artist_name.or(self.artist_name.take());
     }

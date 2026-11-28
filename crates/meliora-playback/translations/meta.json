@@ -1,0 +1,8 @@
+{
+  "PLAYBACK_THREAD_GONE": {
+    "context": "interface.rs",
+    "definedIn": "src/interface.rs:70",
+    "plural": false,
+    "description": null
+  }
+}

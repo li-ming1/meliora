@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{fs, io::AsyncWriteExt, sync::watch};
 use tracing::{error, warn};
 
-use crate::playback::{events::RepeatState, queue::QueueItemData};
+use crate::{events::RepeatState, queue::QueueItemData};
 
 /// 队列快照在播放线程与本 worker 之间以 `Arc` 共享：发送会话只加引用计数，
 /// 不会深拷贝 10 万条队列；worker 序列化自己那一份引用，不阻塞后续发送。
@@ -148,7 +148,8 @@ impl PlaybackSessionStorageWorker {
 #[cfg(test)]
 mod tests {
     use super::{PlaybackSessionData, PlaybackSessionStorageWorker};
-    use crate::{playback::events::RepeatState, test_support::TestDir};
+    use crate::events::RepeatState;
+    use meliora_test_support::TestDir;
     use std::{fs, sync::Arc};
 
     fn create_test_dir() -> TestDir {

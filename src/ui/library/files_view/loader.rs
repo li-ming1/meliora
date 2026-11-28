@@ -4,8 +4,9 @@ use std::sync::Arc;
 use gpui::SharedString;
 use rustc_hash::FxHashMap;
 
-use crate::{playback::queue::QueueItemData, ui::models::LIKED_SONGS_PLAYLIST_ID};
+use crate::ui::models::LIKED_SONGS_PLAYLIST_ID;
 use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
+use meliora_playback::queue::QueueItemData;
 
 use super::model::{RawEntry, TrackRef};
 

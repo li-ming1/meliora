@@ -8,26 +8,19 @@ use camino::Utf8PathBuf;
 use cntp_i18n::{I18nString, tr};
 use gpui::{App, Entity, Pixels, Point, SharedString};
 
-use crate::{
-    playback::{
-        interface::{PlaybackInterface, replace_queue},
-        queue::QueueItemData,
-        thread::PlaybackState,
+use crate::ui::{
+    availability::is_track_available,
+    components::{
+        context::ContextMenuBuilder,
+        icons::{STAR, STAR_FILLED},
     },
-    ui::{
-        availability::is_track_available,
-        components::{
-            context::ContextMenuBuilder,
-            icons::{STAR, STAR_FILLED},
-        },
-        library::{
-            ViewSwitchMessage,
-            add_to_playlist::{open_add_album_to_playlist, open_add_to_playlist},
-            context_menus::{album::AlbumContextMenu, track::TrackContextMenu},
-        },
-        library_access::LibraryAccess,
-        models::{Models, PlaybackInfo, PlaylistInfoTransfer, is_song_liked},
+    library::{
+        ViewSwitchMessage,
+        add_to_playlist::{open_add_album_to_playlist, open_add_to_playlist},
+        context_menus::{album::AlbumContextMenu, track::TrackContextMenu},
     },
+    library_access::LibraryAccess,
+    models::{Models, PlaybackInfo, PlaylistInfoTransfer, is_song_liked},
 };
 use meliora_core::sync::RecoveredRwLock;
 use meliora_library::{
@@ -35,6 +28,11 @@ use meliora_library::{
     playlist::announce_playlist_update,
     scan::ScanInterface,
     types::{Album, Track},
+};
+use meliora_playback::{
+    interface::{PlaybackInterface, replace_queue},
+    queue::QueueItemData,
+    thread::PlaybackState,
 };
 
 #[derive(Clone, Copy)]

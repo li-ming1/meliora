@@ -3,33 +3,31 @@ use crate::ui::kugou::{
     KugouTrackInfo, like_track as kugou_like_track, online_track_is_liked,
     online_track_matching_path, unlike_track as kugou_unlike_track,
 };
-use crate::{
-    playback::{queue::QueueItemUIData, thread::PlaybackState},
-    ui::{
-        components::{
-            context::context,
-            icons::{STAR, STAR_FILLED, icon},
-            managed_image::{ManagedImageKey, managed_image},
-            tooltip::build_tooltip,
-        },
-        design::ICON_SM,
-        library::context_menus::{
-            info_section::InfoSectionContextMenu, navigate_to_track_album_and_reveal,
-            navigate_to_track_artist,
-        },
-        models::{
-            CurrentTrack, HasLikedState, LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo,
-            subscribe_liked_updates, toggle_like,
-        },
-        queue_metadata,
-        theme::Theme,
-        util::sample_rate_badge_text,
+use crate::ui::{
+    components::{
+        context::context,
+        icons::{STAR, STAR_FILLED, icon},
+        managed_image::{ManagedImageKey, managed_image},
+        tooltip::build_tooltip,
     },
+    design::ICON_SM,
+    library::context_menus::{
+        info_section::InfoSectionContextMenu, navigate_to_track_album_and_reveal,
+        navigate_to_track_artist,
+    },
+    models::{
+        CurrentTrack, HasLikedState, LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo,
+        subscribe_liked_updates, toggle_like,
+    },
+    queue_metadata,
+    theme::Theme,
+    util::sample_rate_badge_text,
 };
 use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
 use meliora_core::sync::RecoveredRwLock;
 use meliora_library::types::Track;
+use meliora_playback::{queue::QueueItemUIData, thread::PlaybackState};
 use std::{path::PathBuf, rc::Rc};
 
 use super::observe_notify;

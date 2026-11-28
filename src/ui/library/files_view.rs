@@ -18,20 +18,18 @@ use smallvec::SmallVec;
 
 use cntp_i18n::tr;
 
-use crate::{
-    playback::interface::PlaybackInterface,
-    ui::{
-        app::Pool,
-        availability::{BATCH_ACTION_TICKET, available_paths},
-        components::{
-            icons::{MINIMIZE, REFRESH},
-            nav_button::nav_button,
-            tooltip::build_tooltip,
-        },
-        library::view_header::view_header,
-        util::{create_or_retrieve_view, prune_views},
+use crate::ui::{
+    app::Pool,
+    availability::{BATCH_ACTION_TICKET, available_paths},
+    components::{
+        icons::{MINIMIZE, REFRESH},
+        nav_button::nav_button,
+        tooltip::build_tooltip,
     },
+    library::view_header::view_header,
+    util::{create_or_retrieve_view, prune_views},
 };
+use meliora_playback::interface::PlaybackInterface;
 use meliora_settings::SettingsGlobal;
 
 use file_row::{FileRowItem, ROW_HEIGHT};

@@ -431,7 +431,7 @@ pub fn restart_to_apply(cx: &mut App) {
             use meliora_core::sync::RecoveredMutex;
             let pending_rows = {
                 let mut recorder = stats.0.lock_recovered();
-                recorder.on_state(crate::playback::thread::PlaybackState::Stopped);
+                recorder.on_state(meliora_playback::thread::PlaybackState::Stopped);
                 recorder.take_pending()
             };
             if !pending_rows.is_empty() {

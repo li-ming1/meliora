@@ -15,37 +15,32 @@ use gpui::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::error;
 
-use crate::{
-    playback::queue::QueueItemData,
-    ui::{
-        app::Pool,
-        caching::meliora_cache,
-        command_palette::{CommandCategory, CommandManager, CommandSpec},
-        components::{
-            button::{ButtonSize, button},
-            drag_drop::{
-                AlbumDragData, DragDropItemState, DragDropListConfig, DragDropListManager,
-                DragPreview, DropIndicator, DropPosition, TrackDragData, check_drag_cancelled,
-                handle_external_drag_move, handle_track_drag_move, handle_track_drop,
-                request_edge_scroll,
-            },
-            dropdown::dropdown,
-            icons::{PLAYLIST, SORT_ASCENDING, SORT_DESCENDING, STAR, icon},
-            playback_controls::playback_controls,
-            scrollbar::{ScrollableHandle, floating_scrollbar},
-            table::table_data::capped_table_width,
-            tooltip::build_tooltip,
+use crate::ui::{
+    app::Pool,
+    caching::meliora_cache,
+    command_palette::{CommandCategory, CommandManager, CommandSpec},
+    components::{
+        button::{ButtonSize, button},
+        drag_drop::{
+            AlbumDragData, DragDropItemState, DragDropListConfig, DragDropListManager, DragPreview,
+            DropIndicator, DropPosition, TrackDragData, check_drag_cancelled,
+            handle_external_drag_move, handle_track_drag_move, handle_track_drop,
+            request_edge_scroll,
         },
-        library::collection_summary::format_collection_summary,
-        library::context_menus::queue_items_from_playlist_rows,
-        library::track_item::{
-            ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions,
-        },
-        library_access::LibraryAccess,
-        models::{LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent},
-        theme::Theme,
-        util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
+        dropdown::dropdown,
+        icons::{PLAYLIST, SORT_ASCENDING, SORT_DESCENDING, STAR, icon},
+        playback_controls::playback_controls,
+        scrollbar::{ScrollableHandle, floating_scrollbar},
+        table::table_data::capped_table_width,
+        tooltip::build_tooltip,
     },
+    library::collection_summary::format_collection_summary,
+    library::context_menus::queue_items_from_playlist_rows,
+    library::track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
+    library_access::LibraryAccess,
+    models::{LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent},
+    theme::Theme,
+    util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
 use meliora_core::sync::RecoveredMutex;
 use meliora_library::{
@@ -53,6 +48,7 @@ use meliora_library::{
     playlist::{announce_playlist_update, export_playlist},
     types::{DBString, Playlist, PlaylistType, Track},
 };
+use meliora_playback::queue::QueueItemData;
 
 use super::track_item::TrackPlaylistInfo;
 use crate::ui::design::ICON_LG;

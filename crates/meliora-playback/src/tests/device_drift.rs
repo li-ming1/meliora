@@ -4,7 +4,7 @@
 //! 混音器布局都停在旧格式，consume_from 按管线声道数交织写进新声道布局的
 //! 设备环（静默垃圾音频：声道错拆 / 变调变速）。
 
-use crate::playback::events::PlaybackEvent;
+use crate::events::PlaybackEvent;
 use meliora_core::devices::{
     dummy,
     errors::SubmissionError,

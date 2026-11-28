@@ -1,5 +1,5 @@
 use meliora_library::db;
-pub(crate) use meliora_test_support::{TestDir, alloc_guard};
+pub(crate) use meliora_test_support::alloc_guard;
 
 /// 计时前的免计时预热轮次；把首次调用的开销（页缓存填充、lazy static）挡在样本
 /// 之外。
@@ -447,7 +447,7 @@ mod scale_probe {
     #[tokio::test]
     #[ignore = "cost probe: playlist play-click on the main thread, explicit run only"]
     async fn report_playlist_click_costs_at_scale() {
-        use crate::playback::queue::QueueItemData;
+        use meliora_playback::queue::QueueItemData;
 
         let (dir, pool) =
             meliora_library::testing::create_test_pool("meliora-playlist-click").await;
@@ -617,7 +617,7 @@ mod scale_probe {
     #[tokio::test]
     #[ignore = "cost probe: session snapshot clone + serialize at queue scale, explicit run only"]
     async fn report_session_snapshot_costs() {
-        use crate::playback::queue::QueueItemData;
+        use meliora_playback::queue::QueueItemData;
 
         for n in [20usize, 1_000, 25_000, 100_000] {
             let queue: Vec<QueueItemData> = (0..n)

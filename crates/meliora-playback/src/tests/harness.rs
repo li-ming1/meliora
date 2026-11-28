@@ -6,7 +6,7 @@ use std::{
 
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use crate::playback::{
+use crate::{
     dsp::spectrum::spectrum_tap,
     events::PlaybackEvent,
     thread::audio_engine::{AudioEngine, EngineCycleResult},

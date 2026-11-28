@@ -37,7 +37,7 @@ pub fn clamp_frequency(frequency: f64, sample_rate: f64) -> f64 {
 }
 
 #[inline]
-pub(crate) fn omega(frequency: f64, sample_rate: f64) -> f64 {
+pub fn omega(frequency: f64, sample_rate: f64) -> f64 {
     2.0 * PI * frequency / sample_rate
 }
 

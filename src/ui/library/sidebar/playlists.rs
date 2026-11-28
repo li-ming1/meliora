@@ -8,34 +8,31 @@ use gpui::{
 };
 use tracing::error;
 
-use crate::{
-    playback::interface::PlaybackInterface,
-    ui::{
-        app::Pool,
-        components::{
-            button::{ButtonIntent, button},
-            context::context,
-            drag_drop::{
-                AlbumDragData, DragData, DragDropItemState, DragDropListConfig,
-                DragDropListManager, DragPreview, DropIndicator, TrackDragData,
-                check_drag_cancelled, handle_drag_move, handle_drop,
-            },
-            icons::{CROSS, FILE_EXPORT, PENCIL, PLAY, PLAYLIST, PLUS, SHUFFLE, STAR},
-            menu::{menu, menu_item, menu_separator},
-            popover::{PopoverPosition, popover},
-            scrollbar::{ScrollableHandle, floating_scrollbar},
-            sidebar::sidebar_item,
-            textbox::Textbox,
+use crate::ui::{
+    app::Pool,
+    components::{
+        button::{ButtonIntent, button},
+        context::context,
+        drag_drop::{
+            AlbumDragData, DragData, DragDropItemState, DragDropListConfig, DragDropListManager,
+            DragPreview, DropIndicator, TrackDragData, check_drag_cancelled, handle_drag_move,
+            handle_drop,
         },
-        library::{
-            NavigationHistory, ViewSwitchMessage, context_menus::next_queue_position,
-            playlist_view::find_playlist_tracks,
-        },
-        library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
-        models::{Models, PlaybackInfo, PlaylistEvent},
-        theme::Theme,
-        util::{reduced_motion_enabled, two_column_enabled},
+        icons::{CROSS, FILE_EXPORT, PENCIL, PLAY, PLAYLIST, PLUS, SHUFFLE, STAR},
+        menu::{menu, menu_item, menu_separator},
+        popover::{PopoverPosition, popover},
+        scrollbar::{ScrollableHandle, floating_scrollbar},
+        sidebar::sidebar_item,
+        textbox::Textbox,
     },
+    library::{
+        NavigationHistory, ViewSwitchMessage, context_menus::next_queue_position,
+        playlist_view::find_playlist_tracks,
+    },
+    library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
+    models::{Models, PlaybackInfo, PlaylistEvent},
+    theme::Theme,
+    util::{reduced_motion_enabled, two_column_enabled},
 };
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::toasts::{Toast, emit_toast};
@@ -44,6 +41,7 @@ use meliora_library::{
     playlist::{announce_playlist_update, export_playlist},
     types::{Playlist, PlaylistType},
 };
+use meliora_playback::interface::PlaybackInterface;
 
 const PLAYLIST_SIDEBAR_LIST_ID: &str = "sidebar-playlists";
 const PLAYLIST_SIDEBAR_ITEM_HEIGHT: f32 = 55.0; // 因为有 gap，实际高度还要 + 1 px

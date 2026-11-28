@@ -8,7 +8,6 @@ use gpui::*;
 use palette::IntoColor;
 use tracing::error;
 
-use crate::playback::dsp::equalizer::{Biquad, band_response_db, omega};
 use crate::ui::{
     equalizer::mapping::{
         CURVE_MAX_DB, CURVE_MIN_DB, DB_WINDOW, MAX_FREQ, MIN_FREQ, db_to_y, db_to_y_unclamped,
@@ -16,6 +15,7 @@ use crate::ui::{
     },
     theme::Theme,
 };
+use meliora_playback::dsp::equalizer::{Biquad, band_response_db, omega};
 use meliora_settings::equalizer::MAX_GAIN_DB;
 use meliora_settings::equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS};
 

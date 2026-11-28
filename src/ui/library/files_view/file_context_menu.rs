@@ -8,19 +8,15 @@ use gpui::{
     App, ClickEvent, Context, Entity, IntoElement, RenderOnce, Window, prelude::FluentBuilder,
 };
 
-use crate::{
-    playback::queue::QueueItemData,
-    ui::{
-        components::{
-            icons::{PLAY, REFRESH},
-            menu::{menu, menu_item, menu_separator},
-        },
-        library::context_menus::{
-            play_next, play_now, queue_item, track_show_in_file_manager_label,
-        },
-        util::reveal_path_for_file_manager,
+use crate::ui::{
+    components::{
+        icons::{PLAY, REFRESH},
+        menu::{menu, menu_item, menu_separator},
     },
+    library::context_menus::{play_next, play_now, queue_item, track_show_in_file_manager_label},
+    util::reveal_path_for_file_manager,
 };
+use meliora_playback::queue::QueueItemData;
 
 use super::FilesView;
 

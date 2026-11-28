@@ -1,6 +1,6 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::playback::thread::PlaybackState;
+use meliora_playback::thread::PlaybackState;
 
 use super::TrackMeta;
 

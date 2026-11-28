@@ -9,12 +9,14 @@ use std::time::Duration;
 use gpui::{App, AsyncApp, Entity};
 
 use crate::{
-    playback::{events::PlaybackEvent, interface::PlaybackInterface, thread::PlaybackState},
     power::PowerManager,
     ui::models::{CurrentTrack, ImageEvent, MIN_REMEMBERED_VOLUME, Models, PlaybackInfo},
 };
 use meliora_core::sync::RecoveredMutex;
 use meliora_library::Pool;
+use meliora_playback::{
+    events::PlaybackEvent, interface::PlaybackInterface, thread::PlaybackState,
+};
 
 /// [`start_broadcast`] 派生的空闲图集瓦片排空的节奏：让已逐出的瓦片在暂停期间
 /// 也被回收（事件循环只在有事件到达时才排空）。
@@ -226,7 +228,7 @@ fn update_if_changed<T: PartialEq + 'static>(entity: &Entity<T>, cx: &mut AsyncA
 #[cfg(test)]
 mod tests {
     use super::drain_backlog;
-    use crate::playback::{events::PlaybackEvent, thread::PlaybackState};
+    use meliora_playback::{events::PlaybackEvent, thread::PlaybackState};
     use std::path::PathBuf;
 
     /// 事件语义的两类（StatsRecorder 的输入）在积压归并中必须全量保序，

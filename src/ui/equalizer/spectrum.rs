@@ -14,13 +14,11 @@ use gpui::{App, AppContext, Entity, Global};
 use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex32};
 use rtrb::Consumer;
 
-use crate::{
-    playback::{dsp::spectrum::SpectrumTapConsumer, interface::PlaybackInterface},
-    ui::{
-        equalizer::mapping::{CURVE_MAX_DB, MAX_FREQ, MIN_FREQ, SPECTRUM_MIN_DB, x_to_freq},
-        models::PlaybackInfo,
-    },
+use crate::ui::{
+    equalizer::mapping::{CURVE_MAX_DB, MAX_FREQ, MIN_FREQ, SPECTRUM_MIN_DB, x_to_freq},
+    models::PlaybackInfo,
 };
+use meliora_playback::{dsp::spectrum::SpectrumTapConsumer, interface::PlaybackInterface};
 
 /// 每条曲线的显示点数，沿图表频率轴铺开。
 const SPECTRUM_POINTS: usize = 240;
@@ -348,7 +346,7 @@ fn coast(display: &mut [f32], alpha: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback::dsp::spectrum::{SpectrumTap, spectrum_tap};
+    use meliora_playback::dsp::spectrum::{SpectrumTap, spectrum_tap};
 
     fn push_sine(tap: &mut SpectrumTap, frequency: f64, frames: usize) {
         let plane: Vec<f64> = (0..frames)

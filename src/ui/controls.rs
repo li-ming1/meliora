@@ -4,30 +4,28 @@ mod replaygain;
 pub use info_section::InfoSection;
 
 use crate::ui::storage::{DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH};
-use crate::{
-    playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState},
-    ui::{
-        components::{
-            context::context,
-            icons::{
-                LYRICS, MAXIMIZE, MENU, MICROPHONE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, REPEAT,
-                REPEAT_OFF, REPEAT_ONCE, SHUFFLE, icon,
-            },
-            menu::{menu, menu_check_item, menu_item},
-            resizable::{ResizeEdge, resizable},
-            slider::{SLIDER_CHANGE_INTERVAL, slider},
-            tooltip::{build_tooltip, tooltip_container},
-            transition::{HoverTransition, TransitionExt},
+use crate::ui::{
+    components::{
+        context::context,
+        icons::{
+            LYRICS, MAXIMIZE, MENU, MICROPHONE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, REPEAT,
+            REPEAT_OFF, REPEAT_ONCE, SHUFFLE, icon,
         },
-        design::{ICON_MD, ICON_SM},
-        global_actions::{Next, PlayPause, Previous, StopAfterCurrent},
-        models::{Models, POSITION_DISPLAY_QUANTUM_MS, PlaybackInfo},
-        theme::Theme,
-        util::{CachedTimeText, format_duration, seek_to_fraction, volume_toggle_target},
+        menu::{menu, menu_check_item, menu_item},
+        resizable::{ResizeEdge, resizable},
+        slider::{SLIDER_CHANGE_INTERVAL, slider},
+        tooltip::{build_tooltip, tooltip_container},
+        transition::{HoverTransition, TransitionExt},
     },
+    design::{ICON_MD, ICON_SM},
+    global_actions::{Next, PlayPause, Previous, StopAfterCurrent},
+    models::{Models, POSITION_DISPLAY_QUANTUM_MS, PlaybackInfo},
+    theme::Theme,
+    util::{CachedTimeText, format_duration, seek_to_fraction, volume_toggle_target},
 };
 use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
+use meliora_playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState};
 use meliora_settings::SettingsGlobal;
 
 use self::replaygain::ReplayGainButton;

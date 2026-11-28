@@ -1,37 +1,33 @@
 use crate::ui::design::ICON_SM;
-use crate::{
-    playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState},
-    ui::{
-        availability::is_track_path_available,
-        components::{
-            context::context,
-            drag_drop::{
-                AlbumDragData, DragDropItemState, DragDropListConfig, DragDropListManager,
-                DragPreview, DropIndicator, DropPosition, TrackDragData, calculate_move_target,
-                check_drag_cancelled, handle_external_drag_move, handle_track_drag_move,
-                handle_track_drop_multi, request_edge_scroll,
-            },
-            icons::{
-                CROSS, DISC, FOLDER_SEARCH, PLAYLIST_ADD, STAR, STAR_FILLED, TRASH, USERS, icon,
-            },
-            managed_image::{ManagedImageKey, managed_image},
-            menu::{menu, menu_item, menu_separator},
-            nav_button::nav_button,
-            scrollbar::{ScrollableHandle, floating_scrollbar},
-            tooltip::build_tooltip,
+use crate::ui::{
+    availability::is_track_path_available,
+    components::{
+        context::context,
+        drag_drop::{
+            AlbumDragData, DragDropItemState, DragDropListConfig, DragDropListManager, DragPreview,
+            DropIndicator, DropPosition, TrackDragData, calculate_move_target,
+            check_drag_cancelled, handle_external_drag_move, handle_track_drag_move,
+            handle_track_drop_multi, request_edge_scroll,
         },
-        library::{
-            ViewSwitchMessage, add_to_playlist::open_add_to_playlist,
-            context_menus::navigate_to_artists,
-        },
-        library_access::LibraryAccess,
-        queue_metadata,
+        icons::{CROSS, DISC, FOLDER_SEARCH, PLAYLIST_ADD, STAR, STAR_FILLED, TRASH, USERS, icon},
+        managed_image::{ManagedImageKey, managed_image},
+        menu::{menu, menu_item, menu_separator},
+        nav_button::nav_button,
+        scrollbar::{ScrollableHandle, floating_scrollbar},
+        tooltip::build_tooltip,
     },
+    library::{
+        ViewSwitchMessage, add_to_playlist::open_add_to_playlist,
+        context_menus::navigate_to_artists,
+    },
+    library_access::LibraryAccess,
+    queue_metadata,
 };
 use cntp_i18n::{tr, trn};
 use gpui::*;
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::toasts::{Toast, emit_toast};
+use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState};
 use meliora_settings::SettingsGlobal;
 use prelude::FluentBuilder;
 use rustc_hash::{FxHashMap, FxHashSet};

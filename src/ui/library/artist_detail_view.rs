@@ -6,41 +6,38 @@ use prelude::FluentBuilder;
 use rustc_hash::FxHashMap;
 
 use crate::ui::library_table::AlbumColumn;
-use crate::{
-    playback::thread::PlaybackState,
-    ui::{
-        app::Pool,
-        caching::meliora_cache,
-        components::{
-            button::{ButtonSize, button},
-            dropdown::dropdown,
-            icons::{SORT_ASCENDING, SORT_DESCENDING, icon},
-            playback_controls::playback_controls,
-            scrollbar::floating_scrollbar,
-            table::{
-                grid_item::GridItem,
-                table_data::{GridContext, capped_table_width},
-            },
-            tooltip::build_tooltip,
-            uniform_grid::{DEFAULT_ITEM_EXTRA_HEIGHT, uniform_grid},
+use crate::ui::{
+    app::Pool,
+    caching::meliora_cache,
+    components::{
+        button::{ButtonSize, button},
+        dropdown::dropdown,
+        icons::{SORT_ASCENDING, SORT_DESCENDING, icon},
+        playback_controls::playback_controls,
+        scrollbar::floating_scrollbar,
+        table::{
+            grid_item::GridItem,
+            table_data::{GridContext, capped_table_width},
         },
-        library::{
-            context_menus::{AlbumContextMenuContext, queue_items_from_tracks},
-            detail_close_button,
-            track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
-        },
-        models::{
-            LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent,
-            is_track_available_snapshot,
-        },
-        theme::Theme,
-        util::{create_or_retrieve_view, prune_views},
+        tooltip::build_tooltip,
+        uniform_grid::{DEFAULT_ITEM_EXTRA_HEIGHT, uniform_grid},
     },
+    library::{
+        context_menus::{AlbumContextMenuContext, queue_items_from_tracks},
+        detail_close_button,
+        track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
+    },
+    models::{
+        LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent, is_track_available_snapshot,
+    },
+    theme::Theme,
+    util::{create_or_retrieve_view, prune_views},
 };
 use meliora_library::{
     db::{self, LikedTrackSortMethod},
     types::{Album, DBString, Track},
 };
+use meliora_playback::thread::PlaybackState;
 
 use super::ViewSwitchMessage;
 use crate::ui::design::ICON_MD;

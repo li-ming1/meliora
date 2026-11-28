@@ -15,28 +15,24 @@ use gpui::{
     linear_color_stop, linear_gradient, prelude::FluentBuilder, px, uniform_list,
 };
 
-use crate::{
-    playback::{interface::PlaybackInterface, thread::PlaybackState},
-    ui::{
-        components::{
-            button::{ButtonIntent, ButtonStyle, button},
-            icons::{HEART, HEART_FILLED, PAUSE, PLAY, icon},
-            managed_image::{ManagedImageKey, managed_image},
-            scrollbar::floating_scrollbar,
-        },
-        kugou::{
-            KugouRank, KugouTrackInfo, parse_rank_tracks, parse_ranks, parse_recommend_tracks,
-        },
-        library::{EscapeBack, kugou_view_common, view_header::view_header},
-        models::PlaybackInfo,
-        online_common::{
-            CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
-            page_scroll_container, store_root,
-        },
-        theme::Theme,
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, ButtonStyle, button},
+        icons::{HEART, HEART_FILLED, PAUSE, PLAY, icon},
+        managed_image::{ManagedImageKey, managed_image},
+        scrollbar::floating_scrollbar,
     },
+    kugou::{KugouRank, KugouTrackInfo, parse_rank_tracks, parse_ranks, parse_recommend_tracks},
+    library::{EscapeBack, kugou_view_common, view_header::view_header},
+    models::PlaybackInfo,
+    online_common::{
+        CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
+        page_scroll_container, store_root,
+    },
+    theme::Theme,
 };
 use meliora_core::kugou;
+use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
 
 const TRACKS_PER_PAGE: i64 = 30;
 

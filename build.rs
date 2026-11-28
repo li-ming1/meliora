@@ -84,7 +84,11 @@ fn main() -> Result<()> {
 
     // tr! 键分布在多个 member：逐 manifest 生成片段后合并进根共享目录
     // （成员顺序无关紧要——合并键冲突以根扫描为准）。
-    const MEMBERS: &[&str] = &["crates/meliora-core", "crates/meliora-library"];
+    const MEMBERS: &[&str] = &[
+        "crates/meliora-core",
+        "crates/meliora-library",
+        "crates/meliora-playback",
+    ];
     cntp_i18n_gen::generate_default(&path);
     let mut member_manifests = Vec::new();
     for member in MEMBERS {

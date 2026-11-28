@@ -6,37 +6,34 @@ use gpui::*;
 use prelude::FluentBuilder;
 use rustc_hash::FxHashMap;
 
-use crate::{
-    playback::thread::PlaybackState,
-    ui::{
-        app::Pool,
-        caching::meliora_cache,
-        components::{
-            button::{ButtonSize, button},
-            icons::{DOTS_VERTICAL, STAR, STAR_FILLED, icon},
-            playback_controls::playback_controls,
-            popover::{PopoverPosition, popover},
-            scrollbar::{ScrollableHandle, floating_scrollbar},
-            table::table_data::capped_table_width,
-            tooltip::build_tooltip,
-        },
-        library::{
-            collection_summary::format_collection_summary,
-            context_menus::{
-                AlbumContextMenuContext, album::AlbumContextMenu, navigate_to_album_artists,
-                queue_items_from_tracks,
-            },
-            detail_close_button,
-            track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
-        },
-        models::{
-            LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, is_track_available_snapshot,
-            toggle_album_like,
-        },
-        scroll_follow::SmoothScrollFollow,
-        theme::Theme,
-        util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
+use crate::ui::{
+    app::Pool,
+    caching::meliora_cache,
+    components::{
+        button::{ButtonSize, button},
+        icons::{DOTS_VERTICAL, STAR, STAR_FILLED, icon},
+        playback_controls::playback_controls,
+        popover::{PopoverPosition, popover},
+        scrollbar::{ScrollableHandle, floating_scrollbar},
+        table::table_data::capped_table_width,
+        tooltip::build_tooltip,
     },
+    library::{
+        collection_summary::format_collection_summary,
+        context_menus::{
+            AlbumContextMenuContext, album::AlbumContextMenu, navigate_to_album_artists,
+            queue_items_from_tracks,
+        },
+        detail_close_button,
+        track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
+    },
+    models::{
+        LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, is_track_available_snapshot,
+        toggle_album_like,
+    },
+    scroll_follow::SmoothScrollFollow,
+    theme::Theme,
+    util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
 use meliora_library::{
     db,
@@ -45,6 +42,7 @@ use meliora_library::{
         Track,
     },
 };
+use meliora_playback::thread::PlaybackState;
 
 const RELEASE_SCROLL_ANIMATION_DURATION: Duration = Duration::from_millis(250);
 

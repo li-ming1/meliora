@@ -20,15 +20,12 @@ use crate::ui::storage::{
     DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH, DEFAULT_LYRICS_FRACTION,
     DEFAULT_QUEUE_WIDTH, DEFAULT_SIDEBAR_WIDTH, StorageData, TableSettings,
 };
-use crate::{
-    playback::{events::RepeatState, queue::QueueItemData, thread::PlaybackState},
-    ui::{
-        app::Pool,
-        assets::db::clear_shrunk_thumb_cache,
-        availability::{compute_availability_from_tracks, is_track_available},
-        library::{NavigationHistory, ViewSwitchMessage},
-        library_access::LibraryAccess,
-    },
+use crate::ui::{
+    app::Pool,
+    assets::db::clear_shrunk_thumb_cache,
+    availability::{compute_availability_from_tracks, is_track_available},
+    library::{NavigationHistory, ViewSwitchMessage},
+    library_access::LibraryAccess,
 };
 use meliora_core::media::metadata::Metadata;
 use meliora_library::{
@@ -36,6 +33,7 @@ use meliora_library::{
     scan::ScanEvent,
     types::{Album, Track},
 };
+use meliora_playback::{events::RepeatState, queue::QueueItemData, thread::PlaybackState};
 use meliora_settings::{SettingsGlobal, interface::StartupLibraryView};
 
 // SettingsHealth 已搬到 settings 层（它描述的是 settings.json 的状态）；

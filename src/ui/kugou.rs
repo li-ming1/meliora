@@ -21,22 +21,20 @@ use cntp_i18n::tr;
 use gpui::{App, SharedString};
 use serde_json::Value;
 
-use crate::{
-    playback::queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData},
-    ui::{
-        library::context_menus::{play_now, queue_item},
-        online_common::{
-            PlayIntent, claim_fetch, i64_field, parse_pointer_list, settle_fetch, string_field,
-            write_pending_fetches,
-        },
-        online_track_row::OnlineTrackDisplay,
+use crate::ui::{
+    library::context_menus::{play_now, queue_item},
+    online_common::{
+        PlayIntent, claim_fetch, i64_field, parse_pointer_list, settle_fetch, string_field,
+        write_pending_fetches,
     },
+    online_track_row::OnlineTrackDisplay,
 };
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::{
     kugou,
     toasts::{Toast, emit_toast},
 };
+use meliora_playback::queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData};
 use meliora_settings::SettingsGlobal;
 
 // ①步下沉：流注册表（stream map）、播放 URL 获取与 liked 缓存已搬至
@@ -630,7 +628,7 @@ fn play_track(cx: &mut App, track: &KugouTrackInfo, intent: PlayIntent) {
 
                 if replaced {
                     if matches!(intent, PlayIntent::Now) {
-                        cx.global::<crate::playback::interface::PlaybackInterface>()
+                        cx.global::<meliora_playback::interface::PlaybackInterface>()
                             .jump(index);
                     }
                     return;

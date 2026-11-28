@@ -7,20 +7,18 @@ use gpui::{
     SharedString, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
-use crate::{
-    playback::{
-        interface::{PlaybackInterface, replace_queue},
-        queue::QueueItemData,
+use crate::ui::{
+    components::{
+        button::{ButtonIntent, ButtonSize, button},
+        icons::{CIRCLE_PLUS, PAUSE, PLAY, SHUFFLE, icon},
+        tooltip::build_tooltip,
     },
-    ui::{
-        components::{
-            button::{ButtonIntent, ButtonSize, button},
-            icons::{CIRCLE_PLUS, PAUSE, PLAY, SHUFFLE, icon},
-            tooltip::build_tooltip,
-        },
-        global_actions::PlayPause,
-        models::PlaybackInfo,
-    },
+    global_actions::PlayPause,
+    models::PlaybackInfo,
+};
+use meliora_playback::{
+    interface::{PlaybackInterface, replace_queue},
+    queue::QueueItemData,
 };
 
 type TrackListingProvider = Rc<dyn Fn(&mut App) -> Vec<QueueItemData> + 'static>;

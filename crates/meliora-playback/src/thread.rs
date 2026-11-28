@@ -15,7 +15,7 @@ use tokio::sync::{
 };
 use tracing::{debug, error, info, warn};
 
-use crate::playback::{
+use crate::{
     dsp::spectrum::spectrum_tap, events::RepeatState, session_storage::PlaybackSessionData,
 };
 use meliora_core::media::errors::PlaybackStartError;
@@ -745,7 +745,7 @@ impl PlaybackThread {
 
         // [mem] 探针：每次换曲都采样，让长会话的日志能看出已提交的 private 字节是
         // 逐曲持续爬升还是回落到稳定基线（真实的存活增长，而非工作集噪声）。
-        let (private, working) = crate::process_memory_mb();
+        let (private, working) = meliora_core::process_memory_mb();
         tracing::info!(path = %meliora_core::media::redact_media_path(&open_path.to_string_lossy()), private_mb = private, working_mb = working, "[mem] track open");
 
         // 单曲循环开启时启用循环点感知解码
@@ -1091,7 +1091,7 @@ impl PlaybackThread {
     }
 
     fn move_items(&mut self, indices: Vec<usize>, to: usize) {
-        use crate::playback::thread::queue_manager::MoveItemsResult;
+        use crate::thread::queue_manager::MoveItemsResult;
         match self.queue.move_items(indices, to) {
             MoveItemsResult::Moved => {
                 self.send_event(PlaybackEvent::QueueUpdated);
@@ -1662,7 +1662,7 @@ impl PlaybackThread {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback::tests::harness::{configure_dummy_device, engine_lock, write_wav_i16};
+    use crate::tests::harness::{configure_dummy_device, engine_lock, write_wav_i16};
     use meliora_library::testing::register_test_media_providers;
     use meliora_test_support::TestDir;
 

@@ -19,10 +19,6 @@ use tracing::{debug, error, info};
 use crate::ui::storage::{Storage, StorageData};
 use crate::{
     controllers::{init_pbc_task, register_pbc_event_handlers},
-    playback::{
-        interface::PlaybackInterface, queue::QueueItemData,
-        session_storage::PlaybackSessionStorageWorker, thread::PlaybackThread,
-    },
     power::PowerManager,
     ui::{
         assets::MelioraAssetSource,
@@ -39,6 +35,10 @@ use meliora_core::{paths, toasts};
 use meliora_library::{
     db::create_pool,
     scan::{ScanInterface, start_scanner},
+};
+use meliora_playback::{
+    interface::PlaybackInterface, queue::QueueItemData,
+    session_storage::PlaybackSessionStorageWorker, thread::PlaybackThread,
 };
 use meliora_settings::{Settings, SettingsGlobal, SettingsHealth, setup_settings_with_outcome};
 
@@ -772,9 +772,9 @@ pub fn run() -> anyhow::Result<()> {
         let playback_settings = settings.playback.clone();
         let scanning_settings = settings.scanning.clone();
         let initial_repeat = if playback_settings.always_repeat
-            && playback_session.repeat == crate::playback::events::RepeatState::NotRepeating
+            && playback_session.repeat == meliora_playback::events::RepeatState::NotRepeating
         {
-            crate::playback::events::RepeatState::Repeating
+            meliora_playback::events::RepeatState::Repeating
         } else {
             playback_session.repeat
         };
@@ -977,7 +977,7 @@ pub fn run() -> anyhow::Result<()> {
                 let pending_rows = {
                     let stats = cx.global::<crate::stats::StatsHandle>();
                     let mut recorder = stats.0.lock_recovered();
-                    recorder.on_state(crate::playback::thread::PlaybackState::Stopped);
+                    recorder.on_state(meliora_playback::thread::PlaybackState::Stopped);
                     recorder.take_pending()
                 };
                 let stats_pool = cx.global::<Pool>().0.clone();
@@ -1074,7 +1074,7 @@ fn refresh_restored_online_urls(
     queue: &Arc<RwLock<Arc<Vec<QueueItemData>>>>,
     playback: &meliora_settings::playback::PlaybackSettings,
 ) {
-    use crate::playback::queue::OnlineIdentity;
+    use meliora_playback::queue::OnlineIdentity;
 
     let mut stale: Vec<(usize, OnlineIdentity)> = queue
         .read_recovered()

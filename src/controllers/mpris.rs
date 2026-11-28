@@ -13,14 +13,12 @@ use raw_window_handle::RawWindowHandle;
 use tokio::sync::{RwLock, mpsc::UnboundedSender};
 use zbus::fdo;
 
-use crate::{
-    controllers::PlaybackController,
-    playback::{
-        events::{PlaybackCommand, RepeatState},
-        thread::PlaybackState,
-    },
-};
+use crate::controllers::PlaybackController;
 use meliora_core::media::metadata::Metadata;
+use meliora_playback::{
+    events::{PlaybackCommand, RepeatState},
+    thread::PlaybackState,
+};
 
 pub struct MprisControllerData {
     last_mdata: Option<Metadata>,

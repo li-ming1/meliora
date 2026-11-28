@@ -16,12 +16,12 @@ use gpui::{App, AppContext, Entity, Global, SharedString};
 use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::{error, trace_span};
 
-use crate::playback::queue::{DataSource, QueueItemData, QueueItemUIData, UNKNOWN_DURATION};
 use meliora_core::media::{
     lookup_table::try_open_media, metadata::Metadata, traits::MediaProviderFeatures,
 };
 use meliora_library::Pool;
 use meliora_library::db;
+use meliora_playback::queue::{DataSource, QueueItemData, QueueItemUIData, UNKNOWN_DURATION};
 
 /// 把队列条目 uid 映射到其 UI 元数据槽位的旁表。作为独立的 [`Global`] 存在
 /// （与 `PlaybackInterface` / `StatsHandle` / `Pool` 同一模式），而不是

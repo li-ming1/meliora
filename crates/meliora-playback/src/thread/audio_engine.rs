@@ -7,7 +7,7 @@ use std::sync::{
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::{debug, error, info, trace_span, warn};
 
-use crate::playback::{
+use crate::{
     dsp::{equalizer::EqualizerProcessor, spectrum::SpectrumTap},
     events::PlaybackEvent,
     thread::media_controller::{CompleteMetadata, OpenPurpose, PreparedMedia},
@@ -1650,7 +1650,7 @@ enum DecodeStepResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback::thread::spectrum_tap;
+    use crate::thread::spectrum_tap;
     use meliora_core::devices::channels::{ChannelLayout, ChannelPosition};
     use meliora_settings::equalizer::{EqBandKind, EqBandSettings, EqualizerSettings};
 
@@ -1771,10 +1771,10 @@ mod tests {
     /// 契约的基础路径。
     #[test]
     fn drain_device_input_after_resampler_flush_empties_ring_to_device() {
-        let _guard = crate::playback::tests::harness::engine_lock();
+        let _guard = crate::tests::harness::engine_lock();
         // 位格式只认大写 token（dummy.rs get_bit_format 的匹配表），小写值会让
         // get_default_format 报 SampleFmt → create_stream 误报 NoDevice。
-        crate::playback::tests::harness::configure_dummy_device(48_000, "F32", 2);
+        crate::tests::harness::configure_dummy_device(48_000, "F32", 2);
 
         let mut device = DeviceController::new();
         device.initialize_provider_by_name("dummy");

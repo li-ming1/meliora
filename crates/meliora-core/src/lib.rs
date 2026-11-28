@@ -50,3 +50,77 @@ pub mod session_io;
 
 #[cfg(feature = "online_sources")]
 pub mod online_sources;
+
+// Phase B3：播放线程的 [mem] 采样探针用（原在根 main.rs）。
+/// 当前进程内存，单位 MiB：`(private_committed, working_set)`。
+/// `private_committed` 是*提交电荷*（任务管理器显示的那个 / OS 实际保留的量），
+/// 不是常驻集；常驻页波动大得多，以往日志里的长期曲线会被它低估。
+pub fn process_memory_mb() -> (u64, u64) {
+    #[cfg(target_os = "windows")]
+    {
+        use core::ffi::c_void;
+
+        #[repr(C)]
+        #[derive(Default)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_nonpaged_pool_usage: usize,
+            quota_nonpaged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
+            private_usage: usize,
+        }
+
+        #[link(name = "psapi")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn GetProcessMemoryInfo(
+                process: *mut c_void,
+                counters: *mut ProcessMemoryCounters,
+                size: u32,
+            ) -> i32;
+        }
+
+        // `cb` 必须在调用前置好；每个计数器都是纯输出参数，初值为零
+        let mut counters = ProcessMemoryCounters {
+            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: 缓冲区大小与类型都正确；伪句柄在查询当前进程时恒有效。
+        let ok = unsafe {
+            GetProcessMemoryInfo(
+                GetCurrentProcess(),
+                &mut counters,
+                std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            )
+        };
+        if ok != 0 {
+            let committed = (counters.private_usage / (1024 * 1024)) as u64;
+            let working = (counters.working_set_size / (1024 * 1024)) as u64;
+            (committed, working)
+        } else {
+            (0, 0)
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        use sysinfo::ProcessesToUpdate;
+
+        let pid = sysinfo::Pid::from_u32(std::process::id());
+        let mut sys = sysinfo::System::new_with_specifics(sysinfo::RefreshKind::default());
+        sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
+        match sys.process(pid) {
+            Some(process) => (
+                process.memory() / (1024 * 1024),
+                process.virtual_memory() / (1024 * 1024),
+            ),
+            None => (0, 0),
+        }
+    }
+}

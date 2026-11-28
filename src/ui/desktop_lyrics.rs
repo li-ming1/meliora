@@ -27,15 +27,13 @@ use gpui::*;
 
 use std::sync::Arc;
 
-use crate::{
-    playback::interface::PlaybackInterface,
-    ui::{
-        components::icons::{CROSS, icon},
-        lyrics::{Lyrics, lerp_color, lrc::LrcLine, word_progress},
-        models::PlaybackInfo,
-        theme::Theme,
-    },
+use crate::ui::{
+    components::icons::{CROSS, icon},
+    lyrics::{Lyrics, lerp_color, lrc::LrcLine, word_progress},
+    models::PlaybackInfo,
+    theme::Theme,
 };
+use meliora_playback::interface::PlaybackInterface;
 use meliora_settings::{SettingsGlobal, save_settings};
 
 const WIDTH: f32 = 720.0;

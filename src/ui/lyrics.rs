@@ -7,21 +7,19 @@ use lrc::{LrcLine, LrcWord, parse_lrc};
 use crate::ui::kugou::{OnlineLyric, fetch_online_lyric};
 
 use crate::ui::design::ICON_MD;
-use crate::{
-    playback::{interface::PlaybackInterface, thread::PlaybackState},
-    ui::{
-        components::{
-            icons::{MICROPHONE, icon},
-            managed_image::{ImageCacheMode, ManagedImageKey},
-            scrollbar::{ScrollableHandle, floating_scrollbar},
-        },
-        models::{CurrentTrack, Models, PlaybackInfo},
-        scroll_follow::{SmoothScrollFollow, ease_out_cubic},
-        theme::Theme,
-        util::{extract_accent, reduced_motion_enabled},
+use crate::ui::{
+    components::{
+        icons::{MICROPHONE, icon},
+        managed_image::{ImageCacheMode, ManagedImageKey},
+        scrollbar::{ScrollableHandle, floating_scrollbar},
     },
+    models::{CurrentTrack, Models, PlaybackInfo},
+    scroll_follow::{SmoothScrollFollow, ease_out_cubic},
+    theme::Theme,
+    util::{extract_accent, reduced_motion_enabled},
 };
 use meliora_core::sync::RecoveredRwLock;
+use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
 // 取色的在线分支（resolve_accent）读旁表 cover_url；offline 构建无该分支。
 #[cfg(feature = "online_sources")]
 use crate::ui::queue_metadata;

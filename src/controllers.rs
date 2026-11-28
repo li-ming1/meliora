@@ -16,11 +16,9 @@ use raw_window_handle::HasWindowHandle;
 use tokio::sync::mpsc::Sender;
 use tracing::{Instrument as _, debug, debug_span, error, info, trace_span, warn};
 
-use crate::{
-    playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState},
-    ui::models::{ImageEvent, Models, PlaybackInfo},
-};
+use crate::ui::models::{ImageEvent, Models, PlaybackInfo};
 use meliora_core::media::metadata::Metadata;
+use meliora_playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState};
 
 #[async_trait]
 /// 把外部控制器（如系统媒体控制键）接到 Meliora 上。

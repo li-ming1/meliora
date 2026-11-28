@@ -16,24 +16,22 @@ use gpui::{
     Styled, Task, Window, actions, div, prelude::FluentBuilder, px, rgb,
 };
 
-use crate::{
-    playback::interface::PlaybackInterface,
-    ui::{
-        components::{
-            icons::{ALERT_CIRCLE, icon},
-            tooltip::build_tooltip,
-        },
-        equalizer::{
-            band_editor::{BandEdit, band_editor},
-            graph::{PlotSlot, dot_position, eq_graph},
-            mapping::{nudge_frequency, nudge_gain},
-            spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
-        },
-        global_actions::CloseWindow,
-        models::PlaybackInfo,
-        theme::Theme,
+use crate::ui::{
+    components::{
+        icons::{ALERT_CIRCLE, icon},
+        tooltip::build_tooltip,
     },
+    equalizer::{
+        band_editor::{BandEdit, band_editor},
+        graph::{PlotSlot, dot_position, eq_graph},
+        mapping::{nudge_frequency, nudge_gain},
+        spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
+    },
+    global_actions::CloseWindow,
+    models::PlaybackInfo,
+    theme::Theme,
 };
+use meliora_playback::interface::PlaybackInterface;
 use meliora_settings::{
     Settings, SettingsGlobal,
     equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS},

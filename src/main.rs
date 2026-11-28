@@ -19,7 +19,6 @@ use meliora_core::media::{
 
 mod controllers;
 mod logging;
-mod playback;
 mod power;
 mod stats;
 #[cfg(test)]
@@ -118,79 +117,6 @@ fn tune_mimalloc_page_reset() {
             && unsafe { mi_option_get(MI_OPTION_ABANDONED_PAGE_PURGE) } == 1;
     }
     meliora_core::MIMALLOC_PAGE_RESET_APPLIED.store(applied, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// 当前进程内存，单位 MiB：`(private_committed, working_set)`。
-/// `private_committed` 是*提交电荷*（任务管理器显示的那个 / OS 实际保留的量），
-/// 不是常驻集；常驻页波动大得多，以往日志里的长期曲线会被它低估。
-pub(crate) fn process_memory_mb() -> (u64, u64) {
-    #[cfg(target_os = "windows")]
-    {
-        use core::ffi::c_void;
-
-        #[repr(C)]
-        #[derive(Default)]
-        struct ProcessMemoryCounters {
-            cb: u32,
-            page_fault_count: u32,
-            peak_working_set_size: usize,
-            working_set_size: usize,
-            quota_peak_paged_pool_usage: usize,
-            quota_paged_pool_usage: usize,
-            quota_peak_nonpaged_pool_usage: usize,
-            quota_nonpaged_pool_usage: usize,
-            pagefile_usage: usize,
-            peak_pagefile_usage: usize,
-            private_usage: usize,
-        }
-
-        #[link(name = "psapi")]
-        unsafe extern "system" {
-            fn GetCurrentProcess() -> *mut c_void;
-            fn GetProcessMemoryInfo(
-                process: *mut c_void,
-                counters: *mut ProcessMemoryCounters,
-                size: u32,
-            ) -> i32;
-        }
-
-        // `cb` 必须在调用前置好；每个计数器都是纯输出参数，初值为零
-        let mut counters = ProcessMemoryCounters {
-            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: 缓冲区大小与类型都正确；伪句柄在查询当前进程时恒有效。
-        let ok = unsafe {
-            GetProcessMemoryInfo(
-                GetCurrentProcess(),
-                &mut counters,
-                std::mem::size_of::<ProcessMemoryCounters>() as u32,
-            )
-        };
-        if ok != 0 {
-            let committed = (counters.private_usage / (1024 * 1024)) as u64;
-            let working = (counters.working_set_size / (1024 * 1024)) as u64;
-            (committed, working)
-        } else {
-            (0, 0)
-        }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        use sysinfo::ProcessesToUpdate;
-
-        let pid = sysinfo::Pid::from_u32(std::process::id());
-        let mut sys = sysinfo::System::new_with_specifics(sysinfo::RefreshKind::default());
-        sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
-        match sys.process(pid) {
-            Some(process) => (
-                process.memory() / (1024 * 1024),
-                process.virtual_memory() / (1024 * 1024),
-            ),
-            None => (0, 0),
-        }
-    }
 }
 
 /// 累计 kernel+user CPU 时间（100ns 单位）。与 `[mem]` 探针配套：跨采样
@@ -313,7 +239,7 @@ pub fn mimalloc_force_collect_reclaim_mb(_before: u64) -> u64 {
 /// 触发它的用户动作：单靠 30 秒探针分不清浏览和播放，而 2026-09 的日志显示浏览期
 /// 出现无法归因的 +35..155 MB 步进。
 pub fn log_mem_event(event: &str) {
-    let (private, working) = process_memory_mb();
+    let (private, working) = meliora_core::process_memory_mb();
     let (img_entries, img_mb) = crate::ui::caching::image_cache_stats();
     tracing::info!(
         event,
@@ -868,7 +794,7 @@ fn spawn_memory_probe() {
             if frame_trace {
                 log_frame_aggregate(&mut frame_collector);
             }
-            let (private, working) = process_memory_mb();
+            let (private, working) = meliora_core::process_memory_mb();
             // 全机逻辑核归一的进程 CPU 占用（千分比）。用千分比而不是百分比：
             // 16 核 × 30 s 归一化下 1% = 480 ms 核心时间，而本应用的全部工作
             // 区间都在 1% 以下（一条背景重管线 570 ms 单线程 ≈ 0.2%；该数字是
@@ -1151,7 +1077,7 @@ fn spawn_memory_probe() {
                         use meliora_core::sync::RecoveredMutex;
                         let pending_rows = {
                             let mut recorder = stats.0.lock_recovered();
-                            recorder.on_state(crate::playback::thread::PlaybackState::Stopped);
+                            recorder.on_state(meliora_playback::thread::PlaybackState::Stopped);
                             recorder.take_pending()
                         };
                         if !pending_rows.is_empty() {

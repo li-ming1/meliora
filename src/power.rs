@@ -1,6 +1,6 @@
 use gpui::{AppContext, Entity, Global};
 
-use crate::playback::thread::PlaybackState;
+use meliora_playback::thread::PlaybackState;
 
 // --- Windows：Win32 PowerRequest（DisplayRequired + SystemRequired）---
 

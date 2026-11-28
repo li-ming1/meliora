@@ -255,7 +255,7 @@ impl QueueItemData {
     /// 与私有的 `PersistedQueueUIData` 解耦，好让 UI 侧元数据旁表
     /// （`ui::queue_metadata`）跑同一条恢复分支。不加 feature 门控：
     /// `persisted_ui` 本身也没有。
-    pub(crate) fn persisted_restore(&self) -> Option<PersistedUiRestore> {
+    pub fn persisted_restore(&self) -> Option<PersistedUiRestore> {
         self.persisted_ui.as_ref().map(|p| {
             (
                 p.name.clone(),
