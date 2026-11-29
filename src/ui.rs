@@ -21,7 +21,7 @@ pub mod library;
 pub use meliora_ui_core::library_access;
 pub mod library_table;
 mod lyrics;
-pub mod models;
+pub use meliora_ui_core::models;
 #[cfg(feature = "kugou")]
 mod online_common;
 #[cfg(feature = "kugou")]

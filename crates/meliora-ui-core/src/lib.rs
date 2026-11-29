@@ -7,6 +7,8 @@ pub mod constants;
 pub mod design;
 pub mod keymap;
 pub mod library_access;
+pub mod models;
+pub mod navigation;
 pub mod queue_metadata;
 pub mod storage_data;
 

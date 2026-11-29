@@ -18,6 +18,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 meliora-core = { path = "../meliora-core" }
 meliora-library = { path = "../meliora-library" }
 meliora-playback = { path = "../meliora-playback" }
+meliora-settings = { path = "../meliora-settings" }
 notify = "8"
 rust-embed = "8"
 rustc-hash = "2"

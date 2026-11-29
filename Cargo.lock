@@ -4524,6 +4524,7 @@ dependencies = [
  "meliora-core",
  "meliora-library",
  "meliora-playback",
+ "meliora-settings",
  "meliora-test-support",
  "notify",
  "rust-embed",
