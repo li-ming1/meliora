@@ -19,12 +19,16 @@ use crate::{
     dsp::spectrum::spectrum_tap, events::RepeatState, session_storage::PlaybackSessionData,
 };
 use meliora_core::media::errors::PlaybackStartError;
+#[cfg(feature = "online_sources")]
+use meliora_core::media::metadata::Metadata;
 use meliora_settings::{
     equalizer::EqualizerSettings,
     playback::PlaybackSettings,
     replaygain::{ReplayGainAutoHint, ReplayGainMode, calculate_gain},
 };
 
+#[cfg(feature = "online_sources")]
+use super::queue::PersistedDisplay;
 use super::{
     events::{PlaybackCommand, PlaybackEvent},
     interface::PlaybackInterface,
@@ -160,6 +164,29 @@ fn collapse_commands(batch: &mut Vec<PlaybackCommand>) {
         }
     }
     batch.truncate(write);
+}
+
+/// 引擎元数据 name/artist 双空时，用当前队列条目的持久化展示名回填。
+///
+/// 在线流的容器可能没有内嵌 tag（kugou 端点变形容错把缺失字段放行为空），
+/// 此时托盘 tooltip 与 SMTC 会整曲显示应用名——2026-11-29 日志实证：一次
+/// 换曲后 297s 无正确标题（`tray tooltip refresh text_len=7`）。队列条目的
+/// 展示名是 kugou API 入队时解析的，可信。只填空字段：容器 tag 有任一
+/// 真实字段时保持原样（部分 tag 缺艺术家由 UI 展示逻辑兜底，不用队列名猜）。
+#[cfg(feature = "online_sources")]
+fn backfill_stream_display(meta: &mut Metadata, display: Option<PersistedDisplay>) {
+    let blank = |s: &Option<String>| s.as_deref().is_none_or(|v| v.trim().is_empty());
+    if !blank(&meta.name) || !blank(&meta.artist) {
+        return;
+    }
+    if let Some((name, artist, _, _)) = display {
+        if blank(&meta.name) && !blank(&name) {
+            meta.name = name;
+        }
+        if blank(&meta.artist) && !blank(&artist) {
+            meta.artist = artist;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -812,13 +839,16 @@ impl PlaybackThread {
     }
 
     fn process_metadata_update(&mut self) {
-        if let Some(metadata) = self.engine.check_metadata_update() {
+        if let Some(mut metadata) = self.engine.check_metadata_update() {
             self.last_track_gain = metadata.metadata.replaygain_track_gain;
             self.last_album_gain = metadata.metadata.replaygain_album_gain;
             self.last_track_peak = metadata.metadata.replaygain_track_peak;
             self.last_album_peak = metadata.metadata.replaygain_album_peak;
 
             self.reapply_replaygain();
+
+            #[cfg(feature = "online_sources")]
+            backfill_stream_display(&mut metadata.metadata, self.queue.current_display());
 
             self.send_event(PlaybackEvent::MetadataUpdate(metadata.metadata));
             self.send_event(PlaybackEvent::AlbumArtUpdate(metadata.album_art));
@@ -1981,5 +2011,50 @@ mod tests {
         thread.engine.clear_prepare_failure_cooldown();
         thread.maybe_prepare_next();
         assert!(thread.engine.is_next_prepared());
+    }
+
+    #[cfg(feature = "online_sources")]
+    fn display(name: &str, artist: &str) -> Option<PersistedDisplay> {
+        Some((Some(name.to_string()), Some(artist.to_string()), None, None))
+    }
+
+    #[cfg(feature = "online_sources")]
+    #[test]
+    fn backfills_both_empty_metadata_from_queue_display() {
+        let mut meta = Metadata::default();
+        backfill_stream_display(&mut meta, display("夜曲", "周杰伦"));
+        assert_eq!(meta.name.as_deref(), Some("夜曲"));
+        assert_eq!(meta.artist.as_deref(), Some("周杰伦"));
+    }
+
+    #[cfg(feature = "online_sources")]
+    #[test]
+    fn keeps_partial_real_tags_untouched() {
+        // 容器 tag 有真实曲名但缺艺术家——保持原样，不用队列名猜。
+        let mut meta = Metadata {
+            name: Some("Real Title".into()),
+            ..Default::default()
+        };
+        backfill_stream_display(&mut meta, display("队列名", "队列艺术家"));
+        assert_eq!(meta.name.as_deref(), Some("Real Title"));
+        assert_eq!(meta.artist, None);
+    }
+
+    #[cfg(feature = "online_sources")]
+    #[test]
+    fn ignores_blank_queue_display() {
+        let mut meta = Metadata::default();
+        backfill_stream_display(&mut meta, display("   ", ""));
+        assert_eq!(meta.name, None);
+        assert_eq!(meta.artist, None);
+    }
+
+    #[cfg(feature = "online_sources")]
+    #[test]
+    fn no_queue_display_leaves_metadata_untouched() {
+        let mut meta = Metadata::default();
+        backfill_stream_display(&mut meta, None);
+        assert_eq!(meta.name, None);
+        assert_eq!(meta.artist, None);
     }
 }
