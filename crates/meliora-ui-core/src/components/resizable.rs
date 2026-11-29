@@ -74,6 +74,11 @@ impl Resizable {
         self
     }
 
+    /// 切换到百分比模式：`min_size` / `max_size` / `default_size` 三值在此模式下
+    /// 语义变为 **0.0..1.0 的容器占比**（`Pixels` 类型承载分数），而结构体默认
+    /// 值（150/500/225 px）是像素模式的——切换后三个 setter **必须全部改传分数**
+    /// （唯一调用点 library.rs 双栏分割传 0.10/0.80/DEFAULT_SPLIT_FRACTION），
+    /// 沿用任一像素默认都会得到 150 倍容器宽的钳位。
     pub fn percent_mode(mut self) -> Self {
         self.size_mode = SizeMode::Percent;
         self

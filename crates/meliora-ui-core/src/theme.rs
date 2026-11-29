@@ -602,7 +602,7 @@ impl Global for Theme {}
 pub const LIGHT_THEME_ID: &str = "light";
 
 impl Theme {
-    /// 亮色主题：以 #FBFAFA 为主背景色，与暗色默认主题一一对应。
+    /// 亮色主题：以纯白 `#FFFFFF` 为主背景色，与暗色默认主题一一对应。
     pub fn light() -> Self {
         Self {
             background_primary: rgb(0xFFFFFF),
