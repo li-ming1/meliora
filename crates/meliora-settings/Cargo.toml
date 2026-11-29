@@ -12,7 +12,7 @@ kugou = []
 online_sources = []
 
 [dependencies]
-camino = "1"
+camino = { version = "1", features = ["serde1"] }
 directories = "6"
 gpui = { package = "gpui-unofficial", path = "../../vendor/gpui-unofficial-shim" }
 meliora-core = { path = "../meliora-core" }

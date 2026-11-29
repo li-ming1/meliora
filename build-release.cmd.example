@@ -19,4 +19,4 @@ taskkill /IM meliora.exe >nul 2>&1
 "%SystemRoot%\System32\ping.exe" -n 3 127.0.0.1 >nul
 taskkill /F /IM meliora.exe >nul 2>&1
 "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul
-cargo build --release --features kugou %*
+cargo build --profile release-fat --features kugou %*
