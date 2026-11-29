@@ -419,6 +419,14 @@ fn build_main_window(
     let add_to_playlist = AddToPlaylist::new_shared(cx);
     cx.set_global(AddToPlaylistHost(add_to_playlist.clone()));
 
+    // B5 反转：主窗 ✕ 按钮在 member（window_header 经 TrayCloseHook 调用），
+    // 托盘关闭决策本体在 bin——启动期注册钩子。Linux 无托盘，不注册，
+    // member 侧就地回退为退出。
+    #[cfg(any(windows, target_os = "macos"))]
+    cx.set_global(meliora_ui_core::TrayCloseHook(Some(
+        crate::tray::request_close,
+    )));
+
     // 各子视图构造耗时累加在这里，闭包末尾汇总成一行（见下面的
     // `[startup] view tree breakdown`）。
     let mut view_build_us: Vec<(&'static str, u128)> = Vec::new();

@@ -1,7 +1,7 @@
 {
   "ABOUT": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:78",
+    "definedIn": "src/ui/global_actions.rs:81",
     "plural": false,
     "description": null
   },
@@ -269,12 +269,6 @@
     "plural": false,
     "description": null
   },
-  "ADD_TO_SELECTED_PLAYLIST": {
-    "context": "add_to_playlist.rs",
-    "definedIn": "src/ui/library/add_to_playlist.rs:136",
-    "plural": false,
-    "description": null
-  },
   "ALBUMS": {
     "context": "sidebar.rs",
     "definedIn": "src/ui/library/sidebar.rs:291",
@@ -433,7 +427,7 @@
   },
   "CREATE_PLAYLIST": {
     "context": "update_playlist.rs",
-    "definedIn": "src/ui/library/update_playlist.rs:110",
+    "definedIn": "src/ui/library/update_playlist.rs:84",
     "plural": false,
     "description": null
   },
@@ -452,12 +446,6 @@
   "DESKTOP_LYRICS": {
     "context": "controls.rs",
     "definedIn": "src/ui/controls.rs:797",
-    "plural": false,
-    "description": null
-  },
-  "DROPDOWN_PLACEHOLDER": {
-    "context": "dropdown.rs",
-    "definedIn": "src/ui/components/dropdown.rs:99",
     "plural": false,
     "description": null
   },
@@ -655,13 +643,13 @@
   },
   "HIDE": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:94",
+    "definedIn": "src/ui/global_actions.rs:97",
     "plural": false,
     "description": null
   },
   "HIDE_OTHERS": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:99",
+    "definedIn": "src/ui/global_actions.rs:102",
     "plural": false,
     "description": null
   },
@@ -1349,21 +1337,15 @@
     "plural": false,
     "description": null
   },
-  "PALETTE_SHOW_MORE": {
-    "context": "finder.rs",
-    "definedIn": "src/ui/components/palette/finder.rs:1095",
-    "plural": true,
-    "description": null
-  },
   "PAUSE": {
-    "context": "playback_controls.rs",
-    "definedIn": "src/ui/components/playback_controls.rs:106",
+    "context": "controls.rs",
+    "definedIn": "src/ui/controls.rs:307",
     "plural": false,
     "description": null
   },
   "PLAY": {
-    "context": "playback_controls.rs",
-    "definedIn": "src/ui/components/playback_controls.rs:108",
+    "context": "controls.rs",
+    "definedIn": "src/ui/controls.rs:315",
     "plural": false,
     "description": null
   },
@@ -1585,7 +1567,7 @@
   },
   "QUIT": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:110",
+    "definedIn": "src/ui/global_actions.rs:113",
     "plural": false,
     "description": null
   },
@@ -1616,12 +1598,6 @@
   "REMOVE_FROM_QUEUE": {
     "context": "queue.rs",
     "definedIn": "src/ui/queue.rs:912",
-    "plural": false,
-    "description": null
-  },
-  "REMOVE_FROM_SELECTED_PLAYLIST": {
-    "context": "add_to_playlist.rs",
-    "definedIn": "src/ui/library/add_to_playlist.rs:143",
     "plural": false,
     "description": null
   },
@@ -1895,30 +1871,6 @@
     "plural": false,
     "description": null
   },
-  "SEARCH_EMPTY_HINT": {
-    "context": "finder.rs",
-    "definedIn": "src/ui/components/palette/finder.rs:886",
-    "plural": false,
-    "description": null
-  },
-  "SEARCH_EMPTY_HINT_SECONDARY": {
-    "context": "finder.rs",
-    "definedIn": "src/ui/components/palette/finder.rs:896",
-    "plural": false,
-    "description": null
-  },
-  "SEARCH_NO_RESULTS_FOR_QUERY": {
-    "context": "finder.rs",
-    "definedIn": "src/ui/components/palette/finder.rs:880",
-    "plural": false,
-    "description": null
-  },
-  "SEARCH_NO_RESULTS_HINT": {
-    "context": "finder.rs",
-    "definedIn": "src/ui/components/palette/finder.rs:893",
-    "plural": false,
-    "description": null
-  },
   "SEARCH_PLACEHOLDER": {
     "context": "header.rs",
     "definedIn": "src/ui/header.rs:322",
@@ -1975,7 +1927,7 @@
   },
   "SHOW_ALL": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:104",
+    "definedIn": "src/ui/global_actions.rs:107",
     "plural": false,
     "description": null
   },
@@ -1998,8 +1950,8 @@
     "description": null
   },
   "SHUFFLE": {
-    "context": "playback_controls.rs",
-    "definedIn": "src/ui/components/playback_controls.rs:126",
+    "context": "controls.rs",
+    "definedIn": "src/ui/controls.rs:262",
     "plural": false,
     "description": null
   },
@@ -2257,37 +2209,37 @@
   },
   "TEST_TOAST_EMIT_ERROR": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:242",
+    "definedIn": "src/ui/global_actions.rs:245",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_ERROR": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:230",
+    "definedIn": "src/ui/global_actions.rs:233",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_INFO": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:214",
+    "definedIn": "src/ui/global_actions.rs:217",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_RETRY": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:234",
+    "definedIn": "src/ui/global_actions.rs:237",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_SUCCESS": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:219",
+    "definedIn": "src/ui/global_actions.rs:222",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_WARNING": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:224",
+    "definedIn": "src/ui/global_actions.rs:227",
     "plural": false,
     "description": null
   },
@@ -2483,12 +2435,6 @@
     "plural": false,
     "description": null
   },
-  "UPDATE_PLAYLIST": {
-    "context": "update_playlist.rs",
-    "definedIn": "src/ui/library/update_playlist.rs:36",
-    "plural": false,
-    "description": null
-  },
   "UPDATE_READY_TOAST": {
     "context": "updater.rs",
     "definedIn": "src/updater.rs:393",
@@ -2563,7 +2509,7 @@
   },
   "WINDOW": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:116",
+    "definedIn": "src/ui/global_actions.rs:119",
     "plural": false,
     "description": "The Window menu. Must *exactly* match the text required by macOS."
   },
@@ -2693,9 +2639,63 @@
     "plural": false,
     "description": null
   },
+  "ADD_TO_SELECTED_PLAYLIST": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1619",
+    "plural": false,
+    "description": null
+  },
+  "DROPDOWN_PLACEHOLDER": {
+    "context": "dropdown.rs",
+    "definedIn": "src/components/dropdown.rs:99",
+    "plural": false,
+    "description": null
+  },
+  "PALETTE_SHOW_MORE": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1095",
+    "plural": true,
+    "description": null
+  },
   "PLAYLIST_NAME_TAKEN": {
     "context": "library_access.rs",
     "definedIn": "src/library_access.rs:127",
+    "plural": false,
+    "description": null
+  },
+  "REMOVE_FROM_SELECTED_PLAYLIST": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1626",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_EMPTY_HINT": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:886",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_EMPTY_HINT_SECONDARY": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:896",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_NO_RESULTS_FOR_QUERY": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:880",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_NO_RESULTS_HINT": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:893",
+    "plural": false,
+    "description": null
+  },
+  "UPDATE_PLAYLIST": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1649",
     "plural": false,
     "description": null
   }

@@ -25,7 +25,7 @@ atlas-probe = []
 # cache, online-aware queue items. Enabled by each provider feature below.
 # 其门控代码（media/http_source.rs 的 shared_http_client 等，现居 meliora-core）
 # 无条件引用 zed-reqwest，故根与 member 两侧的 feature 都必须自持该依赖。
-online_sources = ["dep:zed-reqwest", "meliora-core/online_sources", "meliora-settings/online_sources", "meliora-playback/online_sources"]
+online_sources = ["dep:zed-reqwest", "meliora-core/online_sources", "meliora-settings/online_sources", "meliora-playback/online_sources", "meliora-ui-core/online_sources"]
 # kugou 的协议本体（md-5/num-bigint-dig/zed-reqwest）已随 kugou/session_io
 # 迁入 meliora-core，根侧只剩 qrcode（ui/online_common 的登录二维码渲染）。
 kugou = ["online", "online_sources", "dep:qrcode", "meliora-core/kugou", "meliora-settings/kugou", "meliora-playback/kugou", "meliora-ui-core/kugou"]

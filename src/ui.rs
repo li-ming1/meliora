@@ -3,9 +3,9 @@ pub mod app;
 mod artist_picker;
 pub use meliora_ui_core::assets;
 pub use meliora_ui_core::availability;
-pub(crate) mod caching;
+pub use meliora_ui_core::caching;
 mod command_palette;
-pub mod components;
+pub use meliora_ui_core::components;
 pub use meliora_ui_core::constants;
 mod controls;
 pub use meliora_ui_core::design;
@@ -22,6 +22,7 @@ pub use meliora_ui_core::library_access;
 pub mod library_table;
 mod lyrics;
 pub use meliora_ui_core::models;
+pub use meliora_ui_core::navigation;
 #[cfg(feature = "kugou")]
 mod online_common;
 #[cfg(feature = "kugou")]
@@ -30,13 +31,13 @@ mod playback_bridge;
 mod queue;
 pub use meliora_ui_core::queue_metadata;
 mod right_sidebar;
-mod scroll_follow;
+pub use meliora_ui_core::scroll_follow;
 mod search;
 pub mod storage;
 // crate 内可见（非 pub）：托盘菜单需要打开设置窗口（tray.rs 在 crate 根，
 // 私有模块对它不可见）。
 pub(crate) mod settings;
-mod theme;
+pub use meliora_ui_core::theme;
 mod toasts;
 mod troubleshooting;
-pub mod util;
+pub use meliora_ui_core::util;

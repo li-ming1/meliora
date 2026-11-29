@@ -259,7 +259,7 @@ impl Render for PlaybackSection {
                     .when_else(
                         *shuffling,
                         |this| this.tooltip(build_tooltip(tr!("STOP_SHUFFLING", "Stop Shuffling"))),
-                        |this| this.tooltip(build_tooltip(tr!("SHUFFLE"))),
+                        |this| this.tooltip(build_tooltip(tr!("SHUFFLE", "Shuffle"))),
                     ),
             )
             .child(
@@ -304,7 +304,7 @@ impl Render for PlaybackSection {
                                                 .size(ICON_SM)
                                                 .text_color(theme.button_primary_text),
                                         )
-                                        .tooltip(build_tooltip(tr!("PAUSE")))
+                                        .tooltip(build_tooltip(tr!("PAUSE", "Pause")))
                                     })
                                     .when(*state != PlaybackState::Playing, |div| {
                                         div.child(
@@ -312,7 +312,7 @@ impl Render for PlaybackSection {
                                                 .size(ICON_SM)
                                                 .text_color(theme.button_primary_text),
                                         )
-                                        .tooltip(build_tooltip(tr!("PLAY")))
+                                        .tooltip(build_tooltip(tr!("PLAY", "Play")))
                                     })
                                     .when(stop_after_current, |this| {
                                         this.child(

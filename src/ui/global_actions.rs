@@ -24,10 +24,13 @@ actions!(
     [Quit, About, CloseWindow, Search, Settings, OpenEqualizer]
 );
 actions!(meliora, [OpenThemeFolder]);
+
+// PlayPause 的类型声明迁 meliora-ui-core（B5，input.rs 的 space 处理器需要）。
+// 此 re-export 保持既有 crate::global_actions::PlayPause 路径全部可用。
+pub use meliora_ui_core::components::input::PlayPause;
 actions!(
     player,
     [
-        PlayPause,
         Next,
         Previous,
         ShuffleAll,

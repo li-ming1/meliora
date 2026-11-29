@@ -1,7 +1,85 @@
 {
+  "ADD_TO_QUEUE": {
+    "context": "playback_controls.rs",
+    "definedIn": "src/components/playback_controls.rs:115",
+    "plural": false,
+    "description": null
+  },
+  "ADD_TO_SELECTED_PLAYLIST": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1619",
+    "plural": false,
+    "description": null
+  },
+  "DROPDOWN_PLACEHOLDER": {
+    "context": "dropdown.rs",
+    "definedIn": "src/components/dropdown.rs:99",
+    "plural": false,
+    "description": null
+  },
+  "PALETTE_SHOW_MORE": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1095",
+    "plural": true,
+    "description": null
+  },
+  "PAUSE": {
+    "context": "playback_controls.rs",
+    "definedIn": "src/components/playback_controls.rs:106",
+    "plural": false,
+    "description": null
+  },
+  "PLAY": {
+    "context": "playback_controls.rs",
+    "definedIn": "src/components/playback_controls.rs:108",
+    "plural": false,
+    "description": null
+  },
   "PLAYLIST_NAME_TAKEN": {
     "context": "library_access.rs",
     "definedIn": "src/library_access.rs:127",
+    "plural": false,
+    "description": null
+  },
+  "REMOVE_FROM_SELECTED_PLAYLIST": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1626",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_EMPTY_HINT": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:886",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_EMPTY_HINT_SECONDARY": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:896",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_NO_RESULTS_FOR_QUERY": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:880",
+    "plural": false,
+    "description": null
+  },
+  "SEARCH_NO_RESULTS_HINT": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:893",
+    "plural": false,
+    "description": null
+  },
+  "SHUFFLE": {
+    "context": "playback_controls.rs",
+    "definedIn": "src/components/playback_controls.rs:126",
+    "plural": false,
+    "description": null
+  },
+  "UPDATE_PLAYLIST": {
+    "context": "finder.rs",
+    "definedIn": "src/components/palette/finder.rs:1649",
     "plural": false,
     "description": null
   }

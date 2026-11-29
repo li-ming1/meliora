@@ -2,48 +2,22 @@ use std::sync::Arc;
 
 use cntp_i18n::tr;
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, div, px,
+    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
 use nucleo::Utf32String;
 use tracing::error;
 
 use crate::ui::{
     components::{
-        icons::{PLAYLIST, PLAYLIST_ADD, STAR_FILLED},
+        icons::PLAYLIST_ADD,
         modal::modal,
-        palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, PaletteItem},
+        palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette},
     },
     library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
     models::Models,
 };
 use meliora_core::toasts::emit_toast;
-use meliora_library::{
-    playlist::import_playlist,
-    types::{Playlist, PlaylistType},
-};
-
-impl PaletteItem for Playlist {
-    fn left_content(&self, _: &mut App) -> Option<FinderItemLeft> {
-        Some(FinderItemLeft::Icon(match self.playlist_type {
-            PlaylistType::User => PLAYLIST.into(),
-            PlaylistType::System => STAR_FILLED.into(),
-        }))
-    }
-
-    fn middle_content(&self, _: &mut App) -> SharedString {
-        tr!(
-            "UPDATE_PLAYLIST",
-            "Update {{name}}",
-            name = self.name.0.as_str()
-        )
-        .into()
-    }
-
-    fn right_content(&self, _: &mut App) -> Option<SharedString> {
-        None
-    }
-}
+use meliora_library::{playlist::import_playlist, types::Playlist};
 
 type MatcherFunc = Box<dyn Fn(&Arc<Playlist>, &mut App) -> Utf32String + 'static>;
 type OnAccept = Box<dyn Fn(&Arc<Playlist>, &mut App) + 'static>;

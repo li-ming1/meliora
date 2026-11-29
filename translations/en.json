@@ -47,7 +47,6 @@
   },
   "ADD_TO_PLAYLIST": "Add to playlist",
   "ADD_TO_QUEUE": "Add to queue",
-  "ADD_TO_SELECTED_PLAYLIST": "Add to {{name}}",
   "ALBUMS": "Albums",
   "APP_NAME": "Meliora",
   "ARTISTS": "Artists",
@@ -81,7 +80,6 @@
   "DELETE_PLAYLIST": "Delete playlist",
   "DELETE_PLAYLIST_CONFIRM": "Click again to delete",
   "DESKTOP_LYRICS": "Desktop Lyrics",
-  "DROPDOWN_PLACEHOLDER": "Select...",
   "EQUALIZER": "Equalizer",
   "EQ_BAND_DISABLED": "Disabled",
   "EQ_BAND_ENABLED": "Enabled",
@@ -233,10 +231,6 @@
   "ONLINE_QUALITY_HIRES": "Hi-Res",
   "OPEN_LOG_OPEN": "Open Log File",
   "OPEN_THEMES_FOLDER": "Open Themes Folder",
-  "PALETTE_SHOW_MORE": {
-    "one": "Show {{count}} more...",
-    "other": "Show {{count}} more..."
-  },
   "PAUSE": "Pause",
   "PLAY": "Play",
   "PLAYBACK": "Playback",
@@ -290,7 +284,6 @@
   "RELEASED_YEAR": "Released {{year}}",
   "REMOVE_FROM_PLAYLIST": "Remove from playlist",
   "REMOVE_FROM_QUEUE": "Remove from queue",
-  "REMOVE_FROM_SELECTED_PLAYLIST": "Remove from {{name}}",
   "REMOVE_N_FROM_QUEUE": {
     "one": "Remove {{count}} track from queue",
     "other": "Remove {{count}} tracks from queue"
@@ -339,10 +332,6 @@
   "SCAN_WATCHING_TOOLTIP_BODY": "Meliora is watching your files for updates and will automatically update the library when changes are made.",
   "SCAN_WATCHING_TOOLTIP_DISABLE_HINT": "You can disable this functionality in the library settings.",
   "SCAN_WATCHING_TOOLTIP_HEADER": "Watching for changes",
-  "SEARCH_EMPTY_HINT": "Type a song, album, or artist to search the library and online music",
-  "SEARCH_EMPTY_HINT_SECONDARY": "Pinyin initial search and instant online matching supported",
-  "SEARCH_NO_RESULTS_FOR_QUERY": "No results for \"{{query}}\"",
-  "SEARCH_NO_RESULTS_HINT": "Try a shorter keyword, or check for typos",
   "SEARCH_PLACEHOLDER": "Search songs, artists or lyrics",
   "SELECT_DOWNLOAD_DIR": "Select the download folder...",
   "SETTINGS": "Settings",
@@ -437,7 +426,6 @@
   "UPDATE_DOWNLOAD_NOW": "Download and Install",
   "UPDATE_INSTALL_FAILED": "Could not install the update — try again from the release page",
   "UPDATE_OPEN_RELEASE": "View Release Page",
-  "UPDATE_PLAYLIST": "Update {{name}}",
   "UPDATE_READY_TOAST": "Meliora {{version}} downloaded — restart to apply",
   "UPDATE_RESTART_FAILED_TOAST": "Failed to restart — please restart manually",
   "UPDATE_RESTART_NOW": "Restart Now",
@@ -472,5 +460,17 @@
   "SCAN_FAILED_WORKER": "Library scan stopped early — {{failed}} scan workers failed. Please scan again.",
   "SELECT_M3U": "Select a M3U file...",
   "PLAYBACK_THREAD_GONE": "Playback has stopped responding. Please restart the app.",
-  "PLAYLIST_NAME_TAKEN": "A playlist named \"{{name}}\" already exists"
+  "ADD_TO_SELECTED_PLAYLIST": "Add to {{name}}",
+  "DROPDOWN_PLACEHOLDER": "Select...",
+  "PALETTE_SHOW_MORE": {
+    "one": "Show {{count}} more...",
+    "other": "Show {{count}} more..."
+  },
+  "PLAYLIST_NAME_TAKEN": "A playlist named \"{{name}}\" already exists",
+  "REMOVE_FROM_SELECTED_PLAYLIST": "Remove from {{name}}",
+  "SEARCH_EMPTY_HINT": "Type a song, album, or artist to search the library and online music",
+  "SEARCH_EMPTY_HINT_SECONDARY": "Pinyin initial search and instant online matching supported",
+  "SEARCH_NO_RESULTS_FOR_QUERY": "No results for \"{{query}}\"",
+  "SEARCH_NO_RESULTS_HINT": "Try a shorter keyword, or check for typos",
+  "UPDATE_PLAYLIST": "Update {{name}}"
 }

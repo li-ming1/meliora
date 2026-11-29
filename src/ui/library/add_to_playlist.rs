@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use cntp_i18n::tr;
 use gpui::{
-    App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, div, px,
+    App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render, Styled, Window,
+    div, px,
 };
 use nucleo::Utf32String;
 use rustc_hash::FxHashSet;
@@ -16,7 +16,7 @@ use crate::ui::{
     components::{
         icons::PLAYLIST_ADD,
         modal::modal,
-        palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, PaletteItem},
+        palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, TrackList},
     },
     library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
     models::{Models, PlaylistInfoTransfer},
@@ -27,45 +27,6 @@ use meliora_library::{
     playlist::announce_playlist_update,
     types::Playlist,
 };
-
-#[derive(Clone, Debug, PartialEq)]
-enum TrackList {
-    Single(i64),
-    // 共享形态：对话框每一行都对选区做快照，而快照里的 ids 从不被读回（accept 读的是
-    // 活列表），所以给每行发一份新的 Vec clone 就是 O(歌单数 x 选区数) 的死数据。
-    Multi(Arc<[i64]>),
-}
-
-impl TrackList {
-    fn from_ids(ids: Vec<i64>) -> Self {
-        if ids.len() == 1 {
-            TrackList::Single(ids[0])
-        } else {
-            TrackList::Multi(ids.into())
-        }
-    }
-
-    fn first(&self) -> i64 {
-        match self {
-            TrackList::Single(id) => *id,
-            // 空的 multi 列表是专辑流程的初始状态：它的曲目 ids 在对话框打开之后才由
-            // 后台加载。曲目 id 0 在数据库中绝不可能存在，所以它退化到「不在歌单里」
-            // 分支，而不是在索引上 panic。
-            TrackList::Multi(ids) => ids.first().copied().unwrap_or(0),
-        }
-    }
-
-    fn is_multi(&self) -> bool {
-        matches!(self, TrackList::Multi(ids) if ids.len() > 1)
-    }
-
-    fn ids(&self) -> &[i64] {
-        match self {
-            TrackList::Single(id) => std::slice::from_ref(id),
-            TrackList::Multi(ids) => ids,
-        }
-    }
-}
 
 /// 当前曲目选区的主线程共享句柄。所有访问都在 UI 线程上（实体本身与它的调色板提供者
 /// 闭包），所以 `RefCell` 就够——不需要锁，也不需要原子量。
@@ -122,34 +83,6 @@ async fn await_playlist_task<T>(
             error!("{}: {err:?}", panic_log);
             Err(PlaylistTaskFailure::Panicked)
         }
-    }
-}
-
-impl PaletteItem for PlaylistEntry {
-    fn left_content(&self, cx: &mut App) -> Option<FinderItemLeft> {
-        self.1.left_content(cx)
-    }
-
-    fn middle_content(&self, _cx: &mut App) -> SharedString {
-        if self.0.is_multi() || !self.2 {
-            tr!(
-                "ADD_TO_SELECTED_PLAYLIST",
-                "Add to {{name}}",
-                name = self.1.name.0.as_str()
-            )
-            .into()
-        } else {
-            tr!(
-                "REMOVE_FROM_SELECTED_PLAYLIST",
-                "Remove from {{name}}",
-                name = self.1.name.0.as_str()
-            )
-            .into()
-        }
-    }
-
-    fn right_content(&self, cx: &mut App) -> Option<SharedString> {
-        self.1.right_content(cx)
     }
 }
 
