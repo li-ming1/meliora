@@ -301,7 +301,11 @@ fn render_details(details: ActionDialogDetails, theme: &Theme) -> impl IntoEleme
         div()
             .id("action-dialog-details")
             .max_h(px(140.0))
-            .overflow_hidden()
+            // 超出 140px 的清单（如缺失文件夹对话框的多目录路径）必须可滚达：
+            // 只裁剪不滚动会让第 ~5 条之后的条目静默消失且无任何「还有更多」
+            // 提示（dropdown 弹层同款形态：带 id + max_h + overflow_y_scroll，
+            // gpui 自管滚动 offset，RenderOnce 无句柄也能滚）。
+            .overflow_y_scroll()
             .rounded(px(theme.radius_md))
             .bg(rgba(0x00000033))
             .border_1()
