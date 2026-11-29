@@ -839,7 +839,10 @@ impl PlaybackThread {
     }
 
     fn process_metadata_update(&mut self) {
-        if let Some(mut metadata) = self.engine.check_metadata_update() {
+        // `mut` 只被 online_sources 构建需要（下方 backfill 原地回填展示名）；
+        // 裸 `-p meliora-playback` 独立检查中该路径被 cfg 掉，模式上的 mut 会报
+        // unused_mut——cfg 条件重绑让两态皆净。
+        if let Some(metadata) = self.engine.check_metadata_update() {
             self.last_track_gain = metadata.metadata.replaygain_track_gain;
             self.last_album_gain = metadata.metadata.replaygain_album_gain;
             self.last_track_peak = metadata.metadata.replaygain_track_peak;
@@ -847,6 +850,8 @@ impl PlaybackThread {
 
             self.reapply_replaygain();
 
+            #[cfg(feature = "online_sources")]
+            let mut metadata = metadata;
             #[cfg(feature = "online_sources")]
             backfill_stream_display(&mut metadata.metadata, self.queue.current_display());
 
