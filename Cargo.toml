@@ -49,11 +49,8 @@ meliora-library = { path = "crates/meliora-library" }
 meliora-playback = { path = "crates/meliora-playback" }
 meliora-ui-core = { path = "crates/meliora-ui-core" }
 anyhow = "1"
-audioadapter-buffers = "5"
-async-compression = { version = "0.4", features = ["zlib", "tokio"] }
 async-trait = "0.1"
 base64 = "0.22"
-bitflags = "2"
 # Named directly so http_cover_bytes can return the aggregated body without a
 # full-buffer copy (zed-reqwest re-exports it only as an unnameable impl trait).
 bytes = "1"
@@ -61,13 +58,10 @@ camino = { version = "1", features = ["serde1"] }
 chrono = "0.4"
 cntp_i18n = { version = "0.3", features = ["gpui"] }
 console-subscriber = { version = "0.5", optional = true }
-cpal = { version = "0.18.2", features = ["pipewire"] }
-dateparser = "0.3"
 derive_more = { version = "2", features = ["debug"] }
 directories = "6"
 # 外部歌词侧车解码：中文曲库的旧 .lrc 常为 GBK。本就在依赖图里（传递依赖），
 # 直接提为显式依赖不增加编译面。
-encoding_rs = "0.8"
 file-rotate = "0.8.0"
 flate2 = "1"
 futures = "0.3"
@@ -77,21 +71,16 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # serde feature 不在本仓声明：全仓 IndexMap 均为非序列化的列布局数据，
 # serde impl 由 gpui_collections 传递提供，需要序列化时按需再加。
 indexmap = "2"
-intx = "0.1"
 lofty = "0.25"
 qrcode = { version = "0.14", optional = true, default-features = false, features = ["image"] }
 notify = "8"
 nucleo = "0.5"
 palette = "0.7"
-postcard = { version = "1", default-features = false, features = ["use-std"] }
 rand = "0.9"
 raw-window-handle = "0.6"
 realfft = "3"
 rtrb = "0.3"
-rubato = "5"
-rust-embed = "8"
 rustc-hash = "2"
-same-file = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Update artifact integrity (updater.rs)：对下载的裸二进制计算 sha256，与 release 的
@@ -120,13 +109,10 @@ symphonia = { version = "0.6", default-features = false, features = [
     "vorbis",
     "wav",
 ] }
-symphonia-adapter-libopus = "0.3"
-symphonia-adapter-fdk-aac = "0.2"
 # Only System/CPU/memory (troubleshooting, memory probe) and Disks (drive
 # probing in the scanner) have call sites; component/network/user do not, and
 # component alone drags WMI/OLE/RPC windows subsystems into the Windows build.
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
-thiserror = "2"
 # fs/io-util are declared explicitly: the code calls tokio::fs and the
 # tokio::io extension traits directly (scan record, session storage,
 # playlist persistence) and must not depend on other crates' feature
@@ -143,7 +129,6 @@ tokio = { version = "1", features = [
     "time",
     "sync",
 ] }
-tokio-stream = { version = "0.1", features = ["io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-segmentation = "1"
@@ -156,7 +141,6 @@ zed-reqwest = { version = "0.12.15-zed", default-features = false, optional = tr
     # this was native-roots, but this caused intermittent issues on Windows
     "rustls-tls-webpki-roots",
 ] }
-notify-debouncer-full = "0.7.0"
 # Global allocator. The Windows NT heap never returns mid-size free segments
 # to the OS, so interactive churn (browsing, searching) ratchets private bytes
 # up even with no leak; mimalloc aggressively decommits idle pages, letting
