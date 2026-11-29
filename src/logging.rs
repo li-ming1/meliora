@@ -141,7 +141,15 @@ pub fn flush() {
         && let Some(state) = state.as_mut()
     {
         let _ = state.flush();
-        let _ = fs::File::open(active_log_path()).and_then(|file| file.sync_data());
+        // sync_data 必须持写模式句柄：`File::open` 只给 GENERIC_READ，而 Windows
+        // 的 FlushFileBuffers 要求 GENERIC_WRITE——只读句柄恒 ERROR_ACCESS_DENIED
+        // 被 `let _` 吞掉，panic 钩子与退出路径的「强制落盘」实际从未生效。
+        // write(true) 不带 truncate：不会伤及现有内容，FlushFileBuffers 按文件
+        // 刷（覆盖所有句柄已写入的数据）。
+        let _ = fs::OpenOptions::new()
+            .write(true)
+            .open(active_log_path())
+            .and_then(|file| file.sync_data());
     }
 }
 
