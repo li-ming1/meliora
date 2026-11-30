@@ -47,4 +47,7 @@ clippy-release.cmd
 
 # workspace member 的生成器片段产物（根 build.rs 会合并进根 translations/）
 crates/meliora-core/translations/
+crates/meliora-library/translations/
+crates/meliora-playback/translations/
+crates/meliora-ui-core/translations/
 target-exp*/

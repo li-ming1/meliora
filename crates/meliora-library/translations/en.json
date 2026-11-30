@@ -1,8 +1,0 @@
-{
-  "SCAN_CRASHED": "The library scanner stopped unexpectedly. See the log for details.",
-  "SCAN_FAILED_ARTIST_RECOMPUTE": "Library scan could not rebuild artist links for {{failed}} items. Please scan again.",
-  "SCAN_FAILED_FILES": "Library scan could not index {{failed}} files. Please scan again.",
-  "SCAN_FAILED_TRANSACTION": "Library scan hit {{failed}} database errors. Some files were not indexed — see the log for details.",
-  "SCAN_FAILED_WORKER": "Library scan stopped early — {{failed}} scan workers failed. Please scan again.",
-  "SELECT_M3U": "Select a M3U file..."
-}
