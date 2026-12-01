@@ -135,7 +135,7 @@ const MAX_DUMPS: u32 = 3;
 pub fn dump_once() {
     static DUMP_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     if DUMP_COUNT
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
             (n < MAX_DUMPS).then_some(n + 1)
         })
         .is_err()
