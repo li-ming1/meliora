@@ -4442,6 +4442,7 @@ dependencies = [
  "futures",
  "gpui-unofficial",
  "image",
+ "libc",
  "meliora-core",
  "meliora-settings",
  "meliora-test-support",
