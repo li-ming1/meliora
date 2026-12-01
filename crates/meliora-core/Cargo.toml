@@ -12,7 +12,9 @@ kugou = ["dep:md-5", "dep:num-bigint-dig", "dep:zed-reqwest"]
 # 测试分配守卫的豁免钩子：仅在显式启用时把 meliora-test-support 链进 member
 # 的 lib（根 feature 转发；生产/CI 默认关闭 = 零足迹，测试命令需带 ,alloc-guard）。
 alloc-guard = ["dep:meliora-test-support"]
-online_sources = ["dep:zed-reqwest"]
+# async-trait 由本 feature 拉入：OnlineSourceProvider trait 与 KugouSource impl 的
+# #[async_trait] 都在本门控模块树内，裸构建不编译它（cargo 1.100 unused-dep 检查点名）。
+online_sources = ["dep:zed-reqwest", "dep:async-trait"]
 # toasts 的 with_duration 门控（无自有依赖，由根 online 转发）。
 online = []
 
@@ -21,7 +23,7 @@ anyhow = "1"
 # alloc-guard feature 下链进 lib 的豁免钩子载体（与 [dev-dependencies] 同路径：
 # dev 供 member 自身测试目标，optional 供 feature 门控的 lib 代码）。
 meliora-test-support = { path = "../meliora-test-support", optional = true }
-async-trait = "0.1"
+async-trait = { version = "0.1", optional = true }
 audioadapter-buffers = "5"
 base64 = "0.22"
 bytes = "1"
@@ -46,8 +48,6 @@ rubato = "5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smallvec = "1"
-# [mem] 探针的进程内存采样（process_memory_mb，非 Windows 分支）。
-sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
 symphonia = { version = "0.6", default-features = false, features = [
     "adpcm",
     "aiff",
@@ -86,6 +86,12 @@ zed-reqwest = { version = "0.12.15-zed", default-features = false, optional = tr
 [target.'cfg(target_os = "windows")'.dependencies]
 # MMCSS 线程角色（devices/mmcss.rs 的 AvSetMmThreadCharacteristicsW）。
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+# [mem] 探针的进程内存采样（process_memory_mb 的非 Windows 分支；Windows 走 PSAPI
+# 直连）。放目标节而非通用节——Windows 构建里整个依赖是死重（cargo 1.100 的
+# unused-dep 检查点名；system+disk 与 meliora-library/根 bin 的 feature 统一化面一致）。
+sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
 meliora-test-support = { path = "../meliora-test-support" }
