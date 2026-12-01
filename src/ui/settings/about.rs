@@ -25,6 +25,7 @@ use crate::{
     },
     updater::{CheckSource, UpdateFailureStage, UpdateStatus, UpdaterGlobal},
 };
+#[cfg(feature = "online")]
 use meliora_settings::{SettingsGlobal, save_settings};
 
 pub struct AboutSettings {

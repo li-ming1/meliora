@@ -18,6 +18,7 @@ use super::debounced_save::DebouncedSave;
 
 #[cfg(feature = "online_sources")]
 use crate::ui::components::button::{ButtonIntent, ButtonStyle, button};
+#[cfg(feature = "online_sources")]
 use meliora_core::toasts::{Toast, emit_toast};
 
 /// 一个勾选行：点击标签即经 `update_playback_settings` 切换 `settings.playback` 的

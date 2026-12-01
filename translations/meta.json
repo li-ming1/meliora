@@ -55,7 +55,7 @@
   },
   "ABOUT_OPEN": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:268",
+    "definedIn": "src/ui/settings/about.rs:269",
     "plural": false,
     "description": null
   },
@@ -67,25 +67,25 @@
   },
   "ABOUT_SECTION_ABOUT_SUBTEXT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:264",
+    "definedIn": "src/ui/settings/about.rs:265",
     "plural": false,
     "description": null
   },
   "ABOUT_SECTION_COPY_SUBTEXT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:288",
+    "definedIn": "src/ui/settings/about.rs:289",
     "plural": false,
     "description": null
   },
   "ABOUT_SECTION_ISSUE_SUBTEXT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:276",
+    "definedIn": "src/ui/settings/about.rs:277",
     "plural": false,
     "description": null
   },
   "ABOUT_SECTION_LOG_SUBTEXT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:300",
+    "definedIn": "src/ui/settings/about.rs:301",
     "plural": false,
     "description": null
   },
@@ -103,7 +103,7 @@
   },
   "ACTION_COPY": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:292",
+    "definedIn": "src/ui/settings/about.rs:293",
     "plural": false,
     "description": null
   },
@@ -325,13 +325,13 @@
   },
   "CODEBERG_ISSUES": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:274",
+    "definedIn": "src/ui/settings/about.rs:275",
     "plural": false,
     "description": null
   },
   "CODEBERG_ISSUES_OPEN": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:280",
+    "definedIn": "src/ui/settings/about.rs:281",
     "plural": false,
     "description": null
   },
@@ -1327,7 +1327,7 @@
   },
   "OPEN_LOG_OPEN": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:304",
+    "definedIn": "src/ui/settings/about.rs:305",
     "plural": false,
     "description": null
   },
@@ -1357,85 +1357,85 @@
   },
   "PLAYBACK_ALWAYS_REPEAT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:206",
+    "definedIn": "src/ui/settings/playback.rs:207",
     "plural": false,
     "description": null
   },
   "PLAYBACK_ALWAYS_REPEAT_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:209",
+    "definedIn": "src/ui/settings/playback.rs:210",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:134",
+    "definedIn": "src/ui/settings/playback.rs:135",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEARED": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:166",
+    "definedIn": "src/ui/settings/playback.rs:167",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEARING": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:127",
+    "definedIn": "src/ui/settings/playback.rs:128",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_CONFIRM": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:130",
+    "definedIn": "src/ui/settings/playback.rs:131",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_PARTIAL": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:161",
+    "definedIn": "src/ui/settings/playback.rs:162",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:113",
+    "definedIn": "src/ui/settings/playback.rs:114",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_CLEAR_TITLE": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:110",
+    "definedIn": "src/ui/settings/playback.rs:111",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_ENABLED": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:94",
+    "definedIn": "src/ui/settings/playback.rs:95",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_ENABLED_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:99",
+    "definedIn": "src/ui/settings/playback.rs:100",
     "plural": false,
     "description": null
   },
   "PLAYBACK_AUDIO_CACHE_SECTION": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:86",
+    "definedIn": "src/ui/settings/playback.rs:87",
     "plural": false,
     "description": null
   },
   "PLAYBACK_CONSUME": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:254",
+    "definedIn": "src/ui/settings/playback.rs:255",
     "plural": false,
     "description": null
   },
   "PLAYBACK_CONSUME_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:257",
+    "definedIn": "src/ui/settings/playback.rs:258",
     "plural": false,
     "description": null
   },
@@ -1453,13 +1453,13 @@
   },
   "PLAYBACK_KEEP_CURRENT_ON_CLEAR": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:235",
+    "definedIn": "src/ui/settings/playback.rs:236",
     "plural": false,
     "description": null
   },
   "PLAYBACK_KEEP_CURRENT_ON_CLEAR_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:240",
+    "definedIn": "src/ui/settings/playback.rs:241",
     "plural": false,
     "description": null
   },
@@ -1477,31 +1477,31 @@
   },
   "PLAYBACK_PREVENT_IDLE": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:309",
+    "definedIn": "src/ui/settings/playback.rs:310",
     "plural": false,
     "description": null
   },
   "PLAYBACK_PREVENT_IDLE_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:312",
+    "definedIn": "src/ui/settings/playback.rs:313",
     "plural": false,
     "description": null
   },
   "PLAYBACK_PREVIOUS_JUMPS": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:222",
+    "definedIn": "src/ui/settings/playback.rs:223",
     "plural": false,
     "description": null
   },
   "PLAYBACK_RG_FALLBACK_PREAMP": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:269",
+    "definedIn": "src/ui/settings/playback.rs:270",
     "plural": false,
     "description": null
   },
   "PLAYBACK_RG_FALLBACK_PREAMP_SUBTEXT": {
     "context": "playback.rs",
-    "definedIn": "src/ui/settings/playback.rs:272",
+    "definedIn": "src/ui/settings/playback.rs:273",
     "plural": false,
     "description": null
   },
@@ -2371,25 +2371,25 @@
   },
   "UPDATE_AUTO_CHECK": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:318",
+    "definedIn": "src/ui/settings/about.rs:319",
     "plural": false,
     "description": null
   },
   "UPDATE_AUTO_CHECK_SUBTEXT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:320",
+    "definedIn": "src/ui/settings/about.rs:321",
     "plural": false,
     "description": null
   },
   "UPDATE_AUTO_DOWNLOAD": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:330",
+    "definedIn": "src/ui/settings/about.rs:331",
     "plural": false,
     "description": null
   },
   "UPDATE_AUTO_DOWNLOAD_SUBTEXT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:332",
+    "definedIn": "src/ui/settings/about.rs:333",
     "plural": false,
     "description": null
   },
@@ -2401,37 +2401,37 @@
   },
   "UPDATE_CHECK_NOW": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:214",
+    "definedIn": "src/ui/settings/about.rs:215",
     "plural": false,
     "description": null
   },
   "UPDATE_CURRENT": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:199",
+    "definedIn": "src/ui/settings/about.rs:200",
     "plural": false,
     "description": null
   },
   "UPDATE_DOWNLOAD_FAILED": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:135",
+    "definedIn": "src/ui/settings/about.rs:136",
     "plural": false,
     "description": null
   },
   "UPDATE_DOWNLOAD_NOW": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:224",
+    "definedIn": "src/ui/settings/about.rs:225",
     "plural": false,
     "description": null
   },
   "UPDATE_INSTALL_FAILED": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:143",
+    "definedIn": "src/ui/settings/about.rs:144",
     "plural": false,
     "description": null
   },
   "UPDATE_OPEN_RELEASE": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:234",
+    "definedIn": "src/ui/settings/about.rs:235",
     "plural": false,
     "description": null
   },
@@ -2449,61 +2449,61 @@
   },
   "UPDATE_RESTART_NOW": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:242",
+    "definedIn": "src/ui/settings/about.rs:243",
     "plural": false,
     "description": null
   },
   "UPDATE_SECTION": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:312",
+    "definedIn": "src/ui/settings/about.rs:313",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_AVAILABLE": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:157",
+    "definedIn": "src/ui/settings/about.rs:158",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_CHECKING": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:121",
+    "definedIn": "src/ui/settings/about.rs:122",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_DOWNLOADING": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:173",
+    "definedIn": "src/ui/settings/about.rs:174",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_FAILED": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:131",
+    "definedIn": "src/ui/settings/about.rs:132",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_IDLE": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:117",
+    "definedIn": "src/ui/settings/about.rs:118",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_READY": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:183",
+    "definedIn": "src/ui/settings/about.rs:184",
     "plural": false,
     "description": null
   },
   "UPDATE_STATUS_UP_TO_DATE": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:125",
+    "definedIn": "src/ui/settings/about.rs:126",
     "plural": false,
     "description": null
   },
   "UPDATE_VERIFY_FAILED": {
     "context": "about.rs",
-    "definedIn": "src/ui/settings/about.rs:139",
+    "definedIn": "src/ui/settings/about.rs:140",
     "plural": false,
     "description": null
   },
