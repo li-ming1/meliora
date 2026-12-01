@@ -51,6 +51,11 @@ windows = { version = "0.62", features = [
     "Win32_System_Ioctl",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# scan/disk.rs 的 physical_device_id macOS 分支：statfs 拿 BSD 名（拆分前靠根 bin
+# 清单传递可用，拆分后 member 裸面断供；CI 首编拆分树时暴露，2026-12-01 补声明）。
+libc = "0.2"
+
 [dev-dependencies]
 meliora-test-support = { path = "../meliora-test-support" }
 
