@@ -4317,7 +4317,7 @@ dependencies = [
 
 [[package]]
 name = "meliora"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4386,7 +4386,7 @@ dependencies = [
 
 [[package]]
 name = "meliora-core"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4429,7 +4429,7 @@ dependencies = [
 
 [[package]]
 name = "meliora-library"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -4464,7 +4464,7 @@ dependencies = [
 
 [[package]]
 name = "meliora-playback"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "cntp_i18n",
  "cntp_i18n_gen",
@@ -4486,7 +4486,7 @@ dependencies = [
 
 [[package]]
 name = "meliora-settings"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "camino",
  "directories",
@@ -4503,7 +4503,7 @@ dependencies = [
 
 [[package]]
 name = "meliora-test-support"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "camino",
  "image",
@@ -4513,7 +4513,7 @@ dependencies = [
 
 [[package]]
 name = "meliora-ui-core"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "cntp_i18n",
