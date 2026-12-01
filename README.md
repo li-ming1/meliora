@@ -152,7 +152,7 @@ cargo build --release --features kugou
 
 | 项目                                                                                                        | 用途                                       |
 | --------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)                                           | 酷狗音乐 API 接口参考实现，`src/kugou/` 中的端点与之对应    |
+| [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)                                           | 酷狗音乐 API 接口参考实现，`crates/meliora-core/src/kugou/` 中的端点与之对应    |
 | [hummingbird-player/hummingbird](https://github.com/hummingbird-player/hummingbird)                       | 本项目的前身，Meliora 基于其代码库延续与重构               |
 
 此外，界面图标来自 [Tabler Icons](https://tabler.io/icons)（MIT License，详见 `assets/icons/LICENSE`）。
