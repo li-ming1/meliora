@@ -176,9 +176,14 @@ impl DeviceController {
             (device.open_device(default_format.clone())?, default_format)
         };
 
-        // 在新流上恢复上一次生效的音量 / ReplayGain
-        stream.set_volume(self.last_volume).ok();
-        stream.set_replaygain(self.last_replaygain).ok();
+        // 在新流上恢复上一次生效的音量 / ReplayGain。失败必须留痕：静默失败会让
+        // 换设备后音量停在默认满幅（突然变晌）而日志里无任何痕迹。
+        if let Err(err) = stream.set_volume(self.last_volume) {
+            warn!("Failed to restore volume on new stream: {:?}", err);
+        }
+        if let Err(err) = stream.set_replaygain(self.last_replaygain) {
+            warn!("Failed to restore ReplayGain on new stream: {:?}", err);
+        }
 
         self.stream = Some(stream);
         self.current_format = Some(opened_format.clone());
