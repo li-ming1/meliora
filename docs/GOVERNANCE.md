@@ -45,6 +45,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |
 | P4 | B6+ UI 视图下沉（bin 43k 行） | AGENTS.md §B6+ 已定顺序与红线（immersive/queue 最后碰） | **todo，等真实痛点**——不属于本轮 |
 | P3 | 七语言词条缺口 56-60% | en/zh-CN 450/450，cs/de/es/fi/ja/sk/vi 仅 181-238 键（AGENTS.md 已量化） | **blocked：产品裁决**（人工翻译 250 键×7 / 裁掉不完整语言 / 维持现状）。运行时回退链已验证安全（缺键回落 en，不裸键名），不做机器翻译 |
+| — | 三条结构性不变量从注释变可执行断言 | 混音矩阵行和、大小写折叠字节/字符变体等价、队列随机操作后结构自洽 | **done** `c2793ff`，见 §6 |
+| — | EQ 双二阶系数域下限钳位 | 采样率低于 `MIN_FREQUENCY/0.45` 时 `omega >= pi` ⇒ `a2 >= 1`，极点落在单位圆上 | **done** `3f66067`，测试扫描全定义域 |
+| — | 两处静默失败收口 | `PrefetchSource` seek 失败被 `let _` 吞（位置谎报）＋酷狗下载坏文件删不掉时不隔离 | **done** `7ed954a` |
+| — | `file_logging_failure_falls_back_to_stderr_only` 与实现矛盾 | 断言 `is_none()`，但临时目录回退分支恒返回 `Some` | **done** `75a4026`：测试固化旧契约，不是行为回归 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -176,4 +180,18 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 **不设门禁**：当前就两组且都是合法差异，加规则必带 allowlist，违反
 「规则不得需要 allowlist」门槛。若将来某对同名常量真的漂移，重新跑上面的
 分组脚本即可（两分钟）。
+
+## 6. 不变量台账（哪些「注释里的承诺」已经能被机器证伪）
+
+只收录**已落地为断言**的不变量；每条附反例形态，因为「写成一句话」不等于「能被证伪」。
+
+| 不变量 | 位置 | 反例形态（它到底拦什么） |
+|---|---|---|
+| 任意布局对的混音矩阵每输出行 `Σ\|w\| <= 1`（满幅不削顶），且 `taps` 与 `rows` 非零集合逐位一致 | `crates/meliora-core/src/devices/mix.rs` | 新加一条不经 `SURROUND_ATTENUATION` 的转换行（7.1→mono 全 1.0 相加 = 5.5）；单对布局测试捕捉不到 |
+| 双二阶极点恒在单位圆内、幅频响应处处有限（5 种滤波器×12 采样率×8 频点×5 Q×5 增益×32 个 ω） | `crates/meliora-playback/src/dsp/equalizer.rs` | `omega >= pi` 时 `sin <= 0` ⇒ `alpha < 0` ⇒ `a2 >= 1`（实测 1+2.4e-15，直流累积） |
+| 大小写折叠的字节变体与字符变体在边界输入上等价 | `crates/meliora-library/src/scan/fs_case.rs` | 分量边界从「`/` 或 `\`」改成只认 `/`：Windows 反斜杠路径的定向重扫静默退化 |
+| 队列任意变更后：`queue_next <= len`、洗牌镜像与队列等长且同批 uid、队列内 uid 唯一 | `crates/meliora-playback/src/thread/queue_manager.rs` | `cursor_index` 用 `checked_sub` 静默吸收越界，所以「停止（0）」与「越界」位级不可区分；重复 uid 让行永不刷新（无 panic 无日志） |
+
+**扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
+随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
 
