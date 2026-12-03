@@ -353,7 +353,15 @@ fn main_window_bounds(cx: &mut App) -> WindowBounds {
         return WindowBounds::Maximized(Bounds::centered(None, size(px(1024.0), px(700.0)), cx));
     };
 
-    let bounds = Bounds::centered(None, window_information.size, cx);
+    // 存下来的尺寸可能来自更大的显示器或全屏态：超出当前显示器工作区时按工作区
+    // 钳位，否则窗口底部（播放栏）会整条躲到任务栏下面（2026-12-03 实测：存
+    // 1536×864 逻辑尺寸，工作区只有 1536×816，客户区 1920×1077 物理而工作区高
+    // 1020，播放栏在屏幕外）。
+    let size = cx
+        .primary_display()
+        .map(|display| window_information.size.min(&display.visible_bounds().size))
+        .unwrap_or(window_information.size);
+    let bounds = Bounds::centered(None, size, cx);
     if window_information.maximized {
         WindowBounds::Maximized(bounds)
     } else {
@@ -443,6 +451,11 @@ fn build_main_window(
         .detach();
 
         cx.observe_window_bounds(window, |_, window, cx| {
+            // 全屏（沉浸页）不是「窗口尺寸」：把屏幕尺寸当成窗口化尺寸存下来，
+            // 下次启动就会还原出比工作区还高的窗口（见 main_window_bounds 的钳位）。
+            if window.is_fullscreen() {
+                return;
+            }
             let window_information = cx.global::<Models>().window_information.clone();
 
             let maximized = window.is_maximized();
