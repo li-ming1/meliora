@@ -349,13 +349,13 @@
   },
   "COLUMN_ALBUM": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:656",
+    "definedIn": "src/ui/library_table.rs:645",
     "plural": false,
     "description": null
   },
   "COLUMN_ALBUMS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:920",
+    "definedIn": "src/ui/library_table.rs:898",
     "plural": false,
     "description": null
   },
@@ -385,13 +385,13 @@
   },
   "COLUMN_LENGTH": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:658",
+    "definedIn": "src/ui/library_table.rs:647",
     "plural": false,
     "description": null
   },
   "COLUMN_NAME": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:919",
+    "definedIn": "src/ui/library_table.rs:897",
     "plural": false,
     "description": null
   },
@@ -403,7 +403,7 @@
   },
   "COLUMN_TRACKS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:921",
+    "definedIn": "src/ui/library_table.rs:899",
     "plural": false,
     "description": null
   },
@@ -2191,19 +2191,19 @@
   },
   "TABLE_ALBUMS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:453",
+    "definedIn": "src/ui/library_table.rs:442",
     "plural": false,
     "description": null
   },
   "TABLE_ARTISTS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:960",
+    "definedIn": "src/ui/library_table.rs:929",
     "plural": false,
     "description": null
   },
   "TABLE_TRACKS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:703",
+    "definedIn": "src/ui/library_table.rs:681",
     "plural": false,
     "description": null
   },
@@ -2269,7 +2269,7 @@
   },
   "TRACK_NUMBER": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:654",
+    "definedIn": "src/ui/library_table.rs:643",
     "plural": false,
     "description": null
   },

@@ -182,10 +182,18 @@ pub trait Column: Clone + Copy + Debug + Hash + PartialEq + Eq + Send {
     /// 变化；`get_column_name` 的本地化显示名只用于渲染。
     fn ident(&self) -> &'static str;
 
-    /// 按稳定键反查列变体，设置加载与迁移用。
+    /// 按稳定键反查列变体，设置加载与迁移用。默认实现从 `all_columns()` 反查，
+    /// 因此 `ident()` 与 `all_columns()` 是**唯一**清单——不要再手写一份 ident→变体
+    /// 的 match（那会变成第二份真相源，改动漏一处就是静默丢设置）。
     fn from_ident(ident: &str) -> Option<Self>
     where
-        Self: Sized;
+        Self: Sized + 'static,
+    {
+        Self::all_columns()
+            .iter()
+            .copied()
+            .find(|column| column.ident() == ident)
+    }
 
     /// 该列是否允许用户调整宽度。默认为 true。
     fn is_resizable(&self) -> bool {
@@ -197,7 +205,10 @@ pub trait Column: Clone + Copy + Debug + Hash + PartialEq + Eq + Send {
         true
     }
 
-    /// 返回该类型所有可能的列变体。构建列可见性菜单时必需。
+    /// 返回该类型所有可能的列变体。构建列可见性菜单时必需，也是 `from_ident` 的
+    /// 唯一查找表。**新增变体必须加进这个列表**：漏加时设置里找不到它，可见性
+    /// 菜单会静默遗漏该列（这一步无法靠类型系统强制，只能靠 `ident()` 的穷尽
+    /// match 报错 + 人工确认）。
     fn all_columns() -> &'static [Self];
 }
 

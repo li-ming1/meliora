@@ -69,7 +69,7 @@ pub fn migrate_legacy_table_settings(settings: &mut HashMap<String, TableSetting
 fn migrate_legacy_table_entry<T, C>(key: &str, entry: &mut TableSettings) -> Option<&'static str>
 where
     T: TableData<C>,
-    C: Column,
+    C: Column + 'static,
 {
     let table_key = T::get_table_key();
     if key != table_key && &*T::get_table_name() != key {
@@ -419,17 +419,6 @@ impl Column for AlbumColumn {
         }
     }
 
-    fn from_ident(ident: &str) -> Option<Self> {
-        Some(match ident {
-            "title" => AlbumColumn::Title,
-            "artist" => AlbumColumn::Artist,
-            "date" => AlbumColumn::Date,
-            "label" => AlbumColumn::Label,
-            "catalog_number" => AlbumColumn::CatalogNumber,
-            _ => return None,
-        })
-    }
-
     fn is_hideable(&self) -> bool {
         !matches!(self, AlbumColumn::Title)
     }
@@ -667,17 +656,6 @@ impl Column for TrackColumn {
             TrackColumn::Artist => "artist",
             TrackColumn::Length => "length",
         }
-    }
-
-    fn from_ident(ident: &str) -> Option<Self> {
-        Some(match ident {
-            "track_number" => TrackColumn::TrackNumber,
-            "title" => TrackColumn::Title,
-            "album" => TrackColumn::Album,
-            "artist" => TrackColumn::Artist,
-            "length" => TrackColumn::Length,
-            _ => return None,
-        })
     }
 
     fn is_hideable(&self) -> bool {
@@ -928,15 +906,6 @@ impl Column for ArtistColumn {
             ArtistColumn::Albums => "albums",
             ArtistColumn::Tracks => "tracks",
         }
-    }
-
-    fn from_ident(ident: &str) -> Option<Self> {
-        Some(match ident {
-            "name" => ArtistColumn::Name,
-            "albums" => ArtistColumn::Albums,
-            "tracks" => ArtistColumn::Tracks,
-            _ => return None,
-        })
     }
 
     fn is_hideable(&self) -> bool {
