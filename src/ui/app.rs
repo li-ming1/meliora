@@ -261,6 +261,26 @@ pub(crate) fn restore_main_window(cx: &mut App) {
 /// 记忆——Models 里没有所属域可以容纳它。
 static IMMERSIVE_WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
+/// 退出尾笔（storage 落盘 + 统计写行 + 日志 flush）跑在 gpui 后台执行器上，
+/// `app::run()` 返回后进程随时退出——不等待就会丢掉最后一笔（音量与窗口尺寸
+/// 只存在于 app_data.json）。两个原子量区分「没安排尾笔」（非干净退出，立即返回）
+/// 与「已安排未完成」（限时等待）：只有一个原子量的话，没走尾笔阴合的分支
+/// 也要白白等满超时。
+static EXIT_FLUSH_ARMED: AtomicBool = AtomicBool::new(false);
+static EXIT_FLUSH_DONE: AtomicBool = AtomicBool::new(false);
+
+/// 在 `app::run()` 之后调用：等退出尾笔落地，上限 500ms。
+/// 自旋步进 5ms——尾笔是本地写盘，正常几毫秒；超时即放弃，宁可丢尾笔也不卡退出。
+pub fn wait_for_exit_flush() {
+    if !EXIT_FLUSH_ARMED.load(Ordering::Acquire) {
+        return;
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while !EXIT_FLUSH_DONE.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// 进入/离开主窗口的 OS 全屏（由 `ui::immersive::set_immersive` 调用，
 /// 那边只持有应用上下文）。
 ///
@@ -1002,6 +1022,7 @@ pub fn run() -> anyhow::Result<()> {
                 };
                 let stats_pool = cx.global::<Pool>().0.clone();
 
+                EXIT_FLUSH_ARMED.store(true, Ordering::Release);
                 cx.background_executor().spawn(async move {
                     storage.save(&data);
                     if !pending_rows.is_empty() {
@@ -1009,6 +1030,7 @@ pub fn run() -> anyhow::Result<()> {
                             .block_on(crate::stats::queries::write_rows(&stats_pool, pending_rows));
                     }
                     crate::logging::flush();
+                    EXIT_FLUSH_DONE.store(true, Ordering::Release);
                 })
             }
         })

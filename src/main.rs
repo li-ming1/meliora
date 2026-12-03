@@ -1234,7 +1234,10 @@ fn main_inner() -> anyhow::Result<()> {
     #[cfg(feature = "online_sources")]
     meliora_core::media::audio_cache::prune_audio_cache_background();
 
-    crate::ui::app::run()
+    crate::ui::app::run()?;
+    // 退出尾笔由 gpui 后台执行器承接，进程退出不会自动等它落地。
+    crate::ui::app::wait_for_exit_flush();
+    Ok(())
 }
 
 #[cfg(test)]
