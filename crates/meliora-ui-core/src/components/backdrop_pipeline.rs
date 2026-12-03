@@ -16,16 +16,17 @@ const ENHANCE_SHARPEN_SIGMA: f32 = 1.5;
 /// 通道差低于此值（0-255）不做 unsharp，因此 Lanczos 振铃与传感器噪声不会被推成光晕。
 const ENHANCE_SHARPEN_THRESHOLD: f32 = 3.0;
 
-/// [`image::imageops::resize_parallel`] 的线程数策略：`min(可用并行度,
-/// 输出行数, 8)`。输出行数是并行度的天然上限（再多只会分到空区间）；
-/// 封顶 8 是既定方案值——背景重管线已由 `BACKDROP_PIPELINE_GATE` 端到端
-/// 串行化，单管线内部 8 路已足够覆盖 1920 行级的输出，同时给音频流与
-/// 封面下载的 worker 留出余地（与 DECODE_PERMITS 的克制口径一致）。
-fn backdrop_resize_threads(nheight: u32) -> usize {
+/// [`image::imageops::resize_parallel`] 与 [`denoise_rgba`] 共用的线程数
+/// 策略：`min(可用并行度, 行数, 8)`。行数是并行度的天然上限（再多只会
+/// 分到空区间）；封顶 8 是既定方案值——背景重管线已由
+/// `BACKDROP_PIPELINE_GATE` 端到端串行化，单管线内部 8 路已足够覆盖
+/// 1920 行级的输出，同时给音频流与封面下载的 worker 留出余地（与
+/// DECODE_PERMITS 的克制口径一致）。
+fn backdrop_pipeline_threads(rows: u32) -> usize {
     let available = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);
-    available.min(nheight as usize).clamp(1, 8)
+    available.min(rows as usize).clamp(1, 8)
 }
 
 /// 沉浸页背景目标尺寸渲染（2026-09-29 第四版·清晰裁剪带）：解码全尺寸
@@ -123,7 +124,7 @@ pub(super) fn backdrop_sharp_fill(
         target_w,
         target_h,
         resize_filter,
-        backdrop_resize_threads(target_h),
+        backdrop_pipeline_threads(target_h),
     );
     // 阈值 unsharp 补回重采样损失的锐度：缩小轻量档（0.5/σ1.0），放大
     // 档随倍数走（0.6/σ1.5）。阈值 3 以下不动，避免把残余噪声推成 halo。
@@ -234,12 +235,20 @@ fn median9(w: [u8; 9]) -> u8 {
 /// 中值会化掉 JPEG 的 8×8 块阶与平坦区噪声，同时保持真实边缘完整——它替换掉的 unsharp 段
 /// 做的正相反（把那些块边直接放大成"黑框框"网格）。
 ///
-/// 行缓冲滑窗实现，不做整图 clone：三条缓冲里永远是采样那一刻的原始字节
-/// （next 行只从写指针之后的未写行装载，prev/cur 靠 swap 轮转），输出与
-/// "先整图快照再采样"逐字节一致。x 的边缘 clamp 每像素算一次
-/// （saturating_sub ≡ clamp(x−1)，min(x+1,last) ≡ clamp(x+1)），y 的每行
-/// 算一次；采样集合、中值序统计量（与排序取 [4] bit-exact，见 `median9`
-/// 契约与 `tests` 模块）、遍历顺序与原实现相同，alpha 字节不写即保持原值。
+/// 串行路径（单核或显式 1 线程）用行缓冲滑窗，不做整图 clone：三条缓冲
+/// 里永远是采样那一刻的原始字节（next 行只从写指针之后的未写行装载，
+/// prev/cur 靠 swap 轮转），输出与"先整图快照再采样"逐字节一致。x 的
+/// 边缘 clamp 每像素算一次（saturating_sub ≡ clamp(x−1)，min(x+1,last)
+/// ≡ clamp(x+1)），y 的每行算一次；采样集合、中值序统计量（与排序取 [4]
+/// bit-exact，见 `median9` 契约与 `tests` 模块）、遍历顺序与原实现相同。
+///
+/// 行区间并行（2026-12-03）：线程数 > 1 时输出写进独立目标缓冲、源只读，
+/// 按行切给 [`backdrop_pipeline_threads`] 路线程——无别名、无数据竞争，
+/// 输出与串行路径逐字节一致（`tests` 的线程不变性测试钉死）。代价是一整个
+/// band 的目标缓冲瞬态（2048 带宽 1152 行 ≈9.4MB），相对管线峰值小一档；
+/// 单核时仍走零额外分配的原地滑窗路径。去噪是全管线最重的 CPU 单元段
+/// 之一（release 同进程 A/B，2048×1152 band：串行 71.1ms vs 并行 N=8
+/// 15.3ms，−78.4%），段级报告见 `bench_backdrop_segments` 的 A/B 行。
 ///
 /// 中值核来历（2026-11-08 CPU-1 换核）：核原为 `sort_unstable([u8;9])[4]`，
 /// 段级基准实测 2048×1152 band 去噪 580ms（≈82ns/像素·通道），占同口径
@@ -253,10 +262,26 @@ fn median9(w: [u8; 9]) -> u8 {
 /// 保留不动）；本轮是 bit-exact 单核替换、去噪段单列计时，恰是当初想要的
 /// 证据形态。
 pub(super) fn denoise_rgba(image: &mut image::RgbaImage) {
+    let threads = backdrop_pipeline_threads(image.height());
+    denoise_rgba_with_threads(image, threads);
+}
+
+/// 指定线程数入口：1 = 原地滑窗串行（零额外分配），>1 = 目标缓冲行区间
+/// 并行。线程数只影响执行方式，输出逐字节相同。
+fn denoise_rgba_with_threads(image: &mut image::RgbaImage, threads: usize) {
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
         return;
     }
+    if threads <= 1 {
+        denoise_rgba_serial(image);
+    } else {
+        denoise_rgba_parallel(image, threads);
+    }
+}
+
+fn denoise_rgba_serial(image: &mut image::RgbaImage) {
+    let (width, height) = image.dimensions();
     let w = width as usize;
     let h = height as usize;
     let stride = w * 4;
@@ -275,30 +300,7 @@ pub(super) fn denoise_rgba(image: &mut image::RgbaImage) {
     copy_row(&mut next_row, bytes, 1.clamp(0, last_y), stride);
     for y in 0..h {
         let out_row = &mut bytes[y * stride..(y + 1) * stride];
-        for x in 0..w {
-            let xm = x.saturating_sub(1) * 4;
-            let xc = x * 4;
-            let xp = (x + 1).min(last_x) * 4;
-            for (c, out_cell) in out_row[xc..xc + 3].iter_mut().enumerate() {
-                let window = [
-                    prev_row[xm + c],
-                    prev_row[xc + c],
-                    prev_row[xp + c],
-                    cur_row[xm + c],
-                    cur_row[xc + c],
-                    cur_row[xp + c],
-                    next_row[xm + c],
-                    next_row[xc + c],
-                    next_row[xp + c],
-                ];
-                // 中值核（2026-11-08 CPU-1 换核）：`median9` 排序网络直接
-                // 收敛第 5 序统计量，与 sort_unstable 取 [4] bit-exact
-                // （tests 模块钉死）。换核依据、"再动此核"的两条硬约束、
-                // 以及与 2026-10 select_nth_unstable + fast_blur 混测回退的
-                // 区别，见本函数文档；教训原文在 sharpen_rgba_with 文档。
-                *out_cell = median9(window);
-            }
-        }
+        denoise_row(&prev_row, &cur_row, &next_row, out_row, w, last_x);
         if y + 1 < h {
             std::mem::swap(&mut prev_row, &mut cur_row);
             std::mem::swap(&mut cur_row, &mut next_row);
@@ -307,9 +309,89 @@ pub(super) fn denoise_rgba(image: &mut image::RgbaImage) {
     }
 }
 
+fn denoise_rgba_parallel(image: &mut image::RgbaImage, threads: usize) {
+    let (width, height) = image.dimensions();
+    let w = width as usize;
+    let h = height as usize;
+    let stride = w * 4;
+    let last_y = h - 1;
+    let last_x = w - 1;
+    let threads = threads.clamp(1, h);
+    let src: &[u8] = image.as_raw();
+    let mut out = image::RgbaImage::new(width, height);
+    // 行区间：前 h % threads 个区间各多一行，最长与最短差 ≤ 1 行。
+    let base = h / threads;
+    let rem = h % threads;
+    let mut ranges = Vec::with_capacity(threads);
+    let mut start = 0usize;
+    for i in 0..threads {
+        let len = base + usize::from(i < rem);
+        ranges.push((start, start + len));
+        start += len;
+    }
+    let mut rest: &mut [u8] = &mut out;
+    let mut chunks: Vec<&mut [u8]> = Vec::with_capacity(threads);
+    for &(s, e) in &ranges {
+        let (head, tail) = rest.split_at_mut((e - s) * stride);
+        rest = tail;
+        chunks.push(head);
+    }
+    std::thread::scope(|scope| {
+        for (chunk, &(y0, _)) in chunks.into_iter().zip(&ranges) {
+            scope.spawn(move || {
+                for (row, out_row) in chunk.chunks_exact_mut(stride).enumerate() {
+                    let y = y0 + row;
+                    let ym = y.saturating_sub(1);
+                    let yp = (y + 1).min(last_y);
+                    denoise_row(
+                        &src[ym * stride..][..stride],
+                        &src[y * stride..][..stride],
+                        &src[yp * stride..][..stride],
+                        out_row,
+                        w,
+                        last_x,
+                    );
+                }
+            });
+        }
+    });
+    *image = out;
+}
+
+/// 单行输出：三条原始行取 3×3 钳位窗、逐通道取中值，alpha 原值回写
+/// （并行路径的目标缓冲不能依赖"原地未写即保留"，串行路径写回同值）。
+fn denoise_row(prev: &[u8], cur: &[u8], next: &[u8], out_row: &mut [u8], w: usize, last_x: usize) {
+    for x in 0..w {
+        let xm = x.saturating_sub(1) * 4;
+        let xc = x * 4;
+        let xp = (x + 1).min(last_x) * 4;
+        for (c, out_cell) in out_row[xc..xc + 3].iter_mut().enumerate() {
+            let window = [
+                prev[xm + c],
+                prev[xc + c],
+                prev[xp + c],
+                cur[xm + c],
+                cur[xc + c],
+                cur[xp + c],
+                next[xm + c],
+                next[xc + c],
+                next[xp + c],
+            ];
+            // 中值核（2026-11-08 CPU-1 换核）：`median9` 排序网络直接收敛
+            // 第 5 序统计量，与 sort_unstable 取 [4] bit-exact（tests 模块
+            // 钉死）。换核依据、"再动此核"的两条硬约束、以及与 2026-10
+            // select_nth_unstable + fast_blur 混测回退的区别，见
+            // denoise_rgba 文档；教训原文在 sharpen_rgba_with 文档。
+            *out_cell = median9(window);
+        }
+        out_row[xc + 3] = cur[xc + 3];
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    //! bit-exact 契约的测试：中值核与 resize 行级并行化（2026-11-08）。
+    //! bit-exact 契约的测试：中值核、去噪行区间并行（2026-12-03）与 resize
+    //! 行级并行化（2026-11-08）。
     //! bench 模块是计时报告载体（`--ignore`，只作给人读的报告），正确性
     //! 断言必须随常规测试运行，故独立成模块；生产代码里只有 `median9`
     //! 这一份网络实现，参考实现（排序取 [4]）只在测试内存在。resize 部分
@@ -492,6 +574,39 @@ mod tests {
                 }
             }
             assert_full_image(w, h, bytes, "分块结构图案");
+        }
+    }
+
+    /// 去噪行区间并行（2026-12-03）的 bit-exact 契约：任意线程切分——含行数
+    /// 除不尽（7×5 等）与线程数超过行数（9×1 配 64）——输出与串行原地滑窗
+    /// 路径逐字节相等，且都等于排序参考。行数边界（1×1/单行/单列）一并覆盖。
+    #[test]
+    fn denoise_threads_match_serial() {
+        for (w, h) in [
+            (1u32, 1u32),
+            (1, 9),
+            (9, 1),
+            (2, 2),
+            (7, 5),
+            (16, 12),
+            (31, 17),
+        ] {
+            let len = w as usize * h as usize * 4;
+            let mut state = 0x0BAD_5EED_1234_5678u64;
+            let bytes: Vec<u8> = (0..len)
+                .map(|_| (lcg_next(&mut state) >> 33) as u8)
+                .collect();
+            let reference =
+                denoise_reference(&image::RgbaImage::from_raw(w, h, bytes.clone()).unwrap());
+            for threads in [1usize, 2, 3, 8, 64] {
+                let mut img = image::RgbaImage::from_raw(w, h, bytes.clone()).unwrap();
+                denoise_rgba_with_threads(&mut img, threads);
+                assert_eq!(
+                    img.as_raw(),
+                    reference.as_raw(),
+                    "{w}×{h} threads={threads}",
+                );
+            }
         }
     }
 
@@ -703,8 +818,12 @@ mod bench {
     //! 缓存驻留——交叉核本是同口径对比，无碍。
     //!
     //! A/B 纪律（sharpen_rgba_with 文档的教训）：对照必须同环境、同序列、
-    //! 同进程，跨进程 bench 序列不可直接比。合成数据为固定种子噪声——三段
+    //! 同进程，跨进程 bench 序列不可直接比。合成数据为固定种子噪声——各段
     //! 都是全像素规则遍历，成本与像素值基本无关，噪声即代表性输入。
+    //!
+    //! 串行/并行对照面：重采样（resize vs resize_parallel）与去噪（N=1
+    //! 原地滑窗 vs N=8 行区间并行，2026-12-03）各打印一行 A/B，负值 = 并行
+    //! 更快。交叉核对与占比读数只吃生产口径（并行段），串行段仅供参考。
     //!
     //! 已从常规测试运行中排除——耗时依赖环境，只作为给人读的报告才有意义：
     //!
@@ -720,9 +839,9 @@ mod bench {
     const TARGET_W: u32 = 1920;
     const TARGET_H: u32 = 1080;
 
-    /// 重量级计时点（去噪/重采样/并行重采样/锐化/端到端，单轮估
-    /// 40-300ms）：2 轮预热 + 6 轮计时，单点累计 240ms-2.4s，稳过 200ms
-    /// 稳定性下限；11 个计时点合计墙钟 ~10s。
+    /// 重量级计时点（去噪串行/去噪并行/重采样/并行重采样/锐化/端到端，
+    /// 单轮估 10-300ms）：2 轮预热 + 6 轮计时，单点累计 60ms-2.4s，稳过
+    /// 200ms 稳定性下限；12 个计时点合计墙钟 ~10s。
     const HEAVY_WARMUP: usize = 2;
     const HEAVY_RUNS: usize = 6;
     /// 裁剪带搬运（纯 memcpy + band 分配，估 3-15ms/轮）的轮数：30 轮补足
@@ -839,17 +958,29 @@ mod bench {
                 },
             );
 
-            // 段：3×3 中值去噪（denoise_rgba 原地；成本与像素值无关，同一缓
-            // 冲重复跑不漂移计量）。先让缓冲指针经 black_box 不透明逃逸，段
-            // 内写入不可被"结果未使用"整体折叠。
+            // 段：3×3 中值去噪（2026-12-03 起生产口径为行区间并行；成本与
+            // 像素值无关，同一缓冲重复跑不漂移计量）。串行（N=1，原地滑窗、
+            // 零额外分配）与 N=8（与本机 backdrop_pipeline_threads 取值一致）
+            // 同 band 同序对照。先让缓冲指针经 black_box 不透明逃逸，段内
+            // 写入不可被"结果未使用"整体折叠。
             let mut band = crop_band(&rgba, crop_w, crop_h);
             black_box(&band);
-            let denoise_mean = if denoise_active {
+            let denoise_serial_mean = if denoise_active {
                 Some(bench_segment(
-                    &format!("{label} denoise_rgba band {crop_w}x{crop_h}"),
+                    &format!("{label} denoise_rgba N=1 band {crop_w}x{crop_h}"),
                     HEAVY_WARMUP,
                     HEAVY_RUNS,
-                    || denoise_rgba(&mut band),
+                    || denoise_rgba_with_threads(&mut band, 1),
+                ))
+            } else {
+                None
+            };
+            let denoise_mean = if denoise_active {
+                Some(bench_segment(
+                    &format!("{label} denoise_rgba N=8 band {crop_w}x{crop_h}"),
+                    HEAVY_WARMUP,
+                    HEAVY_RUNS,
+                    || denoise_rgba_with_threads(&mut band, 8),
                 ))
             } else {
                 println!("{label} denoise_rgba: skipped（band_long {band_long} ≥ 2×target_long）");
@@ -914,10 +1045,16 @@ mod bench {
                 },
             );
 
-            // 交叉核对 + CPU-1 占比读数（seg_sum 吃并行重采样——生产口径；
-            // 顺序 resize_mean 只是 A/B 对照，不参与求和）
+            // 交叉核对 + 生产口径占比读数（seg_sum 吃并行去噪与并行重采样
+            // ——生产口径；串行段只是 A/B 对照，不参与求和）
             let denoise_ms = denoise_mean.unwrap_or(0.0);
             let seg_sum = crop_mean + denoise_ms + parallel_resize_mean + sharpen_mean;
+            if let (Some(serial), Some(par)) = (denoise_serial_mean, denoise_mean) {
+                println!(
+                    "A/B 去噪：串行 {serial:.1}ms vs 并行 N=8 {par:.1}ms（{:+.1}%，负值为并行更快）",
+                    (par - serial) / serial * 100.0,
+                );
+            }
             println!(
                 "A/B 重采样：顺序 {resize_mean:.1}ms vs 并行 {parallel_resize_mean:.1}ms（{:+.1}%，负值为并行更快）",
                 (parallel_resize_mean - resize_mean) / resize_mean * 100.0,
