@@ -18,11 +18,10 @@ fn providers() -> &'static [Box<dyn MediaProvider>] {
     PROVIDERS.get().expect("media providers not registered")
 }
 
-#[allow(clippy::borrowed_box)]
 fn provider_can_read(
     path: &Path,
     required_features: MediaProviderFeatures,
-    provider: &Box<dyn MediaProvider>,
+    provider: &dyn MediaProvider,
 ) -> anyhow::Result<bool> {
     // mime-type 更可靠，但 Windows 上取 mime-type 太慢，
     // 所以现在只看扩展名
@@ -40,7 +39,7 @@ fn provider_can_read(
 
 pub fn can_be_read(path: &Path, required_features: MediaProviderFeatures) -> anyhow::Result<bool> {
     for provider in providers() {
-        if provider_can_read(path, required_features, provider)? {
+        if provider_can_read(path, required_features, provider.as_ref())? {
             return Ok(true);
         }
     }
@@ -55,7 +54,7 @@ pub fn try_open_media(
     let mut last_error = None;
 
     for provider in providers() {
-        if provider_can_read(path, required_features, provider)? {
+        if provider_can_read(path, required_features, provider.as_ref())? {
             let file = File::open(path)?;
             match provider.open(file, path.extension()) {
                 Ok(stream) => return Ok(Some(stream)),

@@ -77,6 +77,8 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
 | — | 歌单位置密度不变量的跨路径属性测试 | 数据库层无 `UNIQUE(position)`（批量平移中间态瞬时同位，约束加不上），无洞无重号只靠相对算术维持，而五条写路径（单条/批量追加含目标位、单条改位、单删、批量删）各自独立维护；既有测试全是单路径定点断言 | **done** `ac240b2`：确定性 LCG 走 80 步混合操作，每步断言位置为无洞无重号的连续区间且行序 = 模型序 |
 | — | env 开关名字归一 + 台账门禁 | 22 个名字里两个不带 `MELIORA_` 前缀（`DEVICE_PROVIDER`、`HB_DUMMY_*`——后者是前身项目 hummingbird 的遗留前缀），且 `DEVICE_PROVIDER` 是**生产**开关却未登记台账 | **done**：`MELIORA_DEVICE_PROVIDER` / `MELIORA_DUMMY_*`，由 `env-doc` 门禁锁死双向一致 |
+| — | 图片缓存清扫（pending 清理 / 卡死超时 / 退出）零测试 | 与音频缓存同型的三条清扫契约只有音频侧有测试：图片侧改坏 `Backdrop` 退役路径或卡死阈值，行为只能靠肉眼 | **done** `c1e7f56`：清扫函数改成可注入 `now`/`is_present`/注入「从不完成」，三条测试固定清扫契约，见 §6 |
+| — | 列 `ident` 反查是三份平行清单 | `AlbumColumn`/`TrackColumn`/`ArtistColumn` 各自手写 `ident -> 变体` match，与同 impl 的 `ident()`、`all_columns()` 共三份；新增变体漏一处 = 设置静默丢失或可见性菜单遗漏该列 | **done** `6144bb6`：`from_ident` 改为 trait 默认实现（从 `all_columns()` 扫查），三个 match 删除；既有 `table_columns_use_stable_persistence_keys` 直接验证该默认实现 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -200,6 +202,8 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   撒 `px(12.0)` 字面量。因此**死码扫描在本模块天然静音**——`SPACE_MD/XL/2XL`
   零引用不等于可删（同上文 §2 的令牌梯条目，两处口径一致）。
 
+`#[allow(clippy::*)]` 本仓（vendor 之外）共 25 处，已逐一过目：builder 式长参数（`too_many_arguments`）、多列元组返回（`type_complexity`）、按声道下标循环（`needless_range_loop`）属结构性必要；`let_underscore_future` 两处（`crates/meliora-ui-core/src/components/table.rs:83`、`src/ui/library/playlist_view.rs:155`）是刻意「丢弃 `JoinHandle` 即脱离托管」，已有注释；`borrowed_box` 一处（`crates/meliora-core/src/media/lookup_table.rs`）**无必要**，参数改 `&dyn MediaProvider` 后 allow 删除。生产代码 `todo!`/`unimplemented!` 零处。
+
 ## 4. 运行时开关（env）
 
 以前要回答「有哪些开关」得在四个 crate 里 grep `MELIORA_`——这张表是唯一权威列表，
@@ -257,6 +261,8 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 队列任意变更后：`queue_next <= len`、洗牌镜像与队列等长且同批 uid、队列内 uid 唯一 | `crates/meliora-playback/src/thread/queue_manager.rs` | `cursor_index` 用 `checked_sub` 静默吸收越界，所以「停止（0）」与「越界」位级不可区分；重复 uid 让行永不刷新（无 panic 无日志） |
 | LRU 序恒为缓存键的一个排列：等长、不超容量、命中后键在最前、无幽灵键 | `crates/meliora-ui-core/src/caching.rs`（`LruOrder`） | 冷命中重排只 `push_front` 忘了 `remove` ⇒ 序长 > 容量 ⇒ 下次逐出弹掉重复键，再命中时 `expect` 在 release 下 panic（崩溃不是静默） |
 | 歌单 `position` 恒为一段无洞无重号的连续整数区间，行序 = 模型序（五条写路径交错 80 步） | `crates/meliora-library/src/db/tests.rs`（`mixed_playlist_mutations_...`） | 批量追加块算错偏移（`new_position + offset`）或 renumber 漏掉一段 ⇒ 位置出现洞/重号：歌单行序静默错乱，无 panic 无日志 |
+| 缓存清扫契约：正常项清 `pending`、卡死项超时作废、退出时全量清 `pending` 且逐出 `Backdrop` | `crates/meliora-ui-core/src/components/managed_image.rs`（三条清扫测试） | 清扫漏掉某形态 ⇒ `funnel_pending` 单调爬升（`[mem]` 探针里看得见，但 UI 只表现为内存不回落，无错误路径） |
+| 列持久化键三向一致：`ident()` 字符集/唯一性、`all_columns()` 全集、`from_ident()` round-trip（三个表） | `src/ui/library_table.rs`（`table_columns_use_stable_persistence_keys`） | 新变体漏进 `all_columns()` ⇒ 可见性菜单静默少一列；`ident` 改字 ⇒ 用户列宽/列序/排序静默重置 |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
