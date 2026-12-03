@@ -35,6 +35,22 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
 反证（2026-12-04，7/7 通过）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
+### 验证面陷阱（跑验证命令前先看这里，避免把噪声当回归）
+
+- **`-p meliora-core --features kugou` 是无效面**：`open_http_media` 一族在
+  `online_sources` 门控下，member 单独构建会报 E0425（2026-12-04 实测）。带
+  feature 的 member 验证必须经根转发——`--workspace --features kugou` 会把
+  `meliora-core/online_sources` 一并打开（AGENTS.md 2026-11-29 第 5 条已记）。
+- **冷 feature 指纹上的 `tr!` 假失败**：workspace + `alloc-guard` 首次构建时
+  `meliora-core` 报 17 个 `proc macro panicked`（全是 `KUGOU_IMPORT_*` 键的
+  "missing definition"），随后任何一次成功构建把 member 片段重新生成、再跑
+  **同一条命令** → 零错误（`846 passed / 31 ignored`）。判读口径：这是 i18n 片段
+  生成顺序的噪声，重跑即消失就不要改代码；重跑仍红才是真缺键。
+- **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
+- **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
+- **健基线**（1.100.1，2026-12-04 实测）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
+  = 846 passed / 31 ignored / 0 failed（八个测试二进制）。
+
 ## 2. 优化任务池
 
 | 优先级 | 事项 | 证据 | 状态 |
@@ -57,6 +73,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | — | 四道恒不触发的 `debug_assert` | `mix.rs:67/133/134`、`cpal.rs:625`、`managed_image.rs:177`、`slider.rs:350/356`（本仓只有 release 构建） | **done** `3dbd859`，并由门禁规则 7 锁死 |
 | — | LRU 序与缓存条目会失步且零测试 | `caching.rs` 195 行、`expect` 两处、无 gpui 测试基座 | **done** `8604847`：序与容量记账抽成纯代数 `LruOrder`，xorshift64 随机流×四容量×500 步压不变量 |
 | P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
+| — | 歌单位置密度不变量的跨路径属性测试 | 数据库层无 `UNIQUE(position)`（批量平移中间态瞬时同位，约束加不上），无洞无重号只靠相对算术维持，而五条写路径（单条/批量追加含目标位、单条改位、单删、批量删）各自独立维护；既有测试全是单路径定点断言 | **done** `ac240b2`：确定性 LCG 走 80 步混合操作，每步断言位置为无洞无重号的连续区间且行序 = 模型序 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -95,6 +112,17 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   与 `pub` 结构体字段里，bin 经字段路径消费（`manager.state.is_dragging`），
   类型名不出现在调用点——**只 grep 名字会把它们误判成死代码**，降级还会撞
   E0446 / private-in-public。已收窄的 27 项见 `f46ca89` 提交说明。
+- **`queries/` 零孤儿、零共享**：186 条 `include_str!` 的 SQL 文件全部有调用方，且每条文件恰好一个消费者——「文件即查询」这层没有平行实现。生产代码里内联的 `SELECT/INSERT/UPDATE`
+  按归一化（小写 + 折叠空白）分组后跨文件重复只出现在 `#[cfg(test)]` 造数路径，不要为“SQL 重复”立项。
+- **642 个测试函数里无 assertion 的只有 2 处**：都是 `..._does_not_panic` 的概念型测试（“不 panic
+  即通过”就是被测契约），保留。扫这类缺口时务必排除 `crates/*/tests/` 集成目录与 `#[ignore]` 基准。
+- **ui-core → playback 的耦合已量过，不拆**：ui-core 只有 6 个文件引用 playback，且都只要队列/播放镜像的
+  **读取**；把 `queue.rs` 的纯数据类型下沉 core 的前提是拆掉 queue_metadata 旁表（元数据宿主已定为
+  ui-core），拆完会出现两处都能构造队列类型 → 违反 SSOT。AGENTS 已记的「不为拆而推翻旁表架构」维持。
+- **两份图片缓存清扫保留两份、语义已统一**：HTTP 封面（`crates/meliora-core/src/media/http_source.rs`）
+  与音频缓存（`crates/meliora-core/src/media/audio_cache.rs`）各有自己的 `sweep()`（同为 1 分钟 tick 驱动），
+  跨 tick 的删除判定已抽成 `is_stale` 一份；`min_age` 是保存时长宽限、`ttl` 从 `COVER_CACHE_TTL`/
+  `AUDIO_CACHE_TTL` 起算。两份 `sweep` 保留的理由是缓存目录与键空间不同而不是逻辑不同。
 - **`scan/artist_match.rs` 的 bench `println!` 随 `pub mod` 进 release**：
   仅 `#[ignore]` 探针使用，输出 3 行；改成 `#[cfg(test)]` 需要连带调整
   `pub mod` 的可见面，收益仅几 KB，暂不动。
@@ -219,6 +247,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 大小写折叠的字节变体与字符变体在边界输入上等价 | `crates/meliora-library/src/scan/fs_case.rs` | 分量边界从「`/` 或 `\`」改成只认 `/`：Windows 反斜杠路径的定向重扫静默退化 |
 | 队列任意变更后：`queue_next <= len`、洗牌镜像与队列等长且同批 uid、队列内 uid 唯一 | `crates/meliora-playback/src/thread/queue_manager.rs` | `cursor_index` 用 `checked_sub` 静默吸收越界，所以「停止（0）」与「越界」位级不可区分；重复 uid 让行永不刷新（无 panic 无日志） |
 | LRU 序恒为缓存键的一个排列：等长、不超容量、命中后键在最前、无幽灵键 | `crates/meliora-ui-core/src/caching.rs`（`LruOrder`） | 冷命中重排只 `push_front` 忘了 `remove` ⇒ 序长 > 容量 ⇒ 下次逐出弹掉重复键，再命中时 `expect` 在 release 下 panic（崩溃不是静默） |
+| 歌单 `position` 恒为一段无洞无重号的连续整数区间，行序 = 模型序（五条写路径交错 80 步） | `crates/meliora-library/src/db/tests.rs`（`mixed_playlist_mutations_...`） | 批量追加块算错偏移（`new_position + offset`）或 renumber 漏掉一段 ⇒ 位置出现洞/重号：歌单行序静默错乱，无 panic 无日志 |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
