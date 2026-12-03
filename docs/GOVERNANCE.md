@@ -109,6 +109,23 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   `settings/kugou.rs:35-36`（资料拉取，固定 10s 上钳 3 次）。退避形状、阈值与
   执行器（同步 / `background_executor` / tokio）都不同，通用化需引入 trait +
   执行器注入，而每处正文只有 10 行左右——Deletion Test 判定放弃。
+- **凭据泄漏渠道已堵在源头**：`KugouError::Http` 的 `From<zed_reqwest::Error>` 走
+  `error.without_url()`（`crates/meliora-core/src/kugou/client.rs:93`）——reqwest 的
+  Display 默认会把带 token 的完整 query 写进日志；同样是 `http_source.rs:571/573/669/671`
+  的四个错误点。**新增任何把网络错误写日志/toast 的路径都靠 `without_url` 背书**；
+  直接拼 `{url}` 的日志点另有 `meliora_core::media::redact_media_path`
+  （`crates/meliora-core/src/media.rs:116`）兑底。默认过滤器是 `info`，
+  非调试场景本来也不会写出 debug 行。
+- **`track_key` 的 `kugou:{mix_song_id}` 字符串只有一个生产者**
+  （`crates/meliora-core/src/online_sources/mod.rs:146`），全库没有第二个
+  `starts_with("kugou:")` 式的散落解析——stats 库里的键是纯对比不解析。
+- **`StorageData` 持久化字段集已被逐字段查杀**：`src/ui/storage.rs:175
+  save_and_load_roundtrip_preserves_valid_data` 逐个字段断言（含 table_settings /
+  split_fractions / window_information），加上整个结构走 derive，新增字段不可能
+  只改一半。**不要用“自动 round-trip”去替换它**（现在的形态在字段遗漏时报错更早）。
+- **性能轴本轮零发现（不立项）**：扫了全库 `contains(&…)/iter().any()` 类线性查找
+  102 处，热路径（render / 列表行构建）上未发现 O(n²)；命中集中在 `on_action`
+  处理器与 HashSet 查词，规模均有界。按 AGENTS 「无 profiling 数据不优化」，不动作。
 
 ## 4. 运行时开关（env）
 
