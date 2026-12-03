@@ -161,31 +161,12 @@ pub fn reveal_path_for_file_manager(path: &Path, cx: &mut App) {
     }
 }
 
-/// 把秒数拆成 (时, 分, 秒)；负输入钳位到零。
-fn split_duration(secs: i64) -> (i64, i64, i64) {
-    let secs = secs.max(0);
-    (secs / 3_600, (secs % 3_600) / 60, secs % 60)
-}
-
-/// 紧凑时长格式：不足 1 小时为 "m:ss"（如 "2:22"、"0:45"），达到 1 小时为 "h:mm:ss"（如 "1:02:03"）。
-/// 直接复用 [`format_duration`]，保证全 app（播放队列等）时长显示一致。
-pub fn format_duration_compact(secs: i64) -> String {
-    format_duration(secs, false)
-}
-
-/// 时长格式：达到 1 小时为 "h:mm:ss"；不足 1 小时为 "m:ss"，`pad_minutes` 为
-/// true 时分钟补零成 "mm:ss"。
-pub fn format_duration(secs: i64, pad_minutes: bool) -> String {
-    let (hours, minutes, seconds) = split_duration(secs);
-
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else if pad_minutes {
-        format!("{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
-}
+/// 时长文本的唯一实现在 `meliora_core::duration`：酷狗在线源（core 层）也要格式化
+/// 时长，而 core 不能反向依赖 ui-core——两边各写一份等价实现就是两个界面显示不同
+/// 格式的起点。这里只转发，既有调用路径不变。
+pub use meliora_core::duration::{
+    format as format_duration, format_compact as format_duration_compact,
+};
 
 /// 共用跳转定位闸门（scrubber）：只有在曲目真的已加载（`duration_ms > 0`）且播放
 /// 未停止时，才跳到当前曲目 `duration_ms`（换算成秒）的 `fraction` 处。播放栏

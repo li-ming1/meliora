@@ -35,6 +35,7 @@ pub static MIMALLOC_PAGE_RESET_APPLIED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 pub mod devices;
+pub mod duration;
 pub mod media;
 pub mod paths;
 pub mod render_tally;

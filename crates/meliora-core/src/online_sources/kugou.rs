@@ -16,24 +16,9 @@ use gpui::SharedString;
 use serde_json::Value;
 
 use super::stream_registry::{STREAM_MAP_CAP, StreamMapPersistence};
+use crate::duration::format as format_duration;
 use crate::kugou;
 use crate::sync::RecoveredRwLock;
-
-/// 把秒数格式化为 "m:ss" / "mm:ss" / "h:mm:ss"，与 `ui::util::format_duration` 一致。
-/// `online_sources` 禁止反向依赖 `crate::ui`，故此处保留纯格式化逻辑。
-fn format_duration_text(secs: i64, pad_minutes: bool) -> String {
-    let secs = secs.max(0);
-    let hours = secs / 3_600;
-    let minutes = (secs % 3_600) / 60;
-    let seconds = secs % 60;
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else if pad_minutes {
-        format!("{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
-}
 
 /// 在后台解析或构造 `KugouTrackInfo` 时一次性算好的列表展示文本，避免渲染热路径
 /// 每帧为每个可见行重复 `format!` 分配。
@@ -48,12 +33,12 @@ struct PrecomputedTrackDisplay {
 impl PrecomputedTrackDisplay {
     fn new(artist: &SharedString, album: &SharedString, duration: i64) -> Self {
         let secs = duration.max(0);
-        let duration_compact: SharedString = format_duration_text(secs, false).into();
+        let duration_compact: SharedString = format_duration(secs, false).into();
         // 达到 1 小时或分钟已占两位时补零版与紧凑版完全相同，直接复用同一个 SharedString。
         let duration_padded = if secs >= 600 {
             duration_compact.clone()
         } else {
-            format_duration_text(secs, true).into()
+            format_duration(secs, true).into()
         };
         let artist_album = (!artist.is_empty() && !album.is_empty())
             .then(|| SharedString::from(format!("{artist} · {album}")));
