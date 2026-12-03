@@ -529,6 +529,15 @@ mod bench {
         assert!(folded_starts_with_byte("/music/x", "/"));
     }
 
+    /// 把 `verify_edge_cases` 也叫进门禁：它原本只被 `#[ignore]` 的计时基准
+    /// 调用，于是字节变体与字符变体的等价性（唯一 oracle 是 `folded_starts_with`）
+    /// 在 CI 里从来没人验。反例：把分量边界从“`/` 或 `\\`”改成只认 `/`
+    /// 后，所有 Windows 反斜杠路径的定向重扫会静默退化。
+    #[test]
+    fn fold_matching_byte_variant_agrees_on_edge_cases() {
+        verify_edge_cases();
+    }
+
     #[test]
     #[ignore = "timing report, run with --ignored --nocapture"]
     fn report_folded_prefix_match_costs() {

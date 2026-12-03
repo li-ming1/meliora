@@ -831,6 +831,53 @@ mod tests {
         out
     }
 
+    /// 不变量：任意布局对的每一输出行 `Σ|w| ≤ 1`，所以满幅输入永不削顶。
+    /// 反例形态：给某个转换新加一条不经 `SURROUND_ATTENUATION` 的行（如 7.1→mono
+    /// 直接全 1.0 相加）会让行和到 5.5——单对测试捕捉不到，必须穷举布局对。
+    #[test]
+    fn every_layout_pair_normalizes_to_unit_row_sums() {
+        let mut layouts: Vec<ChannelLayout> = (0..=8)
+            .map(ChannelLayout::from_count_canonical)
+            .collect();
+        layouts.extend((0..=8).map(ChannelLayout::Discrete));
+        for src in &layouts {
+            for dst in &layouts {
+                for lfe_to_stereo in [false, true] {
+                    for surround_attenuation in [0.0, 0.5, SURROUND_ATTENUATION] {
+                        let opts = MixOptions {
+                            lfe_to_stereo,
+                            surround_attenuation,
+                        };
+                        let m = MixMatrix::build(src, dst, opts);
+                        let at = format!("{src:?} -> {dst:?} opts={opts:?}");
+                        assert_eq!(m.in_channels(), src.count(), "{at}");
+                        assert_eq!(m.out_channels(), dst.count(), "{at}");
+                        for (row_index, row) in m.rows().iter().enumerate() {
+                            let sum: f64 = row.iter().map(|w| w.abs()).sum();
+                            assert!(sum <= 1.0 + 1e-12, "{at}: 行 {row_index} 权重和为 {sum}");
+                        }
+                        let input = vec![1.0; m.in_channels()];
+                        for (index, sample) in mix_frame(&m, &input).into_iter().enumerate() {
+                            assert!(sample.abs() <= 1.0 + 1e-12, "{at}: 输出 {index} = {sample}");
+                        }
+                        // taps 必须与 rows 的非零集合逐位一致（稀疏快路径的契约）
+                        for (row, taps) in m.rows().iter().zip(&m.taps) {
+                            let from_rows: Vec<usize> = row
+                                .iter()
+                                .enumerate()
+                                .filter(|&(_, &w)| w != 0.0)
+                                .map(|(j, _)| j)
+                                .collect();
+                            let from_taps: Vec<usize> =
+                                taps.iter().map(|&(j, _)| usize::from(j)).collect();
+                            assert_eq!(from_rows, from_taps, "{at}: taps 与 rows 不一致");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn run_process(mixer: &mut ChannelMixer, input: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
         use crate::media::pipeline::ChannelBuffers;
 

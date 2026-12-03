@@ -1612,6 +1612,101 @@ mod tests {
         }
     }
 
+    /// 三条结构性不变量必须在每次队列变更后成立。这是把已修过的洗牌镜像失同步
+    /// （`unshuffle_locates_refreshed_current_item_in_mirror` 那一族）变成属性检查：
+    /// `cursor_index` 用 `checked_sub(1).filter(< len)` 静默吸收越界，所以「停止（0）」
+    /// 与「越界（> len）」在位级不可区分，只有这里的断言能抓到漏 clamp 的变更路径。
+    #[test]
+    fn random_queue_operations_preserve_queue_invariants() {
+        fn check(manager: &QueueManager, at: &str) {
+            let state = snapshot(manager);
+            let len = state.queue.len();
+            let where_ = format!("{at}: queue_next={} len={len}", state.queue_next);
+            assert!(state.queue_next <= len, "{where_}: 光标越界");
+            assert_eq!(
+                QueueManager::cursor_index(len, state.queue_next).is_some(),
+                state.queue_next > 0,
+                "{where_}: 光标与 cursor_index 不一致"
+            );
+            if state.shuffle {
+                assert_eq!(
+                    state.original_queue.len(),
+                    len,
+                    "{where_}: 洗牌镜像与队列不等长"
+                );
+                let mut queue_uids: Vec<u64> = state.queue.iter().map(|i| i.uid()).collect();
+                let mut mirror_uids: Vec<u64> =
+                    state.original_queue.iter().map(|i| i.uid()).collect();
+                queue_uids.sort_unstable();
+                mirror_uids.sort_unstable();
+                assert_eq!(queue_uids, mirror_uids, "{where_}: 镜像不是队列的排列");
+            }
+            // 重复的 uid 会让 QueueMetadataStore 与 views_model 把两行折叠成一份
+            // （某行永不刷新、元数据串台），无 panic 无日志。
+            let uids: Vec<u64> = state.queue.iter().map(|i| i.uid()).collect();
+            let mut sorted = uids.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(uids.len(), sorted.len(), "{where_}: 队列内 uid 重复");
+        }
+
+        let mut manager = manager_with_queue((0..5).map(item).collect());
+        let mut seed: u64 = 0x5eed_1234;
+        fn pick(seed: &mut u64, bound: usize) -> usize {
+            *seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            if bound == 0 {
+                0
+            } else {
+                ((*seed >> 33) as usize) % bound
+            }
+        }
+        for step in 0..300 {
+            let a = pick(&mut seed, manager.len());
+            let b = pick(&mut seed, manager.len());
+            let op = match pick(&mut seed, 9) {
+                0 => {
+                    manager.next(true);
+                    "next"
+                }
+                1 => {
+                    manager.previous();
+                    "previous"
+                }
+                2 => {
+                    manager.dequeue(a);
+                    "dequeue"
+                }
+                3 => {
+                    manager.move_item(a, b);
+                    "move_item"
+                }
+                4 => {
+                    manager.insert_item(a, item(1_000 + step as i64));
+                    "insert_item"
+                }
+                5 => {
+                    manager.toggle_shuffle();
+                    "toggle_shuffle"
+                }
+                6 => {
+                    manager.jump(a);
+                    "jump"
+                }
+                7 => {
+                    manager.undo_last_action();
+                    "undo"
+                }
+                _ => {
+                    manager.clear(step % 2 == 0);
+                    "clear"
+                }
+            };
+            check(&manager, &format!("step {step} ({op})"));
+        }
+    }
+
     /// 在线条目夹具：路径用 http 流 URL（path_playable 对 http(s) 免存在检查，
     /// 本地路径夹具在 Windows 上不可播会让 jump 断言翻车），刷新后的 URL 也用
     /// http 形态贴近真实写回。
