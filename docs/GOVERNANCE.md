@@ -49,6 +49,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | — | EQ 双二阶系数域下限钳位 | 采样率低于 `MIN_FREQUENCY/0.45` 时 `omega >= pi` ⇒ `a2 >= 1`，极点落在单位圆上 | **done** `3f66067`，测试扫描全定义域 |
 | — | 两处静默失败收口 | `PrefetchSource` seek 失败被 `let _` 吞（位置谎报）＋酷狗下载坏文件删不掉时不隔离 | **done** `7ed954a` |
 | — | `file_logging_failure_falls_back_to_stderr_only` 与实现矛盾 | 断言 `is_none()`，但临时目录回退分支恒返回 `Some` | **done** `75a4026`：测试固化旧契约，不是行为回归 |
+| — | 退出尾笔被 `detach` 后无人等待 | `on_app_quit` 把 storage.save + 统计 + 日志 flush 丢进后台执行器，`main` 以 `app::run()` 收尾即返回 | **done** `a229f93`：双原子量 + `wait_for_exit_flush`（5ms 步进，上限 500ms） |
+| — | 新设备流上音量/ReplayGain 恢复失败无声 | `device_controller.rs` 的 `.ok()`：换设备后音量可能停满幅而日志无痕迹 | **done** `2abbbff`：改 `warn!` |
+| P4 | 托盘动作 `let _ = handle.update(...)` 四处 | `src/tray.rs:161/349/367/373`：闭包只有 `note_window`/显隐标记，失败退化为菜单标签不准，无数据损失 | **todo，不值得改**：加日志反而在壳事件热路径上多一次格式化 |
+| P4 | 扫描事件送不出时仍无限等用户决定 | `crates/meliora-library/src/scan/control.rs:226`：等待本身是 UI 驱动的手动确认流程，改它要重设计交互 | **todo，需交互裁决**（非纯技术债） |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
