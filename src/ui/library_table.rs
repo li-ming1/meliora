@@ -1057,7 +1057,10 @@ impl TableData<ArtistColumn> for ArtistWithCounts {
 
 #[cfg(test)]
 mod tests {
-    use super::{album_release_date_format, parse_album_release_date};
+    use super::{
+        AlbumColumn, ArtistColumn, TrackColumn, album_release_date_format, parse_album_release_date,
+    };
+    use crate::ui::components::table::table_data::Column;
     use chrono::{TimeZone, Utc};
     use meliora_library::types::{
         DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH, DBString,
@@ -1116,6 +1119,49 @@ mod tests {
 
         // GridItem 消费 get_full_image_key：网格卡片使用全尺寸封面键 + 256px 受界解码
         assert_eq!(album.get_full_image_key(), Some(ManagedImageKey::Album(42)));
+    }
+
+    /// 列持久化键契约（AGENTS 10-31 契约 3）：列宽/列序/排序一律以 `ident` 为键，
+    /// 本地化显示名（`get_column_name`）绝不参与——否则切界面语言即静默重置整表
+    /// 设置。三条断言对应三种真实翻车：键重复（两列共用一个槽位）、ident 与
+    /// from_ident 不成对（设置加载静默丢列）、键并非稳定标识（含空白或非小写
+    /// ASCII 说明它来自 tr! 显示名）。
+    fn assert_column_ident_contract<C: Column + 'static>() {
+        let all = C::all_columns();
+        assert!(
+            !all.is_empty(),
+            "{} 的 all_columns 为空",
+            std::any::type_name::<C>()
+        );
+        for (i, column) in all.iter().enumerate() {
+            let ident = column.ident();
+            assert!(
+                !ident.is_empty()
+                    && ident
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+                "{column:?} 的 ident 不是稳定键：{ident:?}"
+            );
+            for other in &all[i + 1..] {
+                assert_ne!(
+                    ident,
+                    other.ident(),
+                    "{column:?} 与 {other:?} 共用 ident {ident:?}"
+                );
+            }
+            assert_eq!(
+                C::from_ident(ident),
+                Some(*column),
+                "{ident:?} 无法反解回 {column:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn table_columns_use_stable_persistence_keys() {
+        assert_column_ident_contract::<AlbumColumn>();
+        assert_column_ident_contract::<TrackColumn>();
+        assert_column_ident_contract::<ArtistColumn>();
     }
 }
 
