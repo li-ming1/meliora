@@ -40,20 +40,38 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
 | — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 6 条规则 |
-| P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo**：低成本实验＝把默认串补到裸引用处（AGENTS.md 的既定补救形态），需一次构建槽位观察告警是否消失 |
-| P3 | 七语言词条缺口 56-60% | en/zh-CN 450/450，cs/de/es/fi/ja/sk/vi 仅 181-238 键（AGENTS.md 已量化） | **blocked：产品裁决**（人工翻译 250 键×7 / 裁掉不完整语言 / 维持现状）。运行时回退链已验证安全，不做机器翻译 |
+| P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-04 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
+| P4 | `finish_drag_move` 队列/歌单两份逐字节等价实现 | `src/ui/queue.rs:1769` ↔ `src/ui/library/playlist_view.rs:674`，19 行完全一致（差异只有 `Self` 与 `cx.notify` 的上下文类型） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
+| P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |
 | P4 | B6+ UI 视图下沉（bin 43k 行） | AGENTS.md §B6+ 已定顺序与红线（immersive/queue 最后碰） | **todo，等真实痛点**——不属于本轮 |
+| P3 | 七语言词条缺口 56-60% | en/zh-CN 450/450，cs/de/es/fi/ja/sk/vi 仅 181-238 键（AGENTS.md 已量化） | **blocked：产品裁决**（人工翻译 250 键×7 / 裁掉不完整语言 / 维持现状）。运行时回退链已验证安全（缺键回落 en，不裸键名），不做机器翻译 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
-- **`Box::leak` 4 处**：`src/ui/command_palette.rs:300-301` 是内建命令表的一次性
-  `&'static str`（源码有注释说明，集合有界）；另两处
-  `crates/meliora-core/src/online_sources/stream_registry.rs:197,234` 是测试
-  fixture。均非泄漏债。
-- **`unsafe` 90 处 / `// SAFETY` 9 条**：不做批量补注释——那是 81 处纯噪声
+- **`println!`/`eprintln!` 129/14 处**：绝大多数在 `#[cfg(test)]` 与 `build.rs`
+  的一次性输出里；不做门禁（分类成本 > 收益）。生产侧 4 处全在启动/CLI 路径
+  （`src/main.rs:1175`、`src/ui/app.rs:1283/1287/1291`），合法。
+- **`Box::leak` 4 处**：`src/ui/command_palette.rs:300-301` 是 `load_builtin_commands`
+  里 `build_action` 要求的 `&'static str`——该函数每进程只调用一次
+  （`command_palette.rs:369`），约 30 条内建命令 × 2 个字符串，一次性有界；
+  另两处 `crates/meliora-core/src/online_sources/stream_registry.rs:197,234` 是
+  `#[test]` fixture。均非泄漏债。
+- **`stats.rs:120 fmt_duration` 第三份时长格式化**：输出形态与
+  `meliora_core::duration` 不同（`1.5 h` / `12 min`，走 `tr!`），只共享 h/m/s
+  拆分算术；合并会把两种产品口径塞进一个函数，故保留。
+- **「孤儿 pub」清单里有一半是真接口**：`ClearOutcome`、`EdgeScrollConfig`、
+  `DragDropState`、`KnobPrepaint`、`ImageReady` 分别出现在 `pub fn` 返回类型
+  与 `pub` 结构体字段里，bin 经字段路径消费（`manager.state.is_dragging`），
+  类型名不出现在调用点——**只 grep 名字会把它们误判成死代码**，降级还会撞
+  E0446 / private-in-public。已收窄的 27 项见 `f46ca89` 提交说明。
+- **`scan/artist_match.rs` 的 bench `println!` 随 `pub mod` 进 release**：
+  仅 `#[ignore]` 探针使用，输出 3 行；改成 `#[cfg(test)]` 需要连带调整
+  `pub mod` 的可见面，收益仅几 KB，暂不动。
+- **`unsafe` 122 处 / `// SAFETY` 9 条**：不做批量补注释——那是百余处纯噪声
   churn（多数是 Win32 FFI 的一行包装，契约在 `tray/*` 与 `desktop_lyrics` 的
   模块文档里）。**不设门禁**，理由记录在此，避免下一轮重复提议。
-- **行级冗余**：34 轮审计已吃干净（AGENTS.md 明示"本仓无行级冗余"），不再做
-  全库克隆检测。
-- **`println!`/`eprintln!` 129/14 处**：绝大多数在 `#[cfg(test)]` 与 `build.rs`
-  的一次性输出里；不做门禁（分类成本 > 收益）。
+- **行级冗余**：34 轮审计已吃干净（AGENTS.md 明示「本仓无行级冗余」），不再做
+  全库克隆检测。本轮只处理了「同一语义跨层两份实现」这一类（时长格式化、
+  缓存清理单飞闸）；同族内的结构性相似（`kugou_playlists↔kugou_ranks`）不动。
+- **`todo!`/`unimplemented!` 生产零处**：`no-placeholders` 规则已锁死，无需再查。
+
