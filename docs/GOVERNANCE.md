@@ -54,9 +54,17 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | — | 新设备流上音量/ReplayGain 恢复失败无声 | `device_controller.rs` 的 `.ok()`：换设备后音量可能停满幅而日志无痕迹 | **done** `2abbbff`：改 `warn!` |
 | P4 | 托盘动作 `let _ = handle.update(...)` 四处 | `src/tray.rs:161/349/367/373`：闭包只有 `note_window`/显隐标记，失败退化为菜单标签不准，无数据损失 | **todo，不值得改**：加日志反而在壳事件热路径上多一次格式化 |
 | P4 | 扫描事件送不出时仍无限等用户决定 | `crates/meliora-library/src/scan/control.rs:226`：等待本身是 UI 驱动的手动确认流程，改它要重设计交互 | **todo，需交互裁决**（非纯技术债） |
+| — | 四道恒不触发的 `debug_assert` | `mix.rs:67/133/134`、`cpal.rs:625`、`managed_image.rs:177`、`slider.rs:350/356`（本仓只有 release 构建） | **done** `3dbd859`，并由门禁规则 7 锁死 |
+| — | LRU 序与缓存条目会失步且零测试 | `caching.rs` 195 行、`expect` 两处、无 gpui 测试基座 | **done** `8604847`：序与容量记账抽成纯代数 `LruOrder`，xorshift64 随机流×四容量×500 步压不变量 |
+| P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **单表达式转发扫出 34 处，全部是惯例而非浅模块**：`checkbox()`/`modal()`/
+  `resizable()`/`header()`/`window_chrome()` 是 gpui 组件构造函数（设计系统统一
+  形态），`paths::migrate_legacy_*` 是两个入口落同一参数化实现的 SSOT，
+  `dummy::get_*` 是测试旋钮的 env 解析，其余是静态量存取器。**不要再为
+  「消除转发层」扫这一族**——`pub fn x() -> X::new(..)` 是可读性投资，不是熵。
 - **会话恢复的游标越界（曾疑为缺陷，已实证不是）**：`QueueManager::new`
   用 `session_queue_position.filter(|p| *p < queue_len)` 再 `+1` 作 `queue_next`，
   因此配置里残留的越界 `queue_position` 在构造期就被丢掉，不会把光标卡在
@@ -210,6 +218,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 双二阶极点恒在单位圆内、幅频响应处处有限（5 种滤波器×12 采样率×8 频点×5 Q×5 增益×32 个 ω） | `crates/meliora-playback/src/dsp/equalizer.rs` | `omega >= pi` 时 `sin <= 0` ⇒ `alpha < 0` ⇒ `a2 >= 1`（实测 1+2.4e-15，直流累积） |
 | 大小写折叠的字节变体与字符变体在边界输入上等价 | `crates/meliora-library/src/scan/fs_case.rs` | 分量边界从「`/` 或 `\`」改成只认 `/`：Windows 反斜杠路径的定向重扫静默退化 |
 | 队列任意变更后：`queue_next <= len`、洗牌镜像与队列等长且同批 uid、队列内 uid 唯一 | `crates/meliora-playback/src/thread/queue_manager.rs` | `cursor_index` 用 `checked_sub` 静默吸收越界，所以「停止（0）」与「越界」位级不可区分；重复 uid 让行永不刷新（无 panic 无日志） |
+| LRU 序恒为缓存键的一个排列：等长、不超容量、命中后键在最前、无幽灵键 | `crates/meliora-ui-core/src/caching.rs`（`LruOrder`） | 冷命中重排只 `push_front` 忘了 `remove` ⇒ 序长 > 容量 ⇒ 下次逐出弹掉重复键，再命中时 `expect` 在 release 下 panic（崩溃不是静默） |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
