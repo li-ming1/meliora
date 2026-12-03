@@ -52,6 +52,20 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **会话恢复的游标越界（曾疑为缺陷，已实证不是）**：`QueueManager::new`
+  用 `session_queue_position.filter(|p| *p < queue_len)` 再 `+1` 作 `queue_next`，
+  因此配置里残留的越界 `queue_position` 在构造期就被丢掉，不会把光标卡在
+  `cursor_index == None`（表现为「按下一首毫无反应」）。新增恢复路径时保持
+  「在 `new` 里过滤而不是在消费侧判空」这一形态。
+- **EQ 参数边界钳位（不是每个调用点的职责）**：`Biquad::new` 内对
+  `sample_rate/frequency/q/gain` 四个输入全部 `clamp_finite`/`clamp_frequency`
+  后才是公式域，所以界外/NaN 设置不可能传到系数计算（也就不会触发
+  `3f66067` 新增的单位圆断言）。不要再为“导入的 EQ 设置可能越界”加一层箔位——
+  那会变成两处 SSOT。
+- **`#[ignore]` 清点（31 处，无死口）**：除 `kugou/live_tests.rs` 的四个联机/扫码
+  测试外，全部是计时/成本/规模基准（`bench_`/`report_`/`scale_probe`），
+  跑法与裁决口径写在各自 `///` 里。唯一一类“被遗忘的 oracle”已在
+  `c2793ff` 修掉（`verify_edge_cases` 原本只被 ignore 基准调用）。
 - **`println!`/`eprintln!` 129/14 处**：绝大多数在 `#[cfg(test)]` 与 `build.rs`
   的一次性输出里；不做门禁（分类成本 > 收益）。生产侧 4 处全在启动/CLI 路径
   （`src/main.rs:1175`、`src/ui/app.rs:1283/1287/1291`），合法。
