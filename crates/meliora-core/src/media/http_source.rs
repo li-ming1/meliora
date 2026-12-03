@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, LazyLock, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -217,25 +217,13 @@ async fn write_cached_cover(url: &str, bytes: impl AsRef<[u8]> + Send + 'static)
         Ok(())
     });
     if write.await.is_ok() {
-        record_cache_write();
+        super::record_write_and_prune(
+            &CACHE_WRITES_SINCE_PRUNE,
+            &CACHE_PRUNE_RUNNING,
+            IMAGE_CACHE_WRITES_BEFORE_PRUNE,
+            prune_image_cache,
+        );
     }
-}
-
-/// 累计写盘，达到阈值后异步触发一次全量清扫。
-fn record_cache_write() {
-    let writes = CACHE_WRITES_SINCE_PRUNE.fetch_add(1, Ordering::Relaxed) + 1;
-    if writes < IMAGE_CACHE_WRITES_BEFORE_PRUNE {
-        return;
-    }
-    // 已有清扫在跑就直接跳过；清扫结束时计数会被重置。
-    if CACHE_PRUNE_RUNNING.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    crate::RUNTIME.spawn(async {
-        let _ = crate::RUNTIME.spawn_blocking(prune_image_cache).await;
-        CACHE_WRITES_SINCE_PRUNE.store(0, Ordering::Relaxed);
-        CACHE_PRUNE_RUNNING.store(false, Ordering::Relaxed);
-    });
 }
 
 /// 启动时 fire-and-forget 做一次全量清扫（缓存很小时很便宜）。

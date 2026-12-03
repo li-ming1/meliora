@@ -50,7 +50,13 @@ fn arc_point(center: Point<Pixels>, radius: f32, angle: f32) -> Point<Pixels> {
 }
 
 // 把圆弧描成若干 ≤90 度的三次贝塞尔段，角度以弧度计、从 12 点位置顺时针
-pub fn arc_path(builder: &mut PathBuilder, center: Point<Pixels>, radius: f32, from: f32, to: f32) {
+pub(crate) fn arc_path(
+    builder: &mut PathBuilder,
+    center: Point<Pixels>,
+    radius: f32,
+    from: f32,
+    to: f32,
+) {
     let sweep = to - from;
     if sweep.abs() < f32::EPSILON {
         return;

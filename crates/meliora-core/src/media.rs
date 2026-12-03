@@ -1,3 +1,30 @@
+// 音频缓存（audio_cache）与图像缓存（http_source）共用同一条写盘计数闸：累计到
+// 阈值后在阻塞池跑一次有界清扫，跑完重置计数并放开闸。两处曾各写一份逐字节等价
+// 的分支（阈值 / 单飞 / 重置），这种细节分两份就是改一处忘另一处的起点。
+#[cfg(feature = "online_sources")]
+pub(crate) fn record_write_and_prune(
+    writes_since_prune: &'static std::sync::atomic::AtomicU64,
+    prune_running: &'static std::sync::atomic::AtomicBool,
+    threshold: u64,
+    prune: fn(),
+) {
+    use std::sync::atomic::Ordering;
+
+    let writes = writes_since_prune.fetch_add(1, Ordering::Relaxed) + 1;
+    if writes < threshold {
+        return;
+    }
+    // 已有清扫在跑就直接跳过；清扫结束时计数会被重置。
+    if prune_running.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    crate::RUNTIME.spawn(async move {
+        let _ = crate::RUNTIME.spawn_blocking(prune).await;
+        writes_since_prune.store(0, Ordering::Relaxed);
+        prune_running.store(false, Ordering::Relaxed);
+    });
+}
+
 pub mod errors;
 // 在线音源（酷狗）共用的下载 IO 层。
 #[cfg(feature = "online_sources")]

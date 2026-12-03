@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime},
 };
@@ -26,7 +26,7 @@ const AUDIO_CACHE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const AUDIO_CACHE_LOW_WATERMARK_FACTOR: u64 = 9;
 
 /// 触发全量清扫的写盘计数阈值：每累计完成 10 首曲目缓存，触发一次后台淘汰。
-const AUDIO_CACHE_WRITES_BEFORE_PRUNE: usize = 10;
+const AUDIO_CACHE_WRITES_BEFORE_PRUNE: u64 = 10;
 
 /// 缓存条目保活期：30 天未访问的陈旧音频文件将被清除。
 const AUDIO_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -47,7 +47,7 @@ pub fn audio_cache_enabled() -> bool {
 }
 
 /// 距离上次清理后累计完成缓存的写盘计数。
-static CACHE_WRITES_SINCE_PRUNE: AtomicUsize = AtomicUsize::new(0);
+static CACHE_WRITES_SINCE_PRUNE: AtomicU64 = AtomicU64::new(0);
 /// 防止并发重入清扫的原子锁。
 static CACHE_PRUNE_RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -84,7 +84,7 @@ fn take_aborted_download() -> Option<JoinHandle<()>> {
 }
 
 /// 获取音频缓存主目录路径。
-pub fn audio_cache_dir() -> PathBuf {
+pub(crate) fn audio_cache_dir() -> PathBuf {
     crate::paths::data_dir().join(AUDIO_CACHE_DIR)
 }
 
@@ -377,7 +377,12 @@ pub fn spawn_background_cache_task(
             "Successfully cached complete online track in background"
         );
 
-        record_audio_cache_write();
+        super::record_write_and_prune(
+            &CACHE_WRITES_SINCE_PRUNE,
+            &CACHE_PRUNE_RUNNING,
+            AUDIO_CACHE_WRITES_BEFORE_PRUNE,
+            prune_audio_cache,
+        );
     });
 
     if let Ok(mut guard) = ACTIVE_DOWNLOAD.lock() {
@@ -386,23 +391,6 @@ pub fn spawn_background_cache_task(
             tmp_path: active_tmp_path,
         });
     }
-}
-
-/// 累计完成写盘，达到阈值后在后台线程执行一次有界 LRU 清理。
-fn record_audio_cache_write() {
-    let writes = CACHE_WRITES_SINCE_PRUNE.fetch_add(1, Ordering::Relaxed) + 1;
-    if writes < AUDIO_CACHE_WRITES_BEFORE_PRUNE {
-        return;
-    }
-    if CACHE_PRUNE_RUNNING.swap(true, Ordering::Relaxed) {
-        return;
-    }
-
-    crate::RUNTIME.spawn(async {
-        let _ = crate::RUNTIME.spawn_blocking(prune_audio_cache).await;
-        CACHE_WRITES_SINCE_PRUNE.store(0, Ordering::Relaxed);
-        CACHE_PRUNE_RUNNING.store(false, Ordering::Relaxed);
-    });
 }
 
 /// 启动时延迟执行一次后台音频缓存清理（推迟 30s 免抢启动期 IO）。

@@ -151,7 +151,7 @@ pub struct ColumnReorderDrag {
 }
 
 // 表格布局常量
-pub const TABLE_MAX_WIDTH: f32 = 1200.0;
+pub(crate) const TABLE_MAX_WIDTH: f32 = 1200.0;
 /// 版式规则：非全宽模式下把表格/网格最大宽度限制在 `TABLE_MAX_WIDTH` 并保持自然居中，
 /// 消除关闭右侧边栏后大屏右侧突兀死黑的一边倒现象。
 pub fn capped_table_width<D: gpui::Styled>(this: D) -> D {
@@ -167,7 +167,7 @@ pub const MIN_COLUMN_WIDTH: f32 = 48.0;
 pub const DEFAULT_COLUMN_WIDTH: f32 = 100.0;
 
 /// 兼容的拖拽悬停在行/网格单元上时绘制的半透明高亮（见 [`with_drag_handlers`]）。
-pub const DRAG_OVER_HIGHLIGHT: u32 = 0x88888822;
+pub(crate) const DRAG_OVER_HIGHLIGHT: u32 = 0x88888822;
 
 // 列宽调整常量
 pub const COLUMN_MIN_WIDTH: f32 = 50.0;

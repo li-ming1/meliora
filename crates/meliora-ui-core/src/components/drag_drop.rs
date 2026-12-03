@@ -402,7 +402,7 @@ fn calculate_drop_target(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EdgeScrollDirection {
+pub(crate) enum EdgeScrollDirection {
     Up,
     Down,
     None,
@@ -806,7 +806,7 @@ pub fn request_edge_scroll(
 
 /// 只要指针留在边缘区内就持续驱动边缘滚动：滚动一次、经 [`request_edge_scroll`] 重新武装、
 /// 直到 `continue_edge_scroll` 说停。队列与歌单的拖拽处理器共用。
-pub fn schedule_edge_scroll(
+pub(crate) fn schedule_edge_scroll(
     manager: Entity<DragDropListManager>,
     scroll_handle: ScrollableHandle,
     window: &mut Window,

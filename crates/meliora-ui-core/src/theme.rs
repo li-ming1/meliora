@@ -772,7 +772,7 @@ impl Theme {
 }
 
 /// 从数据目录根读到的旧版单文件主题。
-pub const LEGACY_THEME_PATH: &str = "theme.json";
+pub(crate) const LEGACY_THEME_PATH: &str = "theme.json";
 /// 数据目录下的子目录，每个 `<name>.json` 文件是一个主题。
 pub const THEMES_DIR_NAME: &str = "themes";
 
@@ -788,7 +788,7 @@ pub struct ThemeOptionsGlobal {
 
 impl Global for ThemeOptionsGlobal {}
 
-pub fn create_theme(path: &Path) -> Theme {
+pub(crate) fn create_theme(path: &Path) -> Theme {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) => {
@@ -862,7 +862,7 @@ pub fn discover_theme_options(data_dir: &Path) -> Vec<ThemeOption> {
 }
 
 /// 文件存在时把主题标识解析成它的相对路径。没选中主题或文件不存在时返回 None。
-pub fn resolve_theme_relative_path(
+pub(crate) fn resolve_theme_relative_path(
     data_dir: &Path,
     selected_theme: Option<&str>,
 ) -> Option<String> {
@@ -875,7 +875,7 @@ pub fn resolve_theme_relative_path(
 }
 
 /// 按给定的选择加载主题，文件不存在或解析不了时回退到默认主题。
-pub fn load_selected_theme(data_dir: &Path, selected_theme: Option<&str>) -> Theme {
+pub(crate) fn load_selected_theme(data_dir: &Path, selected_theme: Option<&str>) -> Theme {
     if selected_theme == Some(LIGHT_THEME_ID) {
         return Theme::light();
     }
@@ -927,14 +927,14 @@ fn event_affects_theme_options(themes_dir_touched: bool, affected: &[String]) ->
 }
 
 #[derive(PartialEq, Clone)]
-pub struct ThemeEvTransmitter;
+pub(crate) struct ThemeEvTransmitter;
 
 impl EventEmitter<Theme> for ThemeEvTransmitter {}
 
 /// 字段本身从不被读：把它放进 global 只为让 `Box<dyn Watcher>` 随进程存活，
 /// 一旦被替换或移除，主题目录的监听就静默停止。
 #[allow(dead_code)]
-pub struct ThemeWatcher(pub Box<dyn Watcher>);
+pub(crate) struct ThemeWatcher(pub Box<dyn Watcher>);
 
 impl Global for ThemeWatcher {}
 

@@ -397,7 +397,7 @@ fn queue_tile_drop(key: RenderCacheKey, image: Arc<RenderImage>) {
 
 /// 回收漏斗累计计数器，供 `[mem]` 周期探针上报，让日志曲线说明驻留内存为何停在那个位置：
 /// 有多少瓦片流量经过漏斗、每次排空各自做了什么判定。
-pub struct TileDropStats {
+pub(crate) struct TileDropStats {
     pushed: AtomicU64,
     /// 大图级（背景重量级）载荷的累计入队数：2026-10-06 的突发（funnel_pending=146，
     /// private 717MB）之所以无法按尺寸推理，是因为当时只有总数——本字段把洪流分成大/小两类，
@@ -510,7 +510,7 @@ fn render_cache_holds(key: &RenderCacheKey, image: &Arc<RenderImage>) -> bool {
 /// 单个排空批次规划的结论。`reclaim` 是图集瓦片可以恰好释放一次的图像集合；计数器存在的
 /// 目的是让测试能断言某张图为何被保活。
 #[derive(Default)]
-pub struct ReclaimPlan {
+pub(crate) struct ReclaimPlan {
     pub reclaim: Vec<Arc<RenderImage>>,
     /// 渲染缓存仍在某个推入的键下服务这张图：活动瓦片，这里绝不回收（缓存会在逐出时自己推）。
     pub kept_by_cache: usize,
@@ -1043,7 +1043,7 @@ const LARGE_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
 /// 队期间其像素与图集瓦片全程驻留，沉浸页只在计数不超过
 /// [`BACKDROP_QUEUE_HEADROOM`] 时放行新的背景解码，
 /// 把"同时驻留的大图套数"钉死在常数上。
-pub fn large_drops_pending() -> usize {
+pub(crate) fn large_drops_pending() -> usize {
     PENDING_TILE_DROPS
         .get()
         .map(|queue| {

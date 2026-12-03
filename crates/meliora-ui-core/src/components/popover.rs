@@ -8,7 +8,7 @@ use gpui::{actions, prelude::FluentBuilder};
 
 use crate::theme::Theme;
 
-pub type OnDismissHandler = dyn Fn(&mut Window, &mut App);
+pub(crate) type OnDismissHandler = dyn Fn(&mut Window, &mut App);
 
 actions!(popover, [ClosePopover]);
 

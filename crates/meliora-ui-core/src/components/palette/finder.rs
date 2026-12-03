@@ -113,7 +113,7 @@ where
     OnAccept: Fn(&Arc<T>, &mut App) + 'static,
 = Entity<FxHashMap<usize, Entity<FinderItem<T, MatcherFunc, OnAccept>>>>;
 
-pub enum DisplayEntry<T> {
+pub(crate) enum DisplayEntry<T> {
     Header(I18nString),
     Item(Arc<T>),
     ShowMore(I18nString, usize),
@@ -1102,7 +1102,7 @@ where
 
 type OnAcceptOverride = Option<Arc<dyn Fn(&mut App)>>;
 
-pub struct FinderItem<T, MatcherFunc, OnAccept>
+pub(crate) struct FinderItem<T, MatcherFunc, OnAccept>
 where
     T: Send + Sync + PartialEq + PaletteItem + 'static,
     MatcherFunc: Fn(&Arc<T>, &mut App) -> Utf32String + 'static,
