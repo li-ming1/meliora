@@ -239,15 +239,27 @@ pub fn prune_image_cache_background() {
     });
 }
 
-/// 全量清扫（阻塞，跑在 spawn_blocking）：
-/// 1. 删除超过寿命的文件；2. 总大小超限时按最旧删除到低水位。
+/// 阻塞式封面缓存清扫函数（运行在 spawn_blocking）。
 fn prune_image_cache() {
-    let dir = image_cache_dir();
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    prune_image_cache_in(
+        &image_cache_dir(),
+        IMAGE_CACHE_MAX_BYTES,
+        IMAGE_CACHE_MAX_AGE,
+        SystemTime::now(),
+    );
+}
+
+/// `dir`/`now` 可注入，让寿命清扫与低水位逐出能用临时目录钉住（同 `audio_cache`
+/// 的 `prune_audio_cache_in` 形态——两个缓存域用同一种可测形状）。
+///
+/// 与音频缓存的**故意**差异：这里的 `.tmp` 一律删，而音频侧把 1 小时内的
+/// `.tmp` 计入总量且不逐出（那份文件被在途下载持有句柄）。封面写入是一次
+/// `write + rename`，不存在长时间持有句柄的中间态，残留的 tmp 只可能是被打断的
+/// rename 垃圾。
+fn prune_image_cache_in(dir: &Path, max_bytes: u64, max_age: Duration, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-
-    let now = SystemTime::now();
     let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
@@ -266,7 +278,7 @@ fn prune_image_cache() {
         let modified = meta.modified().unwrap_or(UNIX_EPOCH);
         if now
             .duration_since(modified)
-            .is_ok_and(|age| age > IMAGE_CACHE_MAX_AGE)
+            .is_ok_and(|age| age > max_age)
         {
             let _ = std::fs::remove_file(&path);
             continue;
@@ -275,10 +287,10 @@ fn prune_image_cache() {
     }
 
     let total: u64 = files.iter().map(|(_, len, _)| *len).sum();
-    if total <= IMAGE_CACHE_MAX_BYTES {
+    if total <= max_bytes {
         return;
     }
-    let low_watermark = IMAGE_CACHE_MAX_BYTES / 10 * IMAGE_CACHE_LOW_WATERMARK_FACTOR;
+    let low_watermark = max_bytes / 10 * IMAGE_CACHE_LOW_WATERMARK_FACTOR;
     files.sort_by_key(|(_, _, modified)| *modified);
     let mut used = total;
     for (path, len, _) in files {
@@ -886,5 +898,62 @@ mod tests {
         // 保留端口）连接即刻被拒、无 DNS 等待。
         assert!(result.is_err(), "回落网络路径后开曲必须失败");
         assert!(!garbage.exists(), "探不开的坏条目必须被删除以自愈");
+    }
+
+    #[test]
+    fn prune_image_cache_drops_expired_files_and_orphan_tmp() {
+        let dir = meliora_test_support::TestDir::new("http-source-prune-image");
+        let old = dir.join("aa.cover");
+        let tmp = dir.join("bb.tmp");
+        std::fs::write(&old, vec![0u8; 100]).unwrap();
+        std::fs::write(&tmp, vec![0u8; 100]).unwrap();
+
+        // 把 now 推到寿命阈值之后：寿命清扫与 tmp 清扫两条路径同时命中。
+        prune_image_cache_in(
+            dir.path(),
+            IMAGE_CACHE_MAX_BYTES,
+            IMAGE_CACHE_MAX_AGE,
+            SystemTime::now() + IMAGE_CACHE_MAX_AGE + Duration::from_secs(60),
+        );
+
+        assert!(!old.exists(), "超过寿命的封面必须被删除");
+        assert!(!tmp.exists(), "被打断 rename 残留的 tmp 必须被删除");
+    }
+
+    #[test]
+    fn prune_image_cache_evicts_oldest_to_low_watermark() {
+        let dir = meliora_test_support::TestDir::new("http-source-prune-watermark");
+        // 逐份写入并留出可分辨的 mtime 间隔，让「最旧先走」成为可判定字串。
+        for name in ["a.cover", "b.cover", "c.cover", "d.cover"] {
+            std::fs::write(dir.join(name), vec![0u8; 100]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        // max_bytes=250 → 低水位 225；四份 100B 共 400B，必须删到 ≤225B。
+        prune_image_cache_in(
+            dir.path(),
+            250,
+            IMAGE_CACHE_MAX_AGE,
+            SystemTime::now(),
+        );
+
+        let mut survivors: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        survivors.sort();
+        assert_eq!(survivors, vec!["c.cover", "d.cover"], "最旧的两份被逐出");
+    }
+
+    #[test]
+    fn prune_image_cache_on_missing_dir_is_noop() {
+        let dir = meliora_test_support::TestDir::new("http-source-prune-missing");
+        prune_image_cache_in(
+            &dir.join("missing"),
+            IMAGE_CACHE_MAX_BYTES,
+            IMAGE_CACHE_MAX_AGE,
+            SystemTime::now(),
+        );
     }
 }
