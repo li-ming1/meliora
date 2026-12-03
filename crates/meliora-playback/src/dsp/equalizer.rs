@@ -20,6 +20,14 @@ const DENORMAL_THRESHOLD: f64 = 1e-30;
 /// 搜索合成响应峰值时所用的对数间隔采样点数。
 const COMP_GRID_POINTS: usize = 512;
 
+/// 系数公式可用的最低采样率：`MIN_FREQUENCY / 0.45`。
+///
+/// 低于它时 `frequency_ceiling` 的 `.max(MIN_FREQUENCY)` 会把钳位上限抬到
+/// `0.45·fs` 之上（甚至等于它），于是 `omega ≥ π` ⇒ `sin ≤ 0` ⇒
+/// `a2 = (1-α)/(1+α) ≥ 1`：极点正好落在单位圆上（DC 累积、微幅发散）。
+/// 真实声卡不会报 22 Hz 以下的采样率，这是纯防御。
+const MIN_COEFFICIENT_SAMPLE_RATE: f64 = MIN_FREQUENCY / 0.45;
+
 /// 给定采样率下可用的最高频段频率：超过它，cookbook 公式就脱离稳定且准确的区间。
 fn frequency_ceiling(sample_rate: f64) -> f64 {
     // 采样率极小时 0.45 × rate 会跌到 MIN_FREQUENCY 以下，绝不能拿 min > max 去 clamp
@@ -64,6 +72,12 @@ pub struct Biquad {
 impl Biquad {
     /// 单个频段的 RBJ cookbook 系数。
     pub fn new(kind: EqBandKind, sample_rate: f64, frequency: f64, gain_db: f64, q: f64) -> Self {
+        let sample_rate = clamp_finite(
+            sample_rate,
+            MIN_COEFFICIENT_SAMPLE_RATE,
+            f64::MAX,
+            MIN_COEFFICIENT_SAMPLE_RATE,
+        );
         let frequency = clamp_frequency(frequency, sample_rate);
         let q = clamp_finite(q, MIN_Q, MAX_Q, 1.0);
         let gain_db = clamp_finite(gain_db, -MAX_GAIN_DB, MAX_GAIN_DB, 0.0);
@@ -111,9 +125,16 @@ impl Biquad {
             a1: a1 / a0,
             a2: a2 / a0,
         };
-        // 按构造极点就在单位圆内，debug 下核验一把
-        debug_assert!(coeffs.a2.abs() < 1.0);
-        debug_assert!(coeffs.a1.abs() <= 1.0 + coeffs.a2 + 1e-12);
+        // 按构造极点就在单位圆内。用裸 `assert!` 而不是 `debug_assert!`：本仓只有
+        // release 构建，后者永不触发（同 managed_image.rs:698 的教训）；构造只在
+        // 配置变更时发生，两次浮点比较的成本可忽略。
+        assert!(coeffs.a2.abs() < 1.0, "biquad a2 落在单位圆外: {}", coeffs.a2);
+        assert!(
+            coeffs.a1.abs() < 1.0 + coeffs.a2,
+            "biquad 极点不在单位圆内: a1={} a2={}",
+            coeffs.a1,
+            coeffs.a2
+        );
         coeffs
     }
 
@@ -1354,6 +1375,53 @@ mod tests {
     fn clamp_frequency_handles_tiny_sample_rates() {
         assert_eq!(clamp_frequency(1_000.0, 10.0), MIN_FREQUENCY);
         assert_eq!(clamp_frequency(1_000.0, f64::NAN), 1_000.0);
+    }
+
+    /// 不变量：定义域里任何参数都得到单位圆内的极点与处处有限的幅频响应。
+    /// 修复前的反例：`Biquad::new(Bell, 10.0, 10.0, 0.0, 0.1)` 给出
+    /// `a2 = 1 + 2.4e-15`（omega = 2π ⇒ sin < 0 ⇒ alpha < 0）。
+    #[test]
+    fn biquad_poles_stay_inside_unit_circle_over_whole_domain() {
+        let kinds = [
+            EqBandKind::Bell,
+            EqBandKind::LowPass,
+            EqBandKind::HighPass,
+            EqBandKind::BandPass,
+            EqBandKind::Notch,
+        ];
+        let rates = [
+            10.0, 20.0, 22.0, 24.0, 1_000.0, 8_000.0, 11_025.0, 22_050.0, 44_100.0, 48_000.0,
+            96_000.0, 192_000.0,
+        ];
+        let freqs = [10.0, 20.0, 100.0, 1_000.0, 10_000.0, 20_000.0, 30_000.0, 44_100.0];
+        let qs = [MIN_Q, 0.5, 1.0, 4.0, MAX_Q];
+        let gains = [-MAX_GAIN_DB, -12.0, 0.0, 12.0, MAX_GAIN_DB];
+        for kind in kinds {
+            for rate in rates {
+                for frequency in freqs {
+                    for q in qs {
+                        for gain_db in gains {
+                            let at = format!("{kind:?} fs={rate} f={frequency} q={q} g={gain_db}");
+                            let bq = Biquad::new(kind, rate, frequency, gain_db, q);
+                            for c in [bq.b0, bq.b1, bq.b2, bq.a1, bq.a2] {
+                                assert!(c.is_finite(), "{at}: 系数非有限");
+                            }
+                            assert!(bq.a2.abs() < 1.0, "{at}: a2={}", bq.a2);
+                            assert!(
+                                bq.a1.abs() < 1.0 + bq.a2,
+                                "{at}: 极点越界 a1={} a2={}",
+                                bq.a1,
+                                bq.a2
+                            );
+                            for step in 0..32 {
+                                let w = 0.01 + (PI - 0.02) * f64::from(step) / 31.0;
+                                assert!(bq.magnitude_db(w).is_finite(), "{at}: omega={w} 响应非有限");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
