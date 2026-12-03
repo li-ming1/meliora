@@ -114,13 +114,19 @@ impl PlaybackSettings {
     }
 }
 
-/// 平台的默认 Downloads 文件夹（所有桌面系统都是 `~/Downloads`）。
+/// 平台的默认 Downloads 文件夹。
+///
+/// 走 `directories` 而不是 `USERPROFILE\Downloads`：Windows 允许把「下载」重定向到
+/// 其它盘（这时 `%USERPROFILE%\Downloads` 是错的）。取不到时退回 `~/Downloads`，
+/// 再不行用 `.`。不加测试：结果是机器环境的函数，任何断言都是环境依赖的。
 #[cfg_attr(not(feature = "online_sources"), allow(dead_code))]
 pub fn default_download_dir() -> PathBuf {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Downloads")
+    let dirs = directories::UserDirs::new();
+    if let Some(dir) = dirs.as_ref().and_then(|dirs| dirs.download_dir()) {
+        return dir.to_path_buf();
+    }
+    dirs.map(|dirs| dirs.home_dir().join("Downloads"))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 impl Default for PlaybackSettings {
