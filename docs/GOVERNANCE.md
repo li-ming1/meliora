@@ -26,20 +26,21 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `i18n-coverage` | 受支持语言（en/zh-CN）漏新键；任何语言出现 en 里没有的孤儿键 | AGENTS.md §i18n 运行时完整度审计 |
 | `no-placeholders` | `todo!`/`unimplemented!` 进生产代码（release 是 panic=abort，一次占位 = 一次进程死亡） | 本仓当前实测计数 = 0 |
 | `manifest-ssot` | 版本/edition/license 写回字面量，形成第二个真相源（发布 bump 漏改某个 member） | RELEASING.md §1 |
+| `no-dead-asserts` | `debug_assert*!` 进生产代码——本仓只有 release 构建，它永不触发，却把不变量伪装成已校验（EQ 极点、slider 缺 `.id()` 都靠这种死断言「守着」） | AGENTS.md「编译规则」（release-only） |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
 门禁一起失效。
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
-反证（2026-12-04，6/6 通过）。新增规则同样要做，只验证"绿"的规则等于没规则。
+反证（2026-12-04，7/7 通过）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
 ## 2. 优化任务池
 
 | 优先级 | 事项 | 证据 | 状态 |
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
-| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 6 条规则 |
+| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 7 条规则 |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-04 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
 | P4 | `finish_drag_move` 队列/歌单两份逐字节等价实现 | `src/ui/queue.rs:1769` ↔ `src/ui/library/playlist_view.rs:674`，19 行完全一致（差异只有 `Self` 与 `cx.notify` 的上下文类型） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
 | P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |

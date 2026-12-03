@@ -273,6 +273,32 @@ def check_manifest_ssot() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 7：死断言
+
+
+def check_no_dead_asserts() -> None:
+    """生产代码里不许出现 `debug_assert*!`（当前全仓为 0，保持为 0）。
+
+    本仓只有 release 构建（src/main.rs 的门控实证），`debug_assert*!` 在
+    整个构建矩阵里永不触发——它把一条不变量伪装成已校验，而实际上零成本
+    零效果。真实教训：EQ 极点稳定性、slider 交互控件缺 `.id()`（鼠标处理
+    全部静默失效）都靠这种死断言「守着」。正确形态是裸 `assert!`（真需要
+    在生产环境生效）或换成可执行测试（不该在热路径上跑）。
+    """
+    pattern = re.compile(r"\bdebug_assert(_eq|_ne)?!\s*\(")
+    for path, text in rust_files(SRC, CRATES):
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith(("//", "///", "//!")):
+                continue
+            if pattern.search(line):
+                fail(
+                    "no-dead-asserts",
+                    path.relative_to(ROOT).as_posix(),
+                    f"第 {lineno} 行：{stripped[:80]}",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -280,6 +306,7 @@ RULES = (
     check_i18n_coverage,
     check_no_placeholders,
     check_manifest_ssot,
+    check_no_dead_asserts,
 )
 
 
