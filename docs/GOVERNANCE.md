@@ -74,4 +74,33 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   全库克隆检测。本轮只处理了「同一语义跨层两份实现」这一类（时长格式化、
   缓存清理单飞闸）；同族内的结构性相似（`kugou_playlists↔kugou_ranks`）不动。
 - **`todo!`/`unimplemented!` 生产零处**：`no-placeholders` 规则已锁死，无需再查。
+- **`design.rs` 的 `SPACE_MD`/`SPACE_XL`/`SPACE_2XL` 零引用**：它们不是死代码而是
+  间距梯（2/4/8/12/16/24/32，逐级有文档），删掉三档会在梯子上留洞、把
+  `px(12.0)` 字面量请回来。**设计 token 的完整梯子先于调用方存在**，不进死码清单。
+- **「test-only `pub fn`」两条已是 `#[cfg(test)]`**：`fs_case.rs:148 folded_starts_with`
+  （字符级基准，bench/等价测试的对照）与 `playback/dsp/equalizer.rs:168
+  config_response_db`——按名字 grep 会误报为「生产里的测试专用 API」，实际不参与
+  release 构建。
+- **审计方法陷阱**：`scan/discover.rs:7` 是 `#[cfg(test)] mod helpers;`（模块级门控），
+  按「`#[cfg(test)]` 行范围」切测试区间的脚本看不到它，会把
+  `discover/helpers.rs` 的 6 个 `.unwrap()` 误算成生产危险构造。**模块级门控必须
+  先扫 `mod` 声明行**（本仓 `fs_case`、`discover`、`artist_match` 均有此形）。
+- **`queue.rs:74 usize::from(cfg!(feature = "online_sources"))` 是值门控**，
+  `--no-default-features` 时存活为 0，保证 `serialize_struct` 的字段计数与
+  `serialize_field` 调用次数在两种 cfg 下都对齐。单进程测试覆盖不了这种组合
+  （cfg 是编译期的），CI 的 `cargo check (default)` 面是唯一防线——**不要把它
+  改写成 `#[cfg]` 分支删减字段**，那会真的制造两套结构。
+- **另两处视图内方法重复（`schedule_follow_frame` lyrics:1057↔queue:1794，0.88；
+  `toggle_row` about:90↔interface:107，0.85）**：与 `finish_drag_move` 同形——
+  抽公共函数需要 `&mut Context<Self>` 泛型加回调 fn 指针，签名比两份 10-19 行更难读；
+  它们是「同一种交互在两个兄弟视图上」而非同一职责的分叉，Deletion Test 同样判定
+  保留。边界：若将来第三份出现，说明它是个真组件，那时再抽。
+- **`panic!` 6 处全是 fail-fast 意图**：`lookup_table.rs:13` 重复注册、
+  `playback_bridge.rs:34` 双启、`library.rs:304-306` 穷尽臂、
+  `command_palette.rs:289` 未知 action（`assets/commands.json` 是 `include_str!`
+  编译期资产，不是外部输入——改名或拼错当场炸比静默缺命令好）。
+  **不改成品浌**，也不加 lint。
+- **`mpris.rs` 的 11 处 `unwrap`**（D-Bus 属性读取）确实会在错误时打死 MPRIS 任务，
+  但那是 Linux-only 路径且本机无法验证；处理它需要先在 CI 跑一个 MPRIS 冒烟，
+  已超出本轮可验证范围。`app.rs` 的 8 处均在启动路径，失败即无可运行 UI，fail-fast 合理。
 
