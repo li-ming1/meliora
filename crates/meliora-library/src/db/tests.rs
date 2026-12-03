@@ -704,3 +704,150 @@ async fn move_and_remove_playlist_items_keep_positions_contiguous() {
     .unwrap();
     assert_eq!(positions, vec![0, 1, 2]);
 }
+
+/// 位置密度不变量（跨路径）：无论单条/批量追加（含目标位）、单条改位、单条删除、
+/// 批量删除怎样交错，每个歌单的 position 始终是一段**无洞无重号的连续整数区间**，
+/// 行序与模型序一致。数据库层没有 UNIQUE(position) 兜底（批量平移的中间态瞬时
+/// 同位，约束加不上，见 `move_playlist_item` 的注释），不变量只靠 SQL 的相对算术
+/// 与 renumber 维持，所以用确定性伪随机序列把五条路径混着走一遍。
+///
+/// 基值不钉 1：单条删除只做相对平移、renumber 只做 ROW_NUMBER 压缩，两者对
+/// 起始值都无关，测试也就按“连续区间”而非“1..=n”断言。
+#[tokio::test]
+async fn mixed_playlist_mutations_keep_positions_a_contiguous_run() {
+    let (_dir, pool) = crate::testing::create_test_pool("playlist-position-invariant").await;
+    let playlist_id = create_playlist(&pool, "test").await.unwrap();
+    for n in 0..12i64 {
+        sqlx::query(
+            "INSERT INTO track (title, title_sortable, duration, location) \
+                 VALUES ('t', 't', 0, ?)",
+        )
+        .bind(format!("t{n}.flac"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // 确定性 LCG：失败可复现，且不引入测试依赖。
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move |bound: usize| -> usize {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) as usize) % bound
+    };
+
+    // 期望顺序：(playlist_item.id, track_id)
+    let mut model: Vec<(i64, i64)> = Vec::new();
+
+    for _ in 0..80 {
+        let free: Vec<i64> = (1..=12)
+            .filter(|t| !model.iter().any(|(_, track)| track == t))
+            .collect();
+        let n = model.len();
+        let kind = if free.is_empty() {
+            2 + next(3)
+        } else if n == 0 {
+            0
+        } else {
+            next(5)
+        };
+
+        match kind {
+            0 => {
+                // 单条追加：add_track.sql 取 MAX+1
+                let track = free[next(free.len())];
+                let id = add_playlist_item(&pool, playlist_id, track).await.unwrap();
+                model.push((id, track));
+            }
+            1 => {
+                // 批量追加，偶尔带目标位（块整体插在目标 position 之前）
+                let count = free.len().min(1 + next(2));
+                let tracks = &free[..count];
+                let target = if next(2) == 0 {
+                    None
+                } else {
+                    let min_position: i64 = sqlx::query_scalar(
+                        "SELECT COALESCE(MIN(position), 0) FROM playlist_item WHERE playlist_id = ?",
+                    )
+                    .bind(playlist_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                    Some(min_position + next(n) as i64)
+                };
+                let ids = add_playlist_items(&pool, playlist_id, tracks, target)
+                    .await
+                    .unwrap();
+                let at = target.map_or(n, |position| (position - 1) as usize);
+                let block: Vec<(i64, i64)> = ids.into_iter().zip(tracks.iter().copied()).collect();
+                model.splice(at..at, block);
+            }
+            2 => {
+                // 单条改位：目标位取自快照里目标条目的实际 position（对齐 UI 侧写法）
+                let from = next(n);
+                let mut to = next(n - 1);
+                if to >= from {
+                    to += 1;
+                }
+                let target_position: i64 =
+                    sqlx::query_scalar("SELECT position FROM playlist_item WHERE id = ?")
+                        .bind(model[to].0)
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap();
+                move_playlist_item(&pool, model[from].0, target_position)
+                    .await
+                    .unwrap();
+                let item = model.remove(from);
+                model.insert(to, item);
+            }
+            3 => {
+                let index = next(n);
+                remove_playlist_item(&pool, model[index].0).await.unwrap();
+                model.remove(index);
+            }
+            _ => {
+                // 批量删除（renumber 走 ROW_NUMBER 压缩）
+                let count = n.min(1 + next(3));
+                let mut picked = Vec::with_capacity(count);
+                while picked.len() < count {
+                    let track = model[next(n)].1;
+                    if !picked.contains(&track) {
+                        picked.push(track);
+                    }
+                }
+                remove_tracks_from_playlist(&pool, playlist_id, &picked)
+                    .await
+                    .unwrap();
+                model.retain(|(_, track)| !picked.contains(track));
+            }
+        }
+
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT position, track_id FROM playlist_item \
+                 WHERE playlist_id = ? ORDER BY position",
+        )
+        .bind(playlist_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let positions: Vec<i64> = rows.iter().map(|(position, _)| *position).collect();
+        let distinct: std::collections::BTreeSet<i64> = positions.iter().copied().collect();
+        assert_eq!(distinct.len(), positions.len(), "位置重号: {positions:?}");
+        if let (Some(&first), Some(&last)) = (positions.first(), positions.last()) {
+            assert_eq!(
+                positions.len() as i64,
+                last - first + 1,
+                "位置必须连续无洞: {positions:?}"
+            );
+        }
+
+        let order: Vec<i64> = rows.iter().map(|(_, track)| *track).collect();
+        let expected: Vec<i64> = model.iter().map(|(_, track)| *track).collect();
+        assert_eq!(order, expected, "行序必须与模型一致");
+    }
+
+    assert!(!model.is_empty(), "80 步随机操作后歌单不应为空");
+}
