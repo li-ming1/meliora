@@ -180,11 +180,27 @@ fn filter_value() -> String {
 }
 
 fn open_file_make_writer(log_path: &Path) -> Option<FileMakeWriter> {
-    fs::create_dir_all(log_path.parent()?).ok()?;
-    Some(FileMakeWriter::new(
-        new_log_rotate(log_path)?,
-        log_path.to_path_buf(),
-    ))
+    match log_path.parent().map(fs::create_dir_all) {
+        Some(Ok(())) => Some(FileMakeWriter::new(
+            new_log_rotate(log_path)?,
+            log_path.to_path_buf(),
+        )),
+        // 目录建不出来（权限/路径异常）时退回临时目录：否则本次运行一条日志都
+        // 不落盘，panic 钩子一并失效，而「没有日志」本身不可观测（空/旧文件
+        // 与“没跑过”无法区分，同 1d80f9f 同型）。
+        _ => {
+            let fallback = std::env::temp_dir().join(LOG_FILE_NAME);
+            eprintln!(
+                "meliora: cannot create log directory for {}; logging to {}",
+                log_path.display(),
+                fallback.display()
+            );
+            Some(FileMakeWriter::new(
+                new_log_rotate(&fallback)?,
+                fallback,
+            ))
+        }
+    }
 }
 
 /// 构建一个全新的轮转落盘通道。file-rotate 以追加模式打开，
@@ -437,9 +453,12 @@ mod tests {
         });
     }
 
-    /// 文件落盘通道搭建失败时，仅 stderr 的日志仍可用。
+    /// 日志目录建不出来（路径被同名普通文件占用）时回退临时目录，而不是放弃落盘：
+    /// panic 钩子依赖这条通道，而「没有日志」本身不可观测。此前的断言固化的是
+    /// 回退机制落地前的旧契约（`is_none()`），与 `open_file_make_writer` 的
+    /// `_ => 临时目录` 分支直接矛盾。
     #[test]
-    fn file_logging_failure_falls_back_to_stderr_only() {
+    fn unusable_log_dir_still_yields_a_writer() {
         let dir = create_test_dir();
         let file_path = dir.join("not-a-directory");
         let log_path = active_log_path_in(dir.path());
@@ -447,7 +466,7 @@ mod tests {
         fs::write(&file_path, b"x").unwrap();
 
         assert!(open_file_make_writer(&log_path).is_some());
-        assert!(open_file_make_writer(&invalid_log_path).is_none());
+        assert!(open_file_make_writer(&invalid_log_path).is_some());
     }
 
     /// stderr 不是终端时，日志文件照常写入。
