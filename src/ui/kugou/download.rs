@@ -254,7 +254,23 @@ pub async fn download_track(
 
     // 内容校验：200 的 HTML 错误页、半截流不能以音频名义留下（会经扫描器入库）
     if let Err(err) = verify_downloaded_audio(&audio_path, ext, expected_size).await {
-        let _ = tokio::fs::remove_file(&audio_path).await;
+        // 删不掉（杀软/索引器持锁）时改名成 `.part`：留一个坏文件顶着正式扩展名，
+        // 下次扫描会把它当曲目入库。
+        if let Err(remove_err) = tokio::fs::remove_file(&audio_path).await {
+            let quarantine = audio_path.with_extension(format!("{ext}.part"));
+            tracing::warn!(
+                path = %audio_path.display(),
+                error = %remove_err,
+                "kugou download: verified file could not be removed; quarantining"
+            );
+            if let Err(rename_err) = tokio::fs::rename(&audio_path, &quarantine).await {
+                tracing::warn!(
+                    path = %audio_path.display(),
+                    error = %rename_err,
+                    "kugou download: bad file cannot be removed or renamed; the scanner may import it"
+                );
+            }
+        }
         return Err(err);
     }
 

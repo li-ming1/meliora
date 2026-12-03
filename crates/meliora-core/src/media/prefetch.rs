@@ -143,8 +143,25 @@ fn fill_loop<S: FillSource>(shared: Arc<Shared<S>>, retry_backoff: Duration) {
             }
         };
         if let Some(target) = seek_target {
-            let mut source = shared.source.lock_recovered();
-            let _ = source.seek(SeekFrom::Start(target));
+            let seek_error = {
+                let mut source = shared.source.lock_recovered();
+                source.seek(SeekFrom::Start(target)).err()
+            };
+            if let Some(err) = seek_error {
+                // 装饰层已把 pos 报成 target（`PrefetchSource::seek` 无条件返回
+                // `Ok(target)`，真正的 seek 交给本线程），所以这里再吞掉错误就等于让
+                // 解码器接着按旧偏移读字节：位置被谎报，声音与时间轴彻底脱节。死 URL
+                // 的 seek 本就不会成功，故与下面 fatal 分支同口径收场。
+                tracing::warn!(
+                    position = target,
+                    error = %err,
+                    "media stream seek failed; marking source unusable"
+                );
+                let mut st = shared.state.lock_recovered();
+                st.fatal = Some(format!("seek to {target} failed: {err}"));
+                shared.signal.notify_all();
+                return;
+            }
         }
 
         let read = {
