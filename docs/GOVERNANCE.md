@@ -37,6 +37,24 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 反证（2026-12-04，8/8 通过；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
+### 八条规则的注入反证（每条都实测能红，不是纸面规则）
+
+规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
+「注入一处真违规 → 必须报红 → `git checkout --` 复原 → 必须转绿」验过（2026-12-04 全量 8/8）：
+
+| 规则 | 注入手法 | 实测输出 |
+|---|---|---|
+| `layering` | 给 `meliora-core` 加一条 `meliora-settings` 依赖 | `[layering] 不允许的 member 间依赖` |
+| `feature-forwarding` | 删根 `Cargo.toml` 的 `"meliora-core/online_sources",` | `feature online_sources 未转发到 meliora-core` |
+| `i18n-keys` | 在 `src/main.rs` 追加 `tr!("GATE_SELFTEST_MISSING_KEY", "x")` | 报该键未在 `en.json` 定义 |
+| `i18n-coverage` | 在 `translations/en.json` 里多加一个不存在的键 | 报 2 条（缺键 + 未被引用） |
+| `no-placeholders` | 在 `src/main.rs` 追加 `todo!("x")` | `src/main.rs: 第 N 行：... todo!` |
+| `manifest-ssot` | 把 member 的 `version.workspace = true` 改成 `version = "9.9.9"` | `[package].version 必须是 version.workspace = true` |
+| `no-dead-asserts` | 在 `src/main.rs` 追加 `debug_assert!(true);` | `[no-dead-asserts] src/main.rs: 第 N 行` |
+| `env-doc` | 分别注入 `MELIORA_FAKE_SWITCH`、`FAKE_PROVIDER`、`MELIORA_GHOST` | 三条同时报红（未改代码 / 未登记台账 / 台账有幽灵） |
+
+新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
+
 ### 验证面陷阱（跑验证命令前先看这里，避免把噪声当回归）
 
 - **`-p meliora-core --features kugou` 是无效面**：`open_http_media` 一族在
