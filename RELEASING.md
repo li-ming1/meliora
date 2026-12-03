@@ -4,7 +4,11 @@ v0.0.6 起的标准五步。每一步都对应一次真实的发布日坑，按�
 
 ## 1. bump 版本
 
-- 同时修改 `Cargo.toml` 与 `Cargo.lock` 中 meliora 的 `version`（两处都要改）。
+- 只改 `Cargo.toml` 的 `[workspace.package] version` 一处（根与六个 member 全部
+  `version.workspace = true` 继承），再让 `Cargo.lock` 跟上（`cargo build` 自动
+  改写，或手动改 meliora 的 `version` 行）。
+- **不要**改各 member 的清单——`tools/check_architecture.py` 的 `manifest-ssot`
+  规则会把字面量版本号判红（同一个仓库里两个版本号 = 发布事故）。
 - **为什么**：应用内更新器（`src/updater.rs` 的 `apply_check_result`）用 `CARGO_PKG_VERSION` 与 `/releases/latest` 的 tag 做数值比对——tag 不大于运行版本即报"已是最新"。**不 bump 就发 tag，客户端永远检测不到新 release。**
 
 ## 2. 提交并推送 main

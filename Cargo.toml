@@ -1,9 +1,9 @@
 [package]
 name = "meliora"
-version = "0.0.9"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Music Player"
-license = "Apache-2.0"
+license.workspace = true
 readme = "README.md"
 categories = ["multimedia::audio"]
 
@@ -11,6 +11,15 @@ categories = ["multimedia::audio"]
 # i18n 多 manifest 生成/feature 透传/patch 继承后，再按路线图继续拆分。
 [workspace]
 members = ["crates/meliora-core", "crates/meliora-library", "crates/meliora-playback", "crates/meliora-settings", "crates/meliora-test-support", "crates/meliora-ui-core"]
+
+# 版本/edition/license 的唯一权威来源：七个清单（根 + 六 member）一律
+# `X.workspace = true` 继承，发布时只改这里一处再加 Cargo.lock。
+# 由 tools/check_architecture.py 的 manifest-ssot 规则强制（散落的字面量即
+# 门禁失败），防止「bump 漏改某个 member」这类 SSOT 漂移。
+[workspace.package]
+version = "0.0.9"
+edition = "2024"
+license = "Apache-2.0"
 
 [features]
 console = ["dep:console-subscriber", "tokio/tracing"]
