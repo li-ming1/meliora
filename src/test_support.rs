@@ -243,9 +243,13 @@ mod scale_probe {
         let t = Instant::now();
         let (albums, artists, tracks) =
             compute_availability_from_tracks(track_rows.clone(), credits);
+        // 探针库里 10 万条路径全不存在：目录清单未命中后每条要补一次 stat，这是
+        // 最坏形态。真实库走目录枚举（命中即零 stat），勿把这里的秒数当常规成本。
+        let availability_elapsed = t.elapsed();
         println!(
-            "2) 可用性 stat pass（{credits_n} credits）: {:?} → albums {} / artists {} / tracks {}",
-            t.elapsed(),
+            "2) 可用性 pass（{credits_n} credits，路径全不存在⇒逐条补 stat 的最坏形态，{:.1}µs/条）: {:?} → albums {} / artists {} / tracks {}",
+            availability_elapsed.as_secs_f64() * 1e6 / credits_n.max(1) as f64,
+            availability_elapsed,
             albums.len(),
             artists.len(),
             tracks.len()
