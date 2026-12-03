@@ -7,13 +7,16 @@ use meliora_library::types::Track;
 
 /// `path` 是否是 HTTP(S) 流 URL。没有 `online_sources` feature 时不存在在线曲目，
 /// 所以每个路径都是本地的。
-#[cfg_attr(not(feature = "online_sources"), allow(unused_variables))]
 fn is_http(path: &Path) -> bool {
     #[cfg(feature = "online_sources")]
-    if meliora_core::media::is_http_path(path) {
-        return true;
+    {
+        meliora_core::media::is_http_path(path)
     }
-    false
+    #[cfg(not(feature = "online_sources"))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 pub fn is_track_path_available(path: &Path) -> bool {

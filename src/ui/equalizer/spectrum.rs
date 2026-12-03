@@ -173,6 +173,9 @@ impl FftScratch {
             let hi = ((center + half) as usize).min(nyquist);
             let mut sum = 0.0;
             let mut weight = 0.0;
+            // `k` 既是 `bins_db` 的下标，又是参与三角核权重的浮点值，
+            // 改成 `enumerate` 迭代反而多一层 take/skip；保留下标形式并说明缘由。
+            #[allow(clippy::needless_range_loop)]
             for k in lo..=hi {
                 let w = 1.0 - (k as f32 - center).abs() / half;
                 if w > 0.0 {
