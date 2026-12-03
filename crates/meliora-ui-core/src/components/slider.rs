@@ -347,13 +347,15 @@ impl Element for Slider {
             ));
         }
 
-        debug_assert!(
+        // 裸 `assert!`：本仓只有 release 构建，`debug_assert!` 永不触发，而「交互控件
+        // 没 `.id()`」的后果是鼠标处理全部静默失效（无 panic、无日志）。
+        assert!(
             self.id.is_some() || (self.on_change.is_none() && self.on_double_click.is_none()),
             "Slider: on_change/on_double_click set without .id() — keyed drag state cannot \
              be created and all mouse handling (click, drag, double-click) silently no-ops; \
              call .id(...) on interactive sliders"
         );
-        debug_assert!(
+        assert!(
             self.on_double_click.is_none() || self.on_change.is_some(),
             "Slider: on_double_click without on_change is never registered"
         );

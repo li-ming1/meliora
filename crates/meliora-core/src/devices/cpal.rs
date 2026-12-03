@@ -622,10 +622,9 @@ where
         let mut dither = self.dither;
 
         self.interleave_buffer.clear();
-        debug_assert!(
-            read * channel_count <= self.interleave_buffer.capacity(),
-            "interleave buffer under-sized at stream creation"
-        );
+        // 容量充足是结构性的：`clamp_submission_frames` 的上界就是本缓冲的帧容量
+        // （见上方 `capacity_frames`），故不再在回调里加一道恒不触发的
+        // `debug_assert`——本仓只有 release 构建，且实时回调里不应出现断言。
 
         for i in 0..read {
             for ch in 0..channel_count {

@@ -64,7 +64,10 @@ impl MixMatrix {
                     .enumerate()
                     .filter(|&(_, &w)| w != 0.0)
                     .map(|(j, &w)| {
-                        debug_assert!(j <= u16::MAX as usize);
+                        assert!(
+                            j <= u16::MAX as usize,
+                            "mixer row has more than u16::MAX input channels"
+                        );
                         (j as u16, w)
                     })
                     .collect()
@@ -130,9 +133,8 @@ impl MixMatrix {
     /// `input` 与 `output` 的长度必须分别是 `in_channels` 与 `out_channels`。
     /// `output` 被覆写（不是累加）。
     fn mix_frame(&self, input: &[f64], output: &mut [f64]) {
-        debug_assert_eq!(input.len(), self.in_channels);
-        debug_assert_eq!(output.len(), self.out_channels);
-
+        // 不变量由调用方切片保证：越界在这里就已 panic，不再加一道 release
+        // 下永不触发的 `debug_assert`（本仓只有 release 构建）。
         // 只遍历非零 tap；taps 按输入索引升序，与原全矩阵扫描累加顺序一致，逐位等价
         for (i, row_taps) in self.taps.iter().enumerate() {
             let mut acc = 0.0f64;
