@@ -459,6 +459,27 @@ fn log_frame_aggregate(collector: &mut gpui::profiler::FrameTimingCollector) {
             })
             .unwrap_or(0);
         let occluded_gap = dirty_to_draw_max_us > SLOW_DRAW_GAP_US && frames_in_gap == 0;
+        // 就绪延迟 = draw 开始 − 首次失效，与 draw 段（纯场景构建）分开报：前者大
+        // 说明主线程被占（UI 线程 IO / 锁争用 / 调度排队），后者大才是绘制本身
+        // 贵。两者混在 dirty_to_draw 里时无法区分成因（2026-12-03 新增）。
+        let mut ready_us: Vec<u64> = frames
+            .iter()
+            .filter_map(|frame| {
+                frame.dirty_at.map(|dirty_at| {
+                    frame
+                        .draw_start
+                        .saturating_duration_since(dirty_at)
+                        .as_micros() as u64
+                })
+            })
+            .collect();
+        ready_us.sort_unstable();
+        let (ready_p50_us, ready_p99_us) = if ready_us.is_empty() {
+            (0, 0)
+        } else {
+            let m = ready_us.len();
+            (ready_us[m / 2], ready_us[((m * 99) / 100).min(m - 1)])
+        };
         // 设置窗的分页归因：窗口级 draw 成本落在哪个分区，由设置窗维护的
         // 激活分区序号回答（一次只渲染一个分区，见 settings.rs 的
         // SETTINGS_ACTIVE_SECTION_INDEX）。其余窗口没有该维度，不输出字段。
@@ -473,6 +494,8 @@ fn log_frame_aggregate(collector: &mut gpui::profiler::FrameTimingCollector) {
                 over_8ms = over(8_000),
                 over_16ms = over(16_000),
                 over_33ms = over(33_000),
+                ready_p50_us,
+                ready_p99_us,
                 dirty_to_draw_max_us,
                 frames_in_gap,
                 invalidations_max,
@@ -489,6 +512,8 @@ fn log_frame_aggregate(collector: &mut gpui::profiler::FrameTimingCollector) {
                 over_8ms = over(8_000),
                 over_16ms = over(16_000),
                 over_33ms = over(33_000),
+                ready_p50_us,
+                ready_p99_us,
                 dirty_to_draw_max_us,
                 frames_in_gap,
                 invalidations_max,
