@@ -25,9 +25,13 @@ pub enum OnlineIdentity {
 
 /// 每次调用的刷新输入：每个编进来的 provider 的音质设置，加上队列条目的展示元数据。音质
 /// 字段按 feature 门控以匹配实际存在的 provider，所以没有在线 feature 的构建里不带死字段。
+/// 无 `kugou` 时没有任何借用字段，用零尺寸标记保住 `'a` 被使用（否则 E0392：
+/// 「`online_sources` 不带 `kugou`」是根的合法 feature 组合，必须编得过）。
 pub struct RefreshContext<'a> {
     #[cfg(feature = "kugou")]
     pub kugou_quality: &'a str,
+    #[cfg(not(feature = "kugou"))]
+    _lifetime: std::marker::PhantomData<&'a ()>,
     pub display: OnlineDisplay,
 }
 
