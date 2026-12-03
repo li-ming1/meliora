@@ -126,6 +126,17 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **性能轴本轮零发现（不立项）**：扫了全库 `contains(&…)/iter().any()` 类线性查找
   102 处，热路径（render / 列表行构建）上未发现 O(n²)；命中集中在 `on_action`
   处理器与 HashSet 查词，规模均有界。按 AGENTS 「无 profiling 数据不优化」，不动作。
+- **`#[allow(dead_code)]` 全库 33 处，无一隐藏可删代码**：其中 28 处是 sanctioned
+  形态 `#[cfg_attr(test, allow(dead_code))]` / `cfg_attr(not(feature…))`（测试构建
+  或关 feature 时调用链被编译掉，见 `managed_image.rs:423/446/476` 的探针函数），
+  两处是「只靠 Drop 存活」的 watcher 持有者（`meliora-settings/src/lib.rs:527`
+  `pub watcher: Option<Box<dyn Watcher>>`、`meliora-ui-core/src/theme.rs:936`
+  `ThemeWatcher`），**这两处删了就会静默断掉 settings/主题热重载**，注释已写明。
+  **新代码需要豁免时用 `cfg_attr` 带条件形态并写一句理由，不要裸 `#[allow]`**。
+- **`design.rs:31` 的模块级 `#![allow(dead_code)]` 是刻意的**：设计令牌（间距/图标/
+  字号梯）按定义先于调用方存在，模块文档已声明它存在的目的就是阻止 UI 里
+  撒 `px(12.0)` 字面量。因此**死码扫描在本模块天然静音**——`SPACE_MD/XL/2XL`
+  零引用不等于可删（同上文 §2 的令牌梯条目，两处口径一致）。
 
 ## 4. 运行时开关（env）
 
