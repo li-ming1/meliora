@@ -243,6 +243,12 @@ fn create_stream_internal<T: CpalSample + SampleFrom<f64>>(
                 // 把它计入会在每次会话启动刷出约 20 次回调的虚假突发
                 // （2026-09 日志）。用 primed 设门，让计数器只报告已喂料流的
                 // 真实饥饿。
+                // 计数器口径（2026-12-03 实测）：单位是**回调次数**——一次「缺 1
+                // 帧」与「整个回调全静音」同计 1；上限≈回调频率（实测 10-16 次/
+                // 秒 = 600-1000 次/分钟），所以 burst 数值只能读作「断了多久」，
+                // 不是「破音多严重」。`total` 是进程内累计、跨曲不清。已知污染：
+                // 播放中换曲的空窗（open 在 Playing 态不 reset）每曲 15-40 次，
+                // 判读时先减掉这个量级。
                 if primed.load(Ordering::Relaxed) {
                     underruns.fetch_add(1, Ordering::Relaxed);
                 }
