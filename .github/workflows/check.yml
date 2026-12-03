@@ -48,6 +48,21 @@ jobs:
       - name: Verify font subset completeness
         run: python tools/subset_bundled_fonts.py --check
 
+  # 架构契约静态门禁：纯 Python 标准库，无工具链、无编译，秒级。
+  # 规则清单与契约出处见 tools/check_architecture.py 顶部注释与
+  # docs/GOVERNANCE.md。本地等价命令：python tools/check_architecture.py
+  architecture-gate:
+    name: Check architecture contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify architecture contracts
+        run: python tools/check_architecture.py
+
   check:
     strategy:
       fail-fast: false
