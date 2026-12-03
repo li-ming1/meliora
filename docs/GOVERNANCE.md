@@ -99,8 +99,53 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   `playback_bridge.rs:34` 双启、`library.rs:304-306` 穷尽臂、
   `command_palette.rs:289` 未知 action（`assets/commands.json` 是 `include_str!`
   编译期资产，不是外部输入——改名或拼错当场炸比静默缺命令好）。
-  **不改成品浌**，也不加 lint。
+  **不改、也不加 lint**。
 - **`mpris.rs` 的 11 处 `unwrap`**（D-Bus 属性读取）确实会在错误时打死 MPRIS 任务，
   但那是 Linux-only 路径且本机无法验证；处理它需要先在 CI 跑一个 MPRIS 冒烟，
   已超出本轮可验证范围。`app.rs` 的 8 处均在启动路径，失败即无可运行 UI，fail-fast 合理。
+- **重试机制不合并（4 处各自形态）**：`devices/windows.rs:134-142`（MMCSS 重注册，
+  指数退避 `FIRST_DELAY * 2^attempts` 上钳 10s，自带梯形测试）、
+  `immersive.rs:80`（背景换图，固定 500ms 退避 3 次）、
+  `settings/kugou.rs:35-36`（资料拉取，固定 10s 上钳 3 次）。退避形状、阈值与
+  执行器（同步 / `background_executor` / tokio）都不同，通用化需引入 trait +
+  执行器注入，而每处正文只有 10 行左右——Deletion Test 判定放弃。
+
+## 4. 运行时开关（env）
+
+以前要回答「有哪些开关」得在四个 crate 里 grep `MELIORA_`——这张表是唯一权威列表，
+新增/删除开关时同时改这里与实现点。
+
+**布尔开关取值约定（2026-12-04 统一）**：`0` / `false` / `off` 为关，其余非空值为开，
+空值等同于未设。（`MELIORA_LOG_LOCATION` 旧实现是「存在即开」，`=0` 反而打得更详细，
+已在本轮改成同约定；`MELIORA_RESTART_HANDOFF` 是交接令牌不是开关，按设计取「存在」语义。）
+
+| 开关 | 含义 | 默认 | 读取点 |
+|---|---|---|---|
+| `MELIORA_FRAME_TRACE` | `[frame]` 帧耗时探针 + 渲染归属计数（两者同开关） | 开 | `src/main.rs:682` |
+| `MELIORA_MEMORY_HARD_CAP_MB` | 硬上限阀门阀值（MiB，测试用） | 500 | `src/main.rs:642` |
+| `MELIORA_MEMORY_HARD_CAP_MIN_UPTIME_SECS` | 阀门最小存活守卫（测试防启动循环） | 300 | `src/main.rs:644` |
+| `MELIORA_LOG` | 日志过滤器（优先于 `RUST_LOG`） | 内置默认过滤 | `src/logging.rs:172` |
+| `MELIORA_LOG_LOCATION` | 每行日志附 `/file:line`（gpui 回调定位用） | 关 | `src/logging.rs:66` |
+| `MELIORA_LOG_DIR` | 日志目录覆盖 | `%LOCALAPPDATA%\meliora\data` | `crates/meliora-core/src/paths.rs:26` |
+| `MELIORA_RESTART_HANDOFF` | 交接令牌：替换进程存在即等待旧实例释放互斥量 | 未设 | `src/main.rs:41`（常量）+ `src/ui/app.rs`、`meliora-playback` 消费 |
+
+**构建期（非运行时）**：`MELIORA_RELEASE_CHANNEL`（发布渠道，优先级见 AGENTS.md）、
+`MELIORA_VERSION_STRING`（`env!` 进二进制，打包时注入）。
+**仅测试**：`MELIORA_THUMB_BENCH_DIR`（`#[ignore]` 的封面缓存基准夹具目录，
+`crates/meliora-ui-core/src/assets/db.rs:347`）。
+
+## 5. 同名异值常量：扫过，零真缺陷
+
+全库 `const NAME: T = VALUE;` 按名字分组（剔除长度 <8 与单文件内局部常量），
+跨文件且取值不同的只剩两组，均属合法差异：
+
+- `ROW_HEIGHT`：`src/ui/library/files_view/file_row.rs:46` = 32.0（文件树行）
+  vs `crates/meliora-ui-core/src/components/table/table_item.rs:18` = 36.0（表格行）——
+  两个不同组件的行高，不是同一语义。
+- `TRACKS_PER_PAGE`：`kugou_playlists.rs:45` = 100 vs `kugou_ranks.rs:37` = 30——
+  不同接口的分页大小（排行接口本来就限定 30）。
+
+**不设门禁**：当前就两组且都是合法差异，加规则必带 allowlist，违反
+「规则不得需要 allowlist」门槛。若将来某对同名常量真的漂移，重新跑上面的
+分组脚本即可（两分钟）。
 
