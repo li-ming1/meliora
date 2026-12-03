@@ -171,7 +171,7 @@ fn backoff_window_cycle_is_device_backoff_not_no_progress() {
     // 硬故障 knob：每个 consume 周期都失败，把引擎逼进重建退避窗
     // （DIE_AFTER 是一次性闩锁，到不了这条路径）。
     unsafe {
-        std::env::set_var("HB_DUMMY_PERSISTENT_FAULT", "1");
+        std::env::set_var("MELIORA_DUMMY_PERSISTENT_FAULT", "1");
     }
 
     let dir = TestDir::new("hb-robustness-backoff-window");
@@ -191,7 +191,7 @@ fn backoff_window_cycle_is_device_backoff_not_no_progress() {
     engine.open(&path_b, false, None).expect("open B succeeded");
     let in_window = engine.process_cycle();
     unsafe {
-        std::env::remove_var("HB_DUMMY_PERSISTENT_FAULT");
+        std::env::remove_var("MELIORA_DUMMY_PERSISTENT_FAULT");
     }
     engine.stop();
 

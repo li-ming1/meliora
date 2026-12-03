@@ -88,7 +88,7 @@ fn device_rate_drift_on_recreate_rebuilds_pipeline() {
 }
 
 /// T2：声道漂移·回退分支。设备 44.1k/2ch → 热插拔后新默认单声道，且
-/// `HB_DUMMY_STRICT_FORMAT` 让 2ch 请求被拒，DeviceController 回退到设备默认
+/// `MELIORA_DUMMY_STRICT_FORMAT` 让 2ch 请求被拒，DeviceController 回退到设备默认
 /// 格式开流（1ch）——流审计里最完整的漂移变体。
 ///
 /// 死点取 0（首次 consume 即死）：capture 的 planes 只增不减，若死点前已有
@@ -118,7 +118,7 @@ fn device_channel_drift_fallback_rebuilds_pipeline() {
     let (mut engine, _events) = engine_playing_with_events(&path);
     configure_hotplug_format(rate, 1);
     unsafe {
-        std::env::set_var("HB_DUMMY_STRICT_FORMAT", "1");
+        std::env::set_var("MELIORA_DUMMY_STRICT_FORMAT", "1");
     }
     run_to_eof(&mut engine, MAX_CYCLES);
     engine.stop();

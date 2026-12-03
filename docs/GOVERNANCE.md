@@ -27,13 +27,15 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-placeholders` | `todo!`/`unimplemented!` 进生产代码（release 是 panic=abort，一次占位 = 一次进程死亡） | 本仓当前实测计数 = 0 |
 | `manifest-ssot` | 版本/edition/license 写回字面量，形成第二个真相源（发布 bump 漏改某个 member） | RELEASING.md §1 |
 | `no-dead-asserts` | `debug_assert*!` 进生产代码——本仓只有 release 构建，它永不触发，却把不变量伪装成已校验（EQ 极点、slider 缺 `.id()` 都靠这种死断言「守着」） | AGENTS.md「编译规则」（release-only） |
+| `env-doc` | env 名字偏离 `MELIORA_` 命名空间；代码里的开关未登记台账（名字打错一位就静默不生效）；台账里的开关已不存在（排障时追已不存在的杠杆） | 本文件 §4 |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
 门禁一起失效。
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
-反证（2026-12-04，7/7 通过）。新增规则同样要做，只验证"绿"的规则等于没规则。
+反证（2026-12-04，8/8 通过；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
 ### 验证面陷阱（跑验证命令前先看这里，避免把噪声当回归）
 
@@ -74,6 +76,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | — | LRU 序与缓存条目会失步且零测试 | `caching.rs` 195 行、`expect` 两处、无 gpui 测试基座 | **done** `8604847`：序与容量记账抽成纯代数 `LruOrder`，xorshift64 随机流×四容量×500 步压不变量 |
 | P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
 | — | 歌单位置密度不变量的跨路径属性测试 | 数据库层无 `UNIQUE(position)`（批量平移中间态瞬时同位，约束加不上），无洞无重号只靠相对算术维持，而五条写路径（单条/批量追加含目标位、单条改位、单删、批量删）各自独立维护；既有测试全是单路径定点断言 | **done** `ac240b2`：确定性 LCG 走 80 步混合操作，每步断言位置为无洞无重号的连续区间且行序 = 模型序 |
+| — | env 开关名字归一 + 台账门禁 | 22 个名字里两个不带 `MELIORA_` 前缀（`DEVICE_PROVIDER`、`HB_DUMMY_*`——后者是前身项目 hummingbird 的遗留前缀），且 `DEVICE_PROVIDER` 是**生产**开关却未登记台账 | **done**：`MELIORA_DEVICE_PROVIDER` / `MELIORA_DUMMY_*`，由 `env-doc` 门禁锁死双向一致 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -215,11 +218,17 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `MELIORA_LOG_LOCATION` | 每行日志附 `/file:line`（gpui 回调定位用） | 关 | `src/logging.rs:66` |
 | `MELIORA_LOG_DIR` | 日志目录覆盖 | `%LOCALAPPDATA%\meliora\data` | `crates/meliora-core/src/paths.rs:26` |
 | `MELIORA_RESTART_HANDOFF` | 交接令牌：替换进程存在即等待旧实例释放互斥量 | 未设 | `src/main.rs:41`（常量）+ `src/ui/app.rs`、`meliora-playback` 消费 |
+| `MELIORA_DEVICE_PROVIDER` | 音频设备提供者（`cpal` / `dummy`，未知值回落 `cpal` 并告警） | `cpal` | `crates/meliora-playback/src/thread/device_controller.rs:112` |
 
 **构建期（非运行时）**：`MELIORA_RELEASE_CHANNEL`（发布渠道，优先级见 AGENTS.md）、
-`MELIORA_VERSION_STRING`（`env!` 进二进制，打包时注入）。
+`MELIORA_VERSION_STRING`（`env!` 进二进制，打包时注入）、`MELIORA_VERSION_ID`（版本标识，
+`build.rs:150` 的 `option_env` 读，缺失则回落）。
 **仅测试**：`MELIORA_THUMB_BENCH_DIR`（`#[ignore]` 的封面缓存基准夹具目录，
-`crates/meliora-ui-core/src/assets/db.rs:347`）。
+`crates/meliora-ui-core/src/assets/db.rs:347`）；`MELIORA_DUMMY_*` 家族（dummy 设备提供者的
+测试旋钮，`crates/meliora-core/src/devices/dummy.rs` 读、`crates/meliora-playback/src/tests/harness.rs`
+设置）：`MELIORA_DUMMY_SAMPLE_RATE`、`MELIORA_DUMMY_BIT_FORMAT`、`MELIORA_DUMMY_CHANNELS`、
+`MELIORA_DUMMY_BUFFER_SIZE`、`MELIORA_DUMMY_BOUNDED_FRAMES`、`MELIORA_DUMMY_DRAIN_FRAMES`、
+`MELIORA_DUMMY_DIE_AFTER_FRAMES`、`MELIORA_DUMMY_PERSISTENT_FAULT`、`MELIORA_DUMMY_STRICT_FORMAT`。
 
 ## 5. 同名异值常量：扫过，零真缺陷
 

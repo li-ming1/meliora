@@ -1836,7 +1836,7 @@ mod tests {
         configure_dummy_device(44_100, "S16", 2);
         // 硬故障 knob（open_device 时读取）：每个 consume 周期都失败
         unsafe {
-            std::env::set_var("HB_DUMMY_PERSISTENT_FAULT", "1");
+            std::env::set_var("MELIORA_DUMMY_PERSISTENT_FAULT", "1");
         }
         let (_dir, items) = wav_dir_items("hb-thread-device-backoff", 2);
         let (mut thread, _events_rx) = thread_with_queue(items);
@@ -1857,7 +1857,7 @@ mod tests {
 
         thread.main_loop();
         unsafe {
-            std::env::remove_var("HB_DUMMY_PERSISTENT_FAULT");
+            std::env::remove_var("MELIORA_DUMMY_PERSISTENT_FAULT");
         }
 
         assert_eq!(

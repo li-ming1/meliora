@@ -109,7 +109,7 @@ impl DeviceController {
     /// 依据环境变量或平台默认值初始化设备提供者。
     pub fn initialize_provider(&mut self) {
         let requested_device_provider =
-            std::env::var("DEVICE_PROVIDER").unwrap_or_else(|_| "cpal".to_string());
+            std::env::var("MELIORA_DEVICE_PROVIDER").unwrap_or_else(|_| "cpal".to_string());
 
         self.initialize_provider_by_name(&requested_device_provider);
     }

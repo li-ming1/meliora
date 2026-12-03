@@ -26,28 +26,28 @@ pub fn configure_dummy_device(rate: u32, bit_format: &str, channels: u16) {
     // 在创建引擎之前于本线程直接设置即可，无并发读写之争。清理清单兜底
     // 上个测试遗留的故障/严格格式 knob（error_handling.rs 的兜底纪律所指）。
     unsafe {
-        std::env::set_var("DEVICE_PROVIDER", "dummy");
-        std::env::set_var("HB_DUMMY_SAMPLE_RATE", rate.to_string());
-        std::env::set_var("HB_DUMMY_BIT_FORMAT", bit_format);
-        std::env::set_var("HB_DUMMY_CHANNELS", channels.to_string());
-        std::env::remove_var("HB_DUMMY_BOUNDED_FRAMES");
-        std::env::remove_var("HB_DUMMY_DRAIN_FRAMES");
-        std::env::remove_var("HB_DUMMY_DIE_AFTER_FRAMES");
-        std::env::remove_var("HB_DUMMY_PERSISTENT_FAULT");
-        std::env::remove_var("HB_DUMMY_STRICT_FORMAT");
+        std::env::set_var("MELIORA_DEVICE_PROVIDER", "dummy");
+        std::env::set_var("MELIORA_DUMMY_SAMPLE_RATE", rate.to_string());
+        std::env::set_var("MELIORA_DUMMY_BIT_FORMAT", bit_format);
+        std::env::set_var("MELIORA_DUMMY_CHANNELS", channels.to_string());
+        std::env::remove_var("MELIORA_DUMMY_BOUNDED_FRAMES");
+        std::env::remove_var("MELIORA_DUMMY_DRAIN_FRAMES");
+        std::env::remove_var("MELIORA_DUMMY_DIE_AFTER_FRAMES");
+        std::env::remove_var("MELIORA_DUMMY_PERSISTENT_FAULT");
+        std::env::remove_var("MELIORA_DUMMY_STRICT_FORMAT");
     }
 }
 
 pub fn configure_bounded_device(capacity: usize, drain: usize) {
     unsafe {
-        std::env::set_var("HB_DUMMY_BOUNDED_FRAMES", capacity.to_string());
-        std::env::set_var("HB_DUMMY_DRAIN_FRAMES", drain.to_string());
+        std::env::set_var("MELIORA_DUMMY_BOUNDED_FRAMES", capacity.to_string());
+        std::env::set_var("MELIORA_DUMMY_DRAIN_FRAMES", drain.to_string());
     }
 }
 
 pub fn configure_device_death(frames: usize) {
     unsafe {
-        std::env::set_var("HB_DUMMY_DIE_AFTER_FRAMES", frames.to_string());
+        std::env::set_var("MELIORA_DUMMY_DIE_AFTER_FRAMES", frames.to_string());
     }
     meliora_core::devices::dummy::arm_device_death();
 }
@@ -57,8 +57,8 @@ pub fn configure_device_death(frames: usize) {
 /// 无竞态（同 [`configure_dummy_device`] 的既有声明）。
 pub fn configure_hotplug_format(rate: u32, channels: u16) {
     unsafe {
-        std::env::set_var("HB_DUMMY_SAMPLE_RATE", rate.to_string());
-        std::env::set_var("HB_DUMMY_CHANNELS", channels.to_string());
+        std::env::set_var("MELIORA_DUMMY_SAMPLE_RATE", rate.to_string());
+        std::env::set_var("MELIORA_DUMMY_CHANNELS", channels.to_string());
     }
 }
 

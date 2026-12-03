@@ -42,7 +42,7 @@ pub fn uninstall_capture() {
 /// 被建模的设备死亡一旦触发就置位，于是重建出的流不会再次死掉。
 static DEVICE_ALREADY_DIED: AtomicBool = AtomicBool::new(false);
 
-/// 复位这个一次性闩锁，让下一个到达 `HB_DUMMY_DIE_AFTER_FRAMES` 的流故障一次。
+/// 复位这个一次性闩锁，让下一个到达 `MELIORA_DUMMY_DIE_AFTER_FRAMES` 的流故障一次。
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn arm_device_death() {
     DEVICE_ALREADY_DIED.store(false, Ordering::SeqCst);
@@ -68,23 +68,23 @@ fn capture_samples<T: Copy + Into<f64>>(staging: &[Vec<T>], read: usize) {
 /// 样本。
 ///
 /// 以下环境变量用于配置 dummy 设备：
-/// - `HB_DUMMY_SAMPLE_RATE`：dummy 设备的采样率。默认 44100。
-/// - `HB_DUMMY_BIT_FORMAT`：dummy 设备的位格式。默认 `S16`。
-/// - `HB_DUMMY_CHANNELS`：dummy 设备的声道数。默认 2。
-/// - `HB_DUMMY_BUFFER_SIZE`：dummy 设备的缓冲区大小。默认 4096。
+/// - `MELIORA_DUMMY_SAMPLE_RATE`：dummy 设备的采样率。默认 44100。
+/// - `MELIORA_DUMMY_BIT_FORMAT`：dummy 设备的位格式。默认 `S16`。
+/// - `MELIORA_DUMMY_CHANNELS`：dummy 设备的声道数。默认 2。
+/// - `MELIORA_DUMMY_BUFFER_SIZE`：dummy 设备的缓冲区大小。默认 4096。
 ///   - 它其实不起任何作用：样本从不真正装进缓冲区。
-/// - `HB_DUMMY_BOUNDED_FRAMES`：被建模的有界硬件环形缓冲容量。无默认值：一旦设置，
+/// - `MELIORA_DUMMY_BOUNDED_FRAMES`：被建模的有界硬件环形缓冲容量。无默认值：一旦设置，
 ///   `open_device` 改返回 [`BoundedDummyStream`]，用于建模背压。
-/// - `HB_DUMMY_DRAIN_FRAMES`：每次 `consume_from` 调用有界环排空的帧数。默认 1024。
-/// - `HB_DUMMY_DIE_AFTER_FRAMES`：消费到这么多帧后让流故障一次（见
+/// - `MELIORA_DUMMY_DRAIN_FRAMES`：每次 `consume_from` 调用有界环排空的帧数。默认 1024。
+/// - `MELIORA_DUMMY_DIE_AFTER_FRAMES`：消费到这么多帧后让流故障一次（见
 ///   [`arm_device_death`]）。无默认值：未设置即流永不死。
-/// - `HB_DUMMY_PERSISTENT_FAULT`：硬故障模拟——流打开时已设置即无界流的每个
-///   `consume_from` 都返回设备错误（与 `HB_DUMMY_DIE_AFTER_FRAMES` 同在
-///   `open_device` 读取一次）。与 `HB_DUMMY_DIE_AFTER_FRAMES` 的一次性
+/// - `MELIORA_DUMMY_PERSISTENT_FAULT`：硬故障模拟——流打开时已设置即无界流的每个
+///   `consume_from` 都返回设备错误（与 `MELIORA_DUMMY_DIE_AFTER_FRAMES` 同在
+///   `open_device` 读取一次）。与 `MELIORA_DUMMY_DIE_AFTER_FRAMES` 的一次性
 ///   闩锁不同，重建出的新流同样立即失败，用于把引擎逼进设备重建退避窗。
 ///   无默认值：未设置即不生效。
-/// - `HB_DUMMY_STRICT_FORMAT`：格式严格模式——`open_device` 在已设置时拒绝
-///   声道数与当前 `HB_DUMMY_CHANNELS` 不符的请求（`InvalidSampleFormat`），
+/// - `MELIORA_DUMMY_STRICT_FORMAT`：格式严格模式——`open_device` 在已设置时拒绝
+///   声道数与当前 `MELIORA_DUMMY_CHANNELS` 不符的请求（`InvalidSampleFormat`），
 ///   把 DeviceController 逼进「回退设备默认格式」分支，用于复现声道漂移。
 ///   同在 `open_device` 读取一次。无默认值：未设置即不生效。
 ///
@@ -117,7 +117,7 @@ impl DeviceProvider for DummyDeviceProvider {
     }
 }
 
-/// `HB_DUMMY_*` 环境变量的解析结果；变量未设置或无法解析为 `T` 时返回 `None`。
+/// `MELIORA_DUMMY_*` 环境变量的解析结果；变量未设置或无法解析为 `T` 时返回 `None`。
 fn env_parsed<T: FromStr>(name: &str) -> Option<T> {
     env::var(name).ok().and_then(|s| s.parse().ok())
 }
@@ -126,11 +126,11 @@ pub struct DummyDevice {}
 
 impl DummyDevice {
     pub fn get_sample_rate() -> u32 {
-        env_parsed("HB_DUMMY_SAMPLE_RATE").unwrap_or(44100)
+        env_parsed("MELIORA_DUMMY_SAMPLE_RATE").unwrap_or(44100)
     }
 
     pub fn get_bit_format() -> Result<SampleFormat, InfoError> {
-        let var = env::var("HB_DUMMY_BIT_FORMAT");
+        let var = env::var("MELIORA_DUMMY_BIT_FORMAT");
         let format = match var.as_deref() {
             Ok("F64") => SampleFormat::Float64,
             Ok("F32") => SampleFormat::Float32,
@@ -152,37 +152,37 @@ impl DummyDevice {
     }
 
     pub fn get_channels() -> u16 {
-        env_parsed("HB_DUMMY_CHANNELS").unwrap_or(2)
+        env_parsed("MELIORA_DUMMY_CHANNELS").unwrap_or(2)
     }
 
     pub fn get_buffer_size() -> u32 {
-        env_parsed("HB_DUMMY_BUFFER_SIZE").unwrap_or(4096)
+        env_parsed("MELIORA_DUMMY_BUFFER_SIZE").unwrap_or(4096)
     }
 
     pub fn get_bounded_frames() -> Option<usize> {
-        env_parsed("HB_DUMMY_BOUNDED_FRAMES")
+        env_parsed("MELIORA_DUMMY_BOUNDED_FRAMES")
     }
 
     pub fn get_drain_frames() -> usize {
-        env_parsed("HB_DUMMY_DRAIN_FRAMES").unwrap_or(1024)
+        env_parsed("MELIORA_DUMMY_DRAIN_FRAMES").unwrap_or(1024)
     }
 
     pub fn get_die_after_frames() -> Option<usize> {
-        env_parsed("HB_DUMMY_DIE_AFTER_FRAMES")
+        env_parsed("MELIORA_DUMMY_DIE_AFTER_FRAMES")
     }
 
-    /// 硬故障模拟 knob 是否生效（`HB_DUMMY_PERSISTENT_FAULT` 已设置即生效，
+    /// 硬故障模拟 knob 是否生效（`MELIORA_DUMMY_PERSISTENT_FAULT` 已设置即生效，
     /// 不解析值）。仅在 `open_device` 调用：`consume_from` 每周期查询 env 会
     /// 分配，破坏播放线程稳态零分配契约（alloc_guard 测试的守护对象）。
     pub fn persistent_fault() -> bool {
-        env::var("HB_DUMMY_PERSISTENT_FAULT").is_ok()
+        env::var("MELIORA_DUMMY_PERSISTENT_FAULT").is_ok()
     }
 
-    /// 格式严格模式 knob 是否生效（`HB_DUMMY_STRICT_FORMAT` 已设置即生效，
+    /// 格式严格模式 knob 是否生效（`MELIORA_DUMMY_STRICT_FORMAT` 已设置即生效，
     /// 不解析值）。仅在 `open_device` 调用，零分配纪律同
     /// [`DummyDevice::persistent_fault`]。
     pub fn strict_format() -> bool {
-        env::var("HB_DUMMY_STRICT_FORMAT").is_ok()
+        env::var("MELIORA_DUMMY_STRICT_FORMAT").is_ok()
     }
 }
 
@@ -230,7 +230,7 @@ pub struct DummyStream {
     channels: usize,
     /// 若设置，消费到这么多帧后故障一次（见 [`arm_device_death`]）。
     die_after: Option<usize>,
-    /// 硬故障模拟闩锁：`HB_DUMMY_PERSISTENT_FAULT` 在流打开时已设置即 true
+    /// 硬故障模拟闩锁：`MELIORA_DUMMY_PERSISTENT_FAULT` 在流打开时已设置即 true
     /// （`open_device` 读一次；`consume_from` 查 env 会每周期分配）。
     persistent_fault: bool,
     consumed: usize,

@@ -299,6 +299,78 @@ def check_no_dead_asserts() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 8：env 台账
+
+GOVERNANCE = ROOT / "docs" / "GOVERNANCE.md"
+
+# 所有环境变量读取形态：`env!("X")` / `option_env!("X")` / `option_env("X")`（build.rs
+# 的取指包装）/ `env::var("X")` / `std::env::set_var|remove_var("X")`。名字走形参
+# 的助手（dummy.rs 的 `env::var(name)`）靠下面的 MELIORA_ 字面量扫描兼顶。
+ENV_READ = re.compile(
+    r'\b(?:option_)?env!?\(\s*"([A-Z][A-Z0-9_]+)"'
+    r'|\benv::(?:var|set_var|remove_var)\(\s*"([A-Z][A-Z0-9_]+)"'
+)
+MELIORA_LITERAL = re.compile(r'"(MELIORA_[A-Z0-9_]+)"')
+# 文档里用反引号引用开关名（台账表格与正文同形）。
+MELIORA_TICKED = re.compile(r"`(MELIORA_[A-Z0-9_]+)`")
+# 不属本仓命名空间的 env 名字：Cargo 自身的（CARGO_*/RUSTC_*）与本仓显式接受互操作
+# 的两个（RUST_LOG 是 tracing 生态约定，NO_COLOR 是跨应用约定）。
+ENV_FOREIGN_PREFIXES = ("RUST_LOG", "NO_COLOR", "CARGO_", "RUSTC_", "RUSTUP_")
+
+
+def build_scripts():
+    """产出 (path, text) 给根与 member 的 build.rs（构建期 env 也走同一本台账）。"""
+    scripts = [ROOT / "build.rs", *sorted(CRATES.glob("*/build.rs"))]
+    for path in scripts:
+        if path.is_file():
+            yield path, path.read_text(encoding="utf-8", errors="replace")
+
+
+def check_env_doc() -> None:
+    """环境变量名字必须（1）以 `MELIORA_` 起头，（2）在 `docs/GOVERNANCE.md` 有登记。
+
+    缘由：env 是本仓唯一的「无类型外部接口」——名字打错一位不报错，开关静默
+    不生效（或者更糟：取值回落默认值，故障现场看起来像功能坏了）。反向也是
+    真缺陷：台账里写着一个已经不存在的开关，排障时会沿着不存在的杠杆查半天。
+    2026-12-04 实测两个名字不带前缀（`DEVICE_PROVIDER` 是生产开关却未登记，
+    `HB_DUMMY_*` 还是前身项目 hummingbird 的遗留前缀），故加此规则锁住。
+    """
+    governance_text = GOVERNANCE.read_text(encoding="utf-8")
+    documented = set(MELIORA_TICKED.findall(governance_text))
+    table = set(re.findall(r"^\| `([A-Z][A-Z0-9_]+)` \|", governance_text, re.MULTILINE))
+
+    read_names: dict[str, str] = {}
+    for path, text in [*rust_files(SRC, CRATES), *build_scripts()]:
+        rel = path.relative_to(ROOT).as_posix()
+        for left, right in ENV_READ.findall(text):
+            name = left or right
+            read_names.setdefault(name, rel)
+        for name in MELIORA_LITERAL.findall(text):
+            read_names.setdefault(name, rel)
+
+    for name, location in sorted(read_names.items()):
+        if not name.startswith("MELIORA_") and not name.startswith(ENV_FOREIGN_PREFIXES):
+            fail(
+                "env-doc",
+                location,
+                f"`{name}` 不带 `MELIORA_` 前缀（本仓开关的命名空间）",
+            )
+        if name.startswith("MELIORA_") and name not in documented:
+            fail(
+                "env-doc",
+                location,
+                f"`{name}` 未登记在 docs/GOVERNANCE.md §4 开关台账",
+            )
+
+    for name in sorted(table):
+        if name not in read_names:
+            fail(
+                "env-doc",
+                "docs/GOVERNANCE.md",
+                f"§4 台账里的 `{name}` 在代码里没有读取点（文档幽灵）",
+            )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -307,6 +379,7 @@ RULES = (
     check_no_placeholders,
     check_manifest_ssot,
     check_no_dead_asserts,
+    check_env_doc,
 )
 
 
