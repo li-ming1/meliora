@@ -1,3 +1,7 @@
+//! 命令面板 / 搜索列表的通用基座：nucleo 匹配、分组渲染与键盘导航。
+//!
+//! 契约：项类型由 `PaletteItem` 提供（实现与 trait 同 crate，孤儿规则）；列表一律虚拟化。
+//! 具体业务面板（命令、歌单、榜单）只提供数据和动作，不自行实现匹配与滚动。
 use std::{cell::Cell, marker::PhantomData, rc::Rc, sync::Arc, time::Duration};
 
 use cntp_i18n::{I18nString, tr, trn};

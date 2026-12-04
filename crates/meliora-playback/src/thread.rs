@@ -1,3 +1,11 @@
+//! 播放线程主循环：引擎周期驱动、事件派发、跳曲决策与会话持久化。
+//!
+//! 契约（违反即整链错位，改前读 AGENTS.md「音频管线时序与状态」）：
+//! - 停止态起播的五站点统一「光标归位 → drop_stale_prepared → open → 事件」次序，
+//!   刷新钩子身份必须与被打开条目一致。
+//! - `EngineCycleResult::DeviceBackoff` 是引擎退避窗的显式信号，不得计入无进展跳曲；
+//!   新增 cycle 结果消费点必须处理该变体。
+//! - 本模块对 `crate::ui` 零引用（架构契约 1）；UI 需要的数据经 `interface` 的 App 层胶水。
 pub(crate) mod audio_engine;
 mod device_controller;
 mod media_controller;

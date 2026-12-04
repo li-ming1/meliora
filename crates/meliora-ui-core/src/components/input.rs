@@ -1,3 +1,7 @@
+//! 单行文本输入：IME、UTF-16 选区、剪贴板与内联元素标记。
+//!
+//! 契约：选区一律以 UTF-16 偏移存储（gpui 的 `ShapedLine`/IME 协议口径），Rust 侧 `Range<usize>`
+//! 只在短窗内存在；焦点与光标可见性由 `FocusHandle` + `ScrollHandle` 共同维护。
 // 改写自 https://github.com/zed-industries/zed/blob/main/crates/gpui/examples/input.rs
 
 use std::{

@@ -1,3 +1,8 @@
+//! 解码引擎与设备流生命周期：`open`/`prepare`/`cycle`、格式漂移守卫、EOF 排空。
+//!
+//! 契约：`recreate_stream` 成功后必须跑 `rebuild_pipeline_if_device_format_drifted`；
+//! `consume_from` 入口的 `FormatMismatch` 是纵深防御（修复后结构上不可达，到达即数据已错，
+//! 宁可停不可猜）。设备探测与回退窗在 `device_controller`。
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,

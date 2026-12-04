@@ -1,3 +1,8 @@
+//! 歌词视图：LRC/KRC 解析结果的渲染、当前行跟随与取色。
+//!
+//! 契约（改前读 AGENTS.md「2026-09-27 泄漏定案」）：强调度到字号的映射必须量化到四档网格，
+//! 行高与 padding 同档——`lerp(22, 25, emphasis)` 这类连续插值会让每帧产生新字形键，
+//! 把永不逐出的 subpixel 图集页单向推高（10-15MB/曲）。滚动跟随同理走整像素 snap。
 pub(crate) mod krc;
 pub(crate) mod lrc;
 

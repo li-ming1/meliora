@@ -1,3 +1,11 @@
+//! 队列视图：行渲染、多选、拖拽（内部重排 + 外部投放）与上下文菜单。
+//!
+//! 契约（违反即静默错行，改前读 AGENTS.md）：
+//! - 内部拖拽走 `InternalDragLedger` 的 uid 指纹，投放时重验——队列中途变化（EOF 消费、
+//!   并发移除）必须取消而非混算坐标；多选落点补偿用 `corrected_multi_drop_target`。
+//! - 行的 UI 元数据一律经 `queue_metadata` 旁表取句柄（同一 uid 恒同句柄），本文件不持有
+//!   每槽的 `QueueItemUIData`。
+//! - `queue.position == 0` 是双义值（停止哨兵 vs 队头在播），消费处必须加播放态守卫。
 use crate::ui::design::ICON_SM;
 use crate::ui::{
     availability::is_track_path_available,

@@ -157,6 +157,13 @@ struct literal，且只在**单个** feature 组合下暴露。
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **模块文档基线（2026-12-06）**：非测试 Rust 文件 250 个中 **179 个无 `//!` 模块文档**，
+  最大的 6 个（`src/ui/queue.rs` 2172 / `crates/meliora-playback/src/thread.rs` 2063 /
+  `thread/audio_engine.rs` 1815 / `crates/meliora-ui-core/src/components/palette/finder.rs` 1659 /
+  `src/ui/lyrics.rs` 1420 / `components/input.rs` 1401）已补上「所有权 + 不变量 + 交叉引用」头，
+  **均不重复文件内已有的 WHAT 说明**，只写看不见的契约（拖拽指纹、五站点次序、几何量化）。
+  剩余 173 个多为小文件与叶子模块，逐批补；不要一次性全仓补（churn 大于收益）。
+
 - **panicking 调用审计（2026-12-06）**：非 vendor 的 Rust 生产+测试代码共 529 处 `.unwrap()`、
   72 处 `.expect(`。约九成落在 `*tests.rs` / `testing.rs` / `test_support.rs`（测试夹具，
   panic 即失败，正确写法）。生产侧残余全部属于两类，**无「用户可触发的裸 unwrap」可修项**：
