@@ -2281,7 +2281,7 @@
   },
   "TRAY_HIDE": {
     "context": "windows.rs",
-    "definedIn": "src/tray/windows.rs:631",
+    "definedIn": "src/tray/windows.rs:646",
     "plural": false,
     "description": null
   },
@@ -2317,7 +2317,7 @@
   },
   "TRAY_SHOW": {
     "context": "windows.rs",
-    "definedIn": "src/tray/windows.rs:633",
+    "definedIn": "src/tray/windows.rs:648",
     "plural": false,
     "description": null
   },
