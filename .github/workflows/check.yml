@@ -136,3 +136,12 @@ jobs:
       # default = [] 面与公开 README 的「基础构建」命令一致，必须保持可编译。
       - name: cargo check (default)
         run: cargo check --locked --target ${{ matrix.target }}
+
+      # online_sources 单开（不带 kugou）：`cfg(feature = "online_sources") && !kugou`
+      # 分支只在这个面里存在（2026-12-03 实测它编不过，而 CI 当时全绿——
+      # RefreshContext 的私有门控字段打穿了 meliora-playback 的 struct literal）。
+      # feature 与 target_os 正交，只在一个目标上跑就够，代价是整套 DNS/工具链
+      # 复用后的 1 次 check。
+      - name: cargo check (online_sources without kugou)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo check --locked --target ${{ matrix.target }} --features online_sources
