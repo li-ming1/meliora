@@ -36,11 +36,12 @@ use windows::{
                 AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW,
                 DefWindowProcW, DestroyMenu, DestroyWindow, FindWindowExW, GetCursorPos,
                 GetSystemMetrics, GetWindowThreadProcessId, HICON, HMENU, HWND_MESSAGE, IMAGE_ICON,
-                IsIconic, IsWindowVisible, LR_SHARED, LoadImageW, MF_SEPARATOR, MF_STRING,
-                PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
-                SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindowAsync, TPM_RETURNCMD,
-                TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_DESTROY, WM_LBUTTONUP,
-                WM_MBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
+                IsIconic, IsWindow, IsWindowVisible, LR_SHARED, LoadImageW, MF_SEPARATOR,
+                MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+                SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindowAsync,
+                TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_CONTEXTMENU,
+                WM_DESTROY, WM_LBUTTONUP, WM_MBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+                WS_OVERLAPPED,
             },
         },
     },
@@ -395,7 +396,16 @@ pub(super) fn window_visible(window: &mut gpui::Window) -> bool {
     let Some(hwnd) = window_hwnd(window) else {
         return false;
     };
-    unsafe { IsWindowVisible(hwnd).as_bool() }
+    unsafe { treat_as_visible(IsWindowVisible(hwnd).as_bool(), IsIconic(hwnd).as_bool()) }
+}
+
+/// 托盘显隐决策与菜单标签的**唯一**可见性口径。
+///
+/// `IsWindowVisible` 只看 `WS_VISIBLE`：最小化的窗口照样返回 true。把最小化当成
+/// 可见，第一次点托盘图标会走「隐藏」（窗口本已最小化+隐藏，表现为点了没反应，
+/// 要点两次才回来），菜单标签也会误报「隐藏窗口」。
+fn treat_as_visible(visible: bool, iconic: bool) -> bool {
+    visible && !iconic
 }
 
 /// 把主窗口拿到前台。只在**没有 App 借用**的主线程上下文调用（托盘显隐的
@@ -406,7 +416,9 @@ pub(super) fn window_visible(window: &mut gpui::Window) -> bool {
 /// SetFocus 对别的消息队列无效，前台并不可靠。
 pub(super) fn focus_main_window() {
     let hwnd = HWND(MAIN_HWND.load(Ordering::Relaxed) as *mut _);
-    if hwnd.0.is_null() {
+    // 缓存的句柄可能已陈旧（主窗被销毁后重建、或退出期）且句柄值会被同进程其它
+    // 窗口复用：不校验就会把前台给到无关窗口。
+    if hwnd.0.is_null() || !unsafe { IsWindow(Some(hwnd)).as_bool() } {
         return;
     }
     unsafe {
@@ -586,6 +598,9 @@ unsafe extern "system" fn tray_wndproc(
                     x if x == WM_LBUTTONUP => send(TrayCommand::ToggleWindow),
                     x if x == WM_MBUTTONUP => send(TrayCommand::PlayPause),
                     x if x == WM_RBUTTONUP => open_menu(hwnd),
+                    // 键盘路径（Shift+F10 / 菜单键）走的不是鼠标抬起：不映射就只剩
+                    // 鼠标能开菜单，纯键盘用户的「设置/退出」入口丢失。
+                    x if x == WM_CONTEXTMENU => open_menu(hwnd),
                     _ => {}
                 }
                 LRESULT(0)
@@ -677,12 +692,27 @@ fn main_window_visible() -> bool {
     if raw == 0 {
         return false;
     }
-    unsafe { IsWindowVisible(HWND(raw as *mut _)).as_bool() }
+    let hwnd = HWND(raw as *mut _);
+    // 与 `window_visible` 同一口径；句柄失活则当不可见（菜单标签回退到安全方向）。
+    unsafe {
+        IsWindow(Some(hwnd)).as_bool()
+            && treat_as_visible(IsWindowVisible(hwnd).as_bool(), IsIconic(hwnd).as_bool())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 最小化不得被当成可见：否则第一次点托盘图标走「隐藏」而不是唤回，
+    /// 用户看到的是「点了没反应，要点两次」。
+    #[test]
+    fn minimized_window_is_not_visible() {
+        assert!(treat_as_visible(true, false));
+        assert!(!treat_as_visible(true, true));
+        assert!(!treat_as_visible(false, false));
+        assert!(!treat_as_visible(false, true));
+    }
 
     /// 退避阶梯：200ms 起步、倍增、10s 封顶；放弃前累计 562.4s（约 9.4 分钟），
     /// 必须明显长于 explorer 重启的实际耗时，否则自愈会在壳回来之前就停手。
