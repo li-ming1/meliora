@@ -2024,3 +2024,46 @@ async fn update_metadata_adopt_keeps_track_artist_links() {
             .unwrap();
     assert_eq!(album_links, [("Album Artist".to_string(),)]);
 }
+
+// 文件夹探测的语义是「专辑自己的文件应当就在这一层」：只 stat 一层不深扫。
+// 任一分支判反都会让真重复副本的拒绝失效（专辑被两个文件夹各写一次）或把
+// 陈旧认领当真（目标位置的文件从此被所有扫描跳过、专辑静默永久丢失）。
+
+#[tokio::test]
+async fn folder_probe_reports_missing_folder_as_gone() {
+    let dir = TestDir::new("folder_probe_missing");
+    let missing = dir.utf8_path().join("does-not-exist");
+    assert!(!super::tracks::claimed_folder_holds_audio(&missing).await);
+}
+
+#[tokio::test]
+async fn folder_probe_treats_file_at_path_as_gone() {
+    let dir = TestDir::new("folder_probe_file");
+    let file = dir.join("track.flac");
+    std::fs::write(&file, b"x").unwrap();
+    assert!(!super::tracks::claimed_folder_holds_audio(&dir.utf8_path().join("track.flac")).await);
+}
+
+#[tokio::test]
+async fn folder_probe_ignores_non_audio_entries() {
+    let dir = TestDir::new("folder_probe_non_audio");
+    std::fs::write(dir.join("cover.jpg"), b"x").unwrap();
+    std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+    assert!(!super::tracks::claimed_folder_holds_audio(&dir.utf8_path()).await);
+}
+
+#[tokio::test]
+async fn folder_probe_finds_audio_case_insensitively() {
+    let dir = TestDir::new("folder_probe_audio");
+    std::fs::write(dir.join("Song.FLAC"), b"x").unwrap();
+    assert!(super::tracks::claimed_folder_holds_audio(&dir.utf8_path()).await);
+}
+
+#[tokio::test]
+async fn folder_probe_does_not_descend_into_subdirectories() {
+    let dir = TestDir::new("folder_probe_subdir");
+    std::fs::create_dir_all(dir.join("disc 1")).unwrap();
+    std::fs::write(dir.join("disc 1").join("track.flac"), b"x").unwrap();
+    // 子目录里的音频不算「这一层能拿出音频」——认领的文件夹本身必须是曲目的父目录
+    assert!(!super::tracks::claimed_folder_holds_audio(&dir.utf8_path()).await);
+}

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use camino::{Utf8Path, Utf8PathBuf};
 use rustc_hash::FxHashMap;
 use sqlx::SqliteConnection;
@@ -6,6 +8,12 @@ use tracing::warn;
 use super::{albums::bind_release_date, artists::TrackArtistRow, artists::encode_artist_list};
 use crate::scan::fs_case::paths_equal;
 use meliora_core::media::{SUPPORTED_EXTENSIONS, metadata::Metadata};
+
+/// 文件夹探测的超时。网络挂载（SMB/NFS）挂死时 `metadata`/`read_dir` 会无限阻塞；
+/// 写路径是 async 任务，阻塞的是运行时线程，`WORKER_JOIN_TIMEOUT` 只覆盖
+/// `spawn_blocking` 的 join，救不了卡住的调用方。超时按「目录仍在」保守处理，
+/// 与其它 IO 失败同口径（宁可多拒一条重复副本，也不把真重复副本当陈旧认领）。
+const FOLDER_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 每次扫描的专辑路径缓存的键：`(album id, disc 号)`。
 pub type AlbumPathCacheKey = (i64, i64);
@@ -88,12 +96,20 @@ pub(super) async fn delete_lyrics(
 /// 文件应当就在这一层。语义：
 /// - 目录 stat 不到（NotFound）或位置已被文件占据 → `false`（文件夹已不在）；
 /// - 目录还在但一层之内没有任何受支持扩展名的条目 → `false`；
-/// - 其余任何 IO 失败（权限、读目录抖动、读不出条目名）→ `true`，按「目录仍在」
+/// - 其余任何 IO 失败（权限、读目录抖动、读不出条目名、超时）→ `true`，按「目录仍在」
 ///   保守处理，不因探测抖动把真重复副本误判成陈旧认领。
 ///
-/// 同步 IO 只发生在 mismatch 路径（罕见），成本可接受。
-fn claimed_folder_holds_audio(claimed: &Utf8Path) -> bool {
-    match std::fs::metadata(claimed) {
+/// 走 `tokio::fs`：写路径是 async 任务，同步 IO 会把运行时线程按在挂死的网络挂载上。
+pub(super) async fn claimed_folder_holds_audio(claimed: &Utf8Path) -> bool {
+    match tokio::time::timeout(FOLDER_PROBE_TIMEOUT, probe_folder_holds_audio(claimed)).await {
+        Ok(holds) => holds,
+        // 超时 = 挂载挂死，按「目录仍在」保守处理
+        Err(_) => true,
+    }
+}
+
+async fn probe_folder_holds_audio(claimed: &Utf8Path) -> bool {
+    match tokio::fs::metadata(claimed).await {
         // 目录不存在 = 认领指向的位置已消失，行是陈旧的
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
         // 其余 stat 失败（权限、挂载抖动等）按「目录仍在」保守处理
@@ -102,13 +118,16 @@ fn claimed_folder_holds_audio(claimed: &Utf8Path) -> bool {
         Ok(meta) if !meta.is_dir() => return false,
         Ok(_) => {}
     }
-    let Ok(entries) = std::fs::read_dir(claimed) else {
+    let Ok(mut entries) = tokio::fs::read_dir(claimed).await else {
         // 读目录失败同样保守处理
         return true;
     };
-    for entry in entries {
-        let Ok(entry) = entry else {
+    loop {
+        let Ok(entry) = entries.next_entry().await else {
             return true;
+        };
+        let Some(entry) = entry else {
+            return false;
         };
         // file_name() 返回所有权 OsString，先绑定再借用其字符串视图，
         // 否则临时值在本语句末即释放。
@@ -125,7 +144,6 @@ fn claimed_folder_holds_audio(claimed: &Utf8Path) -> bool {
             return true;
         }
     }
-    false
 }
 
 /// 文件夹不匹配时：旧文件夹在磁盘上已拿不出音频文件则更新认领，否则按重复副本
@@ -146,7 +164,7 @@ async fn handle_folder_mismatch(
 ) -> anyhow::Result<bool> {
     let (album_id, disc_num) = album_path_key;
     if album_path_still_populated(conn, album_id, disc_num, claimed).await? {
-        if claimed_folder_holds_audio(claimed) {
+        if claimed_folder_holds_audio(claimed).await {
             warn!(
                 "Rejecting track in {:?}: album id {} disc {} is claimed by {:?} (duplicate copy of the album?)",
                 parent, album_id, disc_num, claimed
