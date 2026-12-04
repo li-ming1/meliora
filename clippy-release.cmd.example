@@ -1,0 +1,21 @@
+@echo off
+rem Toolchain template for the non-standard local layout. Copy to clippy-release.cmd
+rem and replace the placeholders below with the real local paths. The file is
+rem gitignored; do not commit real paths.
+rem
+rem Why clippy and not check: clippy reports every compile error `cargo check`
+rem would (its errors are a superset), so one pass serves both faces.
+rem Pass --tests / extra flags as arguments, e.g. `clippy-release.cmd --tests`.
+rem
+rem Gate discipline:
+rem - main.rs changes still need BOTH faces: --tests (the cfg(test) view) and
+rem   plain (the #[cfg(not(test))] probe section) - the E0425 blind spot applies
+rem   to clippy identically.
+rem - Verify a member's features through the ROOT forwarding chain
+rem   (--features kugou), never `-p <member> --features <same-name>`: the member's
+rem   own feature is an empty gate and produces false errors.
+rem - Do NOT reintroduce RUSTC_WRAPPER/sccache here: cargo 1.100 passes 600+
+rem   `-L dependency=` args per unit and the wrapper overflows the Windows
+rem   CreateProcess limit (deterministic failure on every face).
+set "PATH=<MSVC_BIN>;<SDK_BIN>;<CMAKE_BIN>;%PATH%"
+cargo clippy --release --features kugou,atlas-probe %*
