@@ -151,6 +151,23 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   必须分（不同目录、不同清扫函数），共享的只是节流算法。
 - **`.zcode/` 是会话编排器的草稿目录**（审计快照/脚本/mjs 产物，已被
   `.gitignore:39` 覆盖且零跟踪）。扫仓库时排除，不要当成死代码清理。
+- **bug 密度 × 测试密度（2026-12 统计，不要再按“找无测试文件”重跑）**：把全部
+  337 个 `fix:` 提交按文件聚合后，member 里**没有任何文件的 fix 次数 ≥ 2 且无测试**
+  （最高的 `crates/meliora-playback/src/dsp/equalizer.rs` 1 次 / 35 测试）。
+  修复密集区全在 bin 的平台与视图层：`src/main.rs` 30 次 / 6 测试、
+  `src/tray/windows.rs` 8/2、`src/controllers/windows.rs` 7/0、
+  `src/controllers/mpris.rs` 5/0、`src/tray/macos.rs` 4/0——这些是 WinRT/MPRIS/
+  托盘壳的事件回调，**单测拿不到媒体会话或窗口**，属结构性测不到（改这里靠
+  CI 三平台 + 真机）；`src/main.rs` 里唯二可测的纯决策点（`HardCapValve`、
+  `watchdog_should_collect`）已各自有测试。
+- **危险 unwrap 扫过（`parse/find/get/first/last/...().unwrap()`，19 处）**：17 处
+  在 `#[test]` 里；生产侧两处均为启动期不变量（`crates/meliora-core/src/media/lookup_table.rs:18`
+  的 `PROVIDERS.get().expect("media providers not registered")`、
+  `crates/meliora-ui-core/src/keymap.rs:52` 与 `src/ui/command_palette.rs:282` 对
+  `include_str!` 内嵌 JSON 的解析）——都是“一旦坏了就不应该继续跑”的 fail-fast。
+  `src/ui/library.rs:667` 的嵌套 `get(key).unwrap_or_else(|| get("albums").unwrap())`
+  实测**不可能 panic**：`Models.split_widths` 由 `storage_data::SPLIT_FRACTION_KEYS`
+  （五个键）构造，`LibraryView::split_key()` 的取值域与它相同且 albums 在列。
 - **`println!`/`eprintln!` 129/14 处**：绝大多数在 `#[cfg(test)]` 与 `build.rs`
   的一次性输出里；不做门禁（分类成本 > 收益）。生产侧 4 处全在启动/CLI 路径
   （`src/main.rs:1175`、`src/ui/app.rs:1283/1287/1291`），合法。
@@ -435,6 +452,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | LRU 序恒为缓存键的一个排列：等长、不超容量、命中后键在最前、无幽灵键 | `crates/meliora-ui-core/src/caching.rs`（`LruOrder`） | 冷命中重排只 `push_front` 忘了 `remove` ⇒ 序长 > 容量 ⇒ 下次逐出弹掉重复键，再命中时 `expect` 在 release 下 panic（崩溃不是静默） |
 | 歌单 `position` 恒为一段无洞无重号的连续整数区间，行序 = 模型序（五条写路径交错 80 步） | `crates/meliora-library/src/db/tests.rs`（`mixed_playlist_mutations_...`） | 批量追加块算错偏移（`new_position + offset`）或 renumber 漏掉一段 ⇒ 位置出现洞/重号：歌单行序静默错乱，无 panic 无日志 |
 | 缓存清扫契约：正常项清 `pending`、卡死项超时作废、退出时全量清 `pending` 且逐出 `Backdrop` | `crates/meliora-ui-core/src/components/managed_image.rs`（三条清扫测试） | 清扫漏掉某形态 ⇒ `funnel_pending` 单调爬升（`[mem]` 探针里看得见，但 UI 只表现为内存不回落，无错误路径） |
+| 软顶 purge 节流真值表：线内恒不 collect、上升沿无视干燥立即响应、上次实回收 > 0 时逐采样、干燥期只每第 4 采样重试 | `src/main.rs`（`watchdog_throttle_truth_table`） | 把上升沿从判据里去掉（或让干燥旗标短路它）⇒ 管线刚释放的 churn 页整整一个采样无人回收，越线判定在 purge 缺席下执行 → 误重启（2026-11-22 第 10 次重启同构） |
 | 列持久化键三向一致：`ident()` 字符集/唯一性、`all_columns()` 全集、`from_ident()` round-trip（三个表） | `src/ui/library_table.rs`（`table_columns_use_stable_persistence_keys`） | 新变体漏进 `all_columns()` ⇒ 可见性菜单静默少一列；`ident` 改字 ⇒ 用户列宽/列序/排序静默重置 |
 | `app_data.json` 可容缺：`{}` 载入等于默认值，任意嵌套对象缺字段只补缺省且不丢同层其它字段 | `crates/meliora-ui-core/src/storage_data.rs`（`empty_object_loads_as_defaults` / `partial_nested_objects_keep_other_fields`） | 新增字段漏 `#[serde(default…)]` ⇒ 旧配置文件整个反序列化失败，`load_or_default` 静默全默认：音量/列宽/窗口尺寸一次性丢失，无日志无提示（写测试时反证过：删掉 `WindowInformation` 的结构级 default，第二条立即报 `missing field \`size\``） |
 
