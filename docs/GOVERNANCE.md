@@ -220,7 +220,25 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   撒 `px(12.0)` 字面量。因此**死码扫描在本模块天然静音**——`SPACE_MD/XL/2XL`
   零引用不等于可删（同上文 §2 的令牌梯条目，两处口径一致）。
 
-`#[allow(clippy::*)]` 本仓（vendor 之外）共 25 处，已逐一过目：builder 式长参数（`too_many_arguments`）、多列元组返回（`type_complexity`）、按声道下标循环（`needless_range_loop`）属结构性必要；`let_underscore_future` 两处（`crates/meliora-ui-core/src/components/table.rs:83`、`src/ui/library/playlist_view.rs:155`）是刻意「丢弃 `JoinHandle` 即脱离托管」，已有注释；`borrowed_box` 一处（`crates/meliora-core/src/media/lookup_table.rs`）**无必要**，参数改 `&dyn MediaProvider` 后 allow 删除。生产代码 `todo!`/`unimplemented!` 零处。
+`#[allow(clippy::*)]` 本仓（vendor 之外）共 25 处，已逐一过目：builder 式长参数（`too_many_arguments`）、多列元组返回（`type_complexity`）、按声道下标循环（`needless_range_loop`）属结构性必要；`let_underscore_future` 两处（`crates/meliora-ui-core/src/components/table.rs:83`、`src/ui/library/playlist_view.rs:155`）是刻意「丢弃 `JoinHandle` 即脱离托管」，已有注释；曾经那处 `borrowed_box`（`crates/meliora-core/src/media/lookup_table.rs`）**已随参数改 `&dyn MediaProvider` 一并删除**（2026-12-05 复核：该文件再无此 allow，不要再当待办）。生产代码 `todo!`/`unimplemented!` 零处。
+
+### 持久化与锁：核实过的容错面（勿重复审计）
+
+- **`settings.json` 载入是按段容错的**：`settings_from_value`（`crates/meliora-settings/src/lib.rs:158` 起）逐段 `section_or_default`，只有 `scanning` 段解析失败仍按整体 `Corrupt`
+  （保住「扫描器暂停等用户处理」契约）；载入后统一 `Settings::sanitize()` 钳位
+  ReplayGain 前置增益（±6dB）与 EQ 参数。异常值有测试：`lib.rs:937`（100/-100 → 6/-6）
+  与 `:953`（区间内原值）。
+- **`app_data.json` 不落热路径**：只在 5 分钟周期任务与退出路径写（`src/ui/app.rs:984` 起），
+  列宽拖拽/音量拖动都不回写——不需要防抖层，也不存在每帧 fsync。
+- **生产代码零 `.lock().unwrap()` / `.read().unwrap()`**：bin 侧仅 `src/stats/mod.rs:195`
+  的 `INFIGHT_LOCK`（`mod tests` 内，串行化在途计数测试）用 unwrap；六 member 统一
+  `lock_recovered`（毒化不致命化）。新增锁用点继续走 `lock_recovered`，不要引入 unwrap 形态。
+- **AGENTS.md 数值断言语义抽查 12/12 与代码一致**（2026-12-05）：`RECLAIM_DELAY` 5s /
+  `RECLAIM_DELAY_LARGE` 1s、`BACKDROP_CACHE_CAP` 2 / `RENDER_CACHE_MAX` 16、
+  `BACKDROP_QUEUE_HEADROOM` 2、`BACKDROP_RETRY` 500ms、`BACKDROP_FADE` 400ms、
+  `ACCENT_THUMB_PX` 256、`KUGOU_SIZE_LADDER` = ["2048","1280","480"]、
+  `SESSION_PERSIST_DEBOUNCE` 500ms、软/硬上限 420/500MB、`HARD_CAP_CONSECUTIVE_SAMPLES` 2、
+  `SAMPLE_INTERVAL` 30s、`BACKDROP_PIPELINE_GATE` 1 名额。改这些常量时同步改 AGENTS 对应句。
 
 ## 4. 运行时开关（env）
 
