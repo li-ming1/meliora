@@ -259,10 +259,13 @@ impl PlaybackController for WindowsController {
             }
         }
 
-        if let Some(track_max) = metadata.track_max {
-            if let Ok(count) = u32::try_from(track_max) {
-                music.SetAlbumTrackCount(count)?;
-            }
+        // 脏 tag 的 u64 会静默截断成一个不相干的编号；越界就不写
+        // （与 `src/controllers/mpris.rs` 的 `try_from` 守卫同口径）。
+        if let Some(count) = metadata
+            .track_max
+            .and_then(|track_max| u32::try_from(track_max).ok())
+        {
+            music.SetAlbumTrackCount(count)?;
         }
 
         self.display.Update()?;

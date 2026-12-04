@@ -122,9 +122,9 @@ pub async fn http_cover_bytes(url: &str) -> anyhow::Result<Option<bytes::Bytes>>
     Ok(Some(bytes::Bytes::from(collected)))
 }
 
-/// 共享 client 的只读访问器：零散的冷路径请求（下载等）复用同一份 rustls
-/// 配置与连接池，而不是每次调用重建。client 刻意不带总超时（流式 range
-/// 响应要保持打开整曲时长），调用处必须自带 per-request timeout。
+// 共享 client 的只读访问器：零散的冷路径请求（下载等）复用同一份 rustls
+// 配置与连接池，而不是每次调用重建。client 刻意不带总超时（流式 range
+// 响应要保持打开整曲时长），调用处必须自带 per-request timeout。
 // 访问器在 `super`（media 根）。
 
 // ---------------------------------------------------------------------------

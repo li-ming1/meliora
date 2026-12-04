@@ -101,11 +101,10 @@ pub(super) async fn delete_lyrics(
 ///
 /// 走 `tokio::fs`：写路径是 async 任务，同步 IO 会把运行时线程按在挂死的网络挂载上。
 pub(super) async fn claimed_folder_holds_audio(claimed: &Utf8Path) -> bool {
-    match tokio::time::timeout(FOLDER_PROBE_TIMEOUT, probe_folder_holds_audio(claimed)).await {
-        Ok(holds) => holds,
-        // 超时 = 挂载挂死，按「目录仍在」保守处理
-        Err(_) => true,
-    }
+    // 超时 = 挂载挂死，按「目录仍在」保守处理
+    tokio::time::timeout(FOLDER_PROBE_TIMEOUT, probe_folder_holds_audio(claimed))
+        .await
+        .unwrap_or(true)
 }
 
 async fn probe_folder_holds_audio(claimed: &Utf8Path) -> bool {

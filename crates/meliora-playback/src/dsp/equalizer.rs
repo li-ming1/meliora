@@ -1660,6 +1660,9 @@ mod tests {
     /// 的中心点——也就是处理器的累加顺序。
     fn direct_peak(responses: &[(Vec<f32>, f64, Biquad)], enabled: &[usize]) -> f64 {
         let mut peak = 0.0f64;
+        // 这里必须按下标访：每个网格点要把**各频段**的同一列相加，而频段顺序
+        // 由 `enabled` 决定（不是切片本身的顺序），迭代器形式反而要额外转置。
+        #[allow(clippy::needless_range_loop)]
         for i in 0..COMP_GRID_POINTS {
             let sum = enabled
                 .iter()
