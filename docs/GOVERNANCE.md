@@ -376,3 +376,20 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 **维护口径**：插入新行前先 `git grep` 确认那个概念真的只有一个实现位置；
 发现第二份就先合再登记——本表的价值全在「唯一」二字。
 
+## 8. 决策记录（本轮治理的取舍、被否方案与重议条件）
+
+只记**做过选择**的事；每条包含理由与被否方案，防止下个 agent 重新立项。
+
+| # | 决策 | 理由 / 被否方案 | 何时重议 |
+|---|---|---|---|
+| 1 | 版本号/edition/license 只在 `[workspace.package]` 声明，member 用 `workspace = true` | 四处 bump 必然漂移；被否「member 各自 pin」（改版要改七处） | 某个 member 需要独立版本号发布时 |
+| 2 | 架构约束用 Python stdlib 脚本（`tools/check_architecture.py`）而非 Rust 测试/proc-macro | 零编译、秒级、CI 5 分钟预算内跑得动；被否「编进 `#[test]`」（要付编译代价且 CI 不跑测试） | 需要**类型级**约束（如「只允许某个 trait 实现」）时，那类只能进编译期 |
+| 3 | 每条门禁规则必须先注入违规→红→复原→绿才允许登记 | 只验证「绿」的规则等于没规则（正则写歪、路径拼错都会静默通过） | 永不——这是反证纪律本身 |
+| 4 | 不新开 `ARCHITECTURE.md`；概念→文件索引放本文件 §7 | 第二个真相源必然漂移；AGENTS.md 已拥有历史契约叙事 | 需要对外发布架构文档时 |
+| 5 | 列清单唯一来源是 `all_columns()`，`from_ident` 从它反查 | 三份平行清单（`ident()`/`all_columns()`/`from_ident` 手写 match）必然漏改；被否「由 ident 宏同时生成三份」（宏内错误定位差，收益 = 几十行） | `Column` 变体数量级再翻倍时 |
+| 6 | `WindowInformation` 用结构级 `#[serde(default)]` + 共享默认尺寸常量 | 静默全默认丢全部 UI 状态；被否「`size` 改 `Option<Size>`」（改文件语义且给 `main_window_bounds` 添分支） | 永不必要：结构级 default 对新增字段自动生效 |
+| 7 | 重试/背退族不合并（预取背退、连接池 6s 窗、监视 10s、引擎无进展背退、设备背退） | Deletion Test：触发源、状态机与退出条件各不同，合并后接口自由度大于三处重复体 | 出现第三处**完全相同**的退避实现时 |
+| 8 | `meliora-ui-core → meliora-playback` 的 6 文件只读耦合不拆 | 唯一的写向是 `queue_metadata` 旁表（按 uid 取句柄），下沉要重做旁表架构 | 旁表架构本身被重做时（同步进行） |
+| 9 | `HB_DUMMY_*`/`DEVICE_PROVIDER` 直接改名，不留旧名别名 | 零文档引用、无外部用户（前身遗留前缀）；别名会永久增加一份「哪个名字有效」的歧义 | 若发现外部脚本依赖（目前无） |
+| 10 | CI 不跑全量测试（只跑四目标 `cargo check` + 架构/字体门禁） | 全量测试在本机 ~2 分钟但 CI 上需 Windows runner + 图标嵌入，预算未获批 | 用户批准 CI 预算时（加 `windows-latest` job 跑 `--workspace --tests`） |
+
