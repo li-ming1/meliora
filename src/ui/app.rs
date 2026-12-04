@@ -1183,11 +1183,9 @@ fn refresh_restored_online_urls(
             // 共用的刷新：取一个新 URL 并把它重新登记进该音源的流注册表
             // （歌词 / 收藏 / 下载都按这张注册表解析，所以刷新过的 URL 必须
             // 重新登记，否则轮到刷新后的流播起来时这些功能就断）。
-            let ctx = meliora_core::online_sources::RefreshContext {
-                #[cfg(feature = "kugou")]
-                kugou_quality: kugou_quality.as_str(),
-                display,
-            };
+            let ctx = meliora_core::online_sources::RefreshContext::new(display);
+            #[cfg(feature = "kugou")]
+            let ctx = ctx.with_kugou_quality(kugou_quality.as_str());
             let url = meliora_core::online_sources::refresh_online_url(&identity, &ctx).await;
 
             let Some(url) = url else { continue };

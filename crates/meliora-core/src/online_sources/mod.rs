@@ -27,12 +27,37 @@ pub enum OnlineIdentity {
 /// 字段按 feature 门控以匹配实际存在的 provider，所以没有在线 feature 的构建里不带死字段。
 /// 无 `kugou` 时没有任何借用字段，用零尺寸标记保住 `'a` 被使用（否则 E0392：
 /// 「`online_sources` 不带 `kugou`」是根的合法 feature 组合，必须编得过）。
+///
+/// `non_exhaustive` 是结构守卫：外部只能经 [`RefreshContext::new`] 构造，新增/门控字段
+/// 不会再把别的 member 的 struct literal 打穿（2026-12-03 实测：`_lifetime` 私有字段
+/// 曾让 `--features online_sources` 单开时编译失败）。
+#[non_exhaustive]
 pub struct RefreshContext<'a> {
     #[cfg(feature = "kugou")]
     pub kugou_quality: &'a str,
     #[cfg(not(feature = "kugou"))]
     _lifetime: std::marker::PhantomData<&'a ()>,
     pub display: OnlineDisplay,
+}
+
+impl<'a> RefreshContext<'a> {
+    pub fn new(display: OnlineDisplay) -> Self {
+        Self {
+            #[cfg(feature = "kugou")]
+            kugou_quality: "",
+            #[cfg(not(feature = "kugou"))]
+            _lifetime: std::marker::PhantomData,
+            display,
+        }
+    }
+
+    /// 音质快照由播放层/UI 层提供；无 `kugou` 的构建里不存在这个旋钮。
+    #[cfg(feature = "kugou")]
+    #[must_use]
+    pub fn with_kugou_quality(mut self, quality: &'a str) -> Self {
+        self.kugou_quality = quality;
+        self
+    }
 }
 
 /// 与 provider 无关的持久化流路径视图：从该 provider 的注册表恢复出的 identity，加上为它

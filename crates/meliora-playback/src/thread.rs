@@ -637,11 +637,9 @@ impl PlaybackThread {
         #[cfg(feature = "kugou")]
         let kugou_quality = self.playback_settings.online_quality.as_str();
         Arc::new(move || {
-            let ctx = meliora_core::online_sources::RefreshContext {
-                #[cfg(feature = "kugou")]
-                kugou_quality,
-                display: display.clone(),
-            };
+            let ctx = meliora_core::online_sources::RefreshContext::new(display.clone());
+            #[cfg(feature = "kugou")]
+            let ctx = ctx.with_kugou_quality(kugou_quality);
             let refreshed = meliora_core::RUNTIME.block_on(async {
                 tokio::time::timeout(
                     STREAM_REFRESH_TIMEOUT,

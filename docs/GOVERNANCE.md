@@ -90,6 +90,22 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
   （§2 P3）；因此**逻辑回归的闸只在本机**，提交前跑全量测试仍是人工纪律。
 
+### feature 矩阵必须逐个编过（本机必跑，CI 不覆盖）
+
+根 `[features]` 的七个开关不是「随便组合都能编」——它们是**受支持的构建面**，
+而 CI 只编 default 与 `kugou`。2026-12-03 实测 `--features online_sources` 单独打开
+**编不过**（`RefreshContext` 的私有 `_lifetime` 字段让 `meliora-playback` 的 struct
+literal 失效），而 `crates/meliora-core/src/online_sources/mod.rs` 的注释早已写明
+「不带 kugou 是根的合法组合」。改 member 的 feature 门控后跑这一组（每项增量 ~30s）：
+
+```cmd
+for %f in (online online_sources kugou console alloc-guard atlas-probe) do @cargo check --release --workspace --features %f
+cargo check --release --workspace
+```
+
+**结构守卫**：跨 member 共享的、字段按 feature 门控的结构体一律加 `#[non_exhaustive]`
++ 构造函数（`RefreshContext::new(..)` 先例）——否则新增/门控一个字段就打穿别处的
+struct literal，且只在**单个** feature 组合下暴露。
 ## 2. 优化任务池
 
 | 优先级 | 事项 | 证据 | 状态 |
