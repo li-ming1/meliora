@@ -1,4 +1,5 @@
-//! `MELIORA_*` 环境开关的唯一解析口径。
+//! `MELIORA_*` 环境开关的唯一解析口径（开关清单在 `docs/GOVERNANCE.md` §4，不在这里
+//! 重列一遍）。
 //!
 //! 布尔开关一律「`0`/`false`/`off`（大小写与首尾空白不敏感）为关，其余值为开」，
 //! 数值开关一律「未设置或无法解析即回落调用方给的默认值」。此前三处各写一份
@@ -7,20 +8,8 @@
 //! `MELIORA_FRAME_TRACE=false` 甚至反向生效（回落默认「开」）。新增开关在
 //! 调用点用 [`flag`]/[`num`] 读，不要再本地重写解析。
 //!
-//! 现役开关清单（新增开关先在这张表里登记）：
-//!
-//! | 变量 | 语义 | 未设置时 |
-//! |---|---|---|
-//! | `MELIORA_LOG` / `RUST_LOG` | 日志过滤器（前者优先） | `logging::DEFAULT_LOG_FILTER` |
-//! | `MELIORA_LOG_LOCATION` | 每行日志附源文件:行号 | 关 |
-//! | `MELIORA_LOG_DIR` | 日志目录覆盖 | 平台默认目录（`paths::log_dir`） |
-//! | `MELIORA_FRAME_TRACE` | `[frame]` 探针与渲染归属计数 | 开 |
-//! | `MELIORA_MEMORY_HARD_CAP_MB` | private 提交硬上限（MiB） | 500 |
-//! | `MELIORA_MEMORY_HARD_CAP_MIN_UPTIME_SECS` | 硬上限阀门最小存活时间 | 300 |
-//! | `MELIORA_DEVICE_PROVIDER` | 设备后端名（`cpal` / `dummy`） | `cpal` |
-//! | `MELIORA_DUMMY_*` | dummy 设备的格式/容量/故障注入 knob | 见 `devices::dummy` 模块文档 |
-//! | `MELIORA_THUMB_BENCH_DIR` | 缩略图基准库目录（仅 `#[ignore]` 基准用） | 无（基准自建临时库） |
-//! | `MELIORA_RESTART_HANDOFF_ENV` | 替换进程交接标记（常量 `RESTART_HANDOFF_ENV`） | 无 |
+//! 名字是任意字符串（不是开关的诊断项如设备提供者名、目录覆盖）直读
+//! `std::env::var` 即可，不进这里。
 
 use std::ffi::OsString;
 use std::str::FromStr;
