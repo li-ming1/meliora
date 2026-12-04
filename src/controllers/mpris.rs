@@ -184,10 +184,10 @@ impl RootInterface for MprisControllerServer {
     }
 
     async fn supported_uri_schemes(&self) -> fdo::Result<Vec<String>> {
-        Ok(["file", "http", "https"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect())
+        // 我们根本不能从 URI 开播（`open_uri` 返回 NotSupported），报空列表才能
+        // 让客户端把 OpenUri 控件禁掉；报 `file/http/https` 是把客户端引到一个
+        // 总会失败的路径。
+        Ok(Vec::new())
     }
 }
 
@@ -277,7 +277,9 @@ impl PlayerInterface for MprisControllerServer {
     }
 
     async fn set_rate(&self, _rate: PlaybackRate) -> zbus::Result<()> {
-        Ok(())
+        // `rate()`/`minimum_rate`/`maximum_rate` 恒为 1.0：回 OK 等于逼客户端用
+        // 一个永远不被尊重的速率，回 NotSupported 才会让它禁用对应控件。
+        Err(zbus::fdo::Error::NotSupported("playback rate is fixed at 1.0".into()).into())
     }
 
     async fn can_control(&self) -> fdo::Result<bool> {
@@ -289,8 +291,9 @@ impl PlayerInterface for MprisControllerServer {
     }
 
     async fn open_uri(&self, _uri: String) -> fdo::Result<()> {
-        // 刻意不支持；客户端经自己的界面播放
-        Ok(())
+        // 刻意不支持；客户端经自己的界面播放——但要如实回错，而不是回 OK 让
+        // 调用方以为已经在播。
+        Err(fdo::Error::NotSupported("open_uri is not supported".into()))
     }
 
     async fn playback_status(&self) -> fdo::Result<PlaybackStatus> {
@@ -316,9 +319,10 @@ impl PlayerInterface for MprisControllerServer {
     }
 
     async fn set_volume(&self, volume: Volume) -> zbus::Result<()> {
+        // 只钳上界会把负音量原样下发，引擎反正照样回广播，镜像里就留住了负值。
         let _ = self
             .cmd_tx
-            .send(PlaybackCommand::SetVolume(volume.min(1_f64)));
+            .send(PlaybackCommand::SetVolume(volume.clamp(0.0, 1.0)));
         Ok(())
     }
 
@@ -424,6 +428,9 @@ impl PlaybackController for MprisController {
     async fn volume_changed(&mut self, new_volume: f64) -> anyhow::Result<()> {
         let mut data = self.data.write().await;
         data.last_volume = Some(new_volume);
+        // 写锁不得跨 await：`properties_changed` 卡住（客户端不读 socket）时，
+        // 所有走 `data.read()` 的属性 getter 会随之挂起，客户端看到播放器无响应。
+        drop(data);
 
         self.server
             .properties_changed([Property::Volume(new_volume)])
@@ -493,6 +500,7 @@ impl PlaybackController for MprisController {
     async fn shuffle_state_changed(&mut self, shuffling: bool) -> anyhow::Result<()> {
         let mut data = self.data.write().await;
         data.last_shuffle = shuffling;
+        drop(data);
 
         self.server
             .properties_changed([Property::Shuffle(shuffling)])

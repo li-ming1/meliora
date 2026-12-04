@@ -33,13 +33,19 @@ pub struct WindowsController {
     /// SMTC 缩略图的常驻后备流，每次更新都就地覆写。每首曲目都重建一个全新的
     /// InMemoryRandomAccessStream + DataWriter，会让被替换掉的缩略图链交给延后的
     /// COM 回收，长时间后台会话里每首曲目漏掉几 MB（与 [mem] 探针的每曲爬升吻合）。
-    /// 一条长生命周期的流让 shell 的引用保持稳定，封面字节数也有界。
+    /// 常驻的流让封面字节数有界、分配归零。
     ///
-    /// 只保留流；DataWriter 每次更新重建。它的写入位置会活过 StoreAsync，而这个
+    /// **两槽乒乓**：只留一条流就必须就地 `SetSize(0)` 覆写，而 shell 在
+    /// `SetThumbnail` 换引用之前仍持着上一版的引用，会被读到空/半张图（切歌瞬间
+    /// 最常见）。槽位交替后，被截断的那条已经隔了一轮才被再次写，不再有人读。
+    ///
+    /// 只保留流；DataWriter 每次更新重建。它的写入位置会活过 StoreAsync，而组
     /// 绑定不暴露任何 reset，所以复用同一个 writer 会把每首曲目的封面追加到已截断
     /// 末尾之后，后备流按每曲一个封面大小增长——即流改成常驻之后又复现的那条每曲
     /// 爬升。新建的 writer 位置恒为 0，store 之后的 SetSize 把流钉成恰好封面的长度。
-    album_art_stream: Option<InMemoryRandomAccessStream>,
+    album_art_streams: [Option<InMemoryRandomAccessStream>; 2],
+    /// 下一个写入槽（0/1 交替）。
+    album_art_slot: usize,
 }
 
 impl WindowsController {
@@ -188,7 +194,8 @@ impl WindowsController {
             display,
             timeline,
             cmd_tx,
-            album_art_stream: None,
+            album_art_streams: [None, None],
+            album_art_slot: 0,
         };
 
         controller.connect_events()?;
@@ -245,11 +252,17 @@ impl PlaybackController for WindowsController {
         }
 
         if let Some(track_number) = metadata.track_current {
-            music.SetTrackNumber(track_number as u32)?;
+            // 脏 tag 的 u64 会静默截断成一个不相干的编号；越界就不写
+            // （与 `src/controllers/mpris.rs` 的 `try_from` 守卫同口径）。
+            if let Ok(number) = u32::try_from(track_number) {
+                music.SetTrackNumber(number)?;
+            }
         }
 
         if let Some(track_max) = metadata.track_max {
-            music.SetAlbumTrackCount(track_max as u32)?;
+            if let Ok(count) = u32::try_from(track_max) {
+                music.SetAlbumTrackCount(count)?;
+            }
         }
 
         self.display.Update()?;
@@ -261,16 +274,16 @@ impl PlaybackController for WindowsController {
         if album_art.is_empty() {
             return Ok(());
         }
-        // 就地覆写常驻的缩略图后备流，而不是每首曲目新建一个
-        // InMemoryRandomAccessStream：shell 的引用保持稳定，封面字节数也有界。
-        // DataWriter 每次更新重建（见字段注释），store 之后立刻丢弃；SetSize 把流
-        // 钉成恰好封面的长度，因此也不会留下过期的尾部。
-        let stream = match self.album_art_stream.as_ref() {
+        // 两槽乒乓：本次写的槽离上一轮 `SetThumbnail` 已隔了一首，shell 不会再
+        // 读它，因此可以安全截断（单流就地覆写会被 shell 读到空/半张图）。
+        let slot = self.album_art_slot;
+        self.album_art_slot ^= 1;
+        let stream = match self.album_art_streams[slot].as_ref() {
             Some(stream) => stream.clone(),
             None => {
                 let stream = InMemoryRandomAccessStream::new()
                     .map_err(|_| anyhow::anyhow!("could not create RAS"))?;
-                self.album_art_stream = Some(stream.clone());
+                self.album_art_streams[slot] = Some(stream.clone());
                 stream
             }
         };
