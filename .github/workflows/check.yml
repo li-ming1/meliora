@@ -63,6 +63,23 @@ jobs:
       - name: Verify architecture contracts
         run: python tools/check_architecture.py
 
+  # 格式门禁：rustfmt 与平台无关，秒级。AGENTS.md 已经把「提交前跑 fmt」写成
+  # 约定，但约定靠人记得——本轮治理里就遇上一批遗留的未格式化改动（得单独补
+  # 一个 `style:` 提交）。这里把它变成机器检查：不过就是这个 job 红，修法就是
+  # 一次 `cargo fmt --all` + `style:` 提交。不钉 rustfmt 版本（与 check 同一
+  # toolchain 渠道）：若上游改了默认格式，修法同样是跑一次 fmt，修法自洽。
+  fmt:
+    name: Check formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt --all --check
+        run: cargo fmt --all --check
+
   check:
     strategy:
       fail-fast: false

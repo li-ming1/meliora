@@ -79,13 +79,19 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
 - **健基线**（1.100.1，2026-12-04 实测）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
   = 848 passed / 31 ignored / 0 failed（八个测试二进制，2026-12-05 复跑）。
+- **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-05 现状）：
+  `font-subset-check`（字形子集完整）/ `architecture-gate`（11 条规则）/ `fmt`
+  （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面）。
+  **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
+  （§2 P3）；因此**逻辑回归的闸只在本机**，提交前跑全量测试仍是人工纪律。
 
 ## 2. 优化任务池
 
 | 优先级 | 事项 | 证据 | 状态 |
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
-| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 7 条规则 |
+| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 11 条规则（§1） |
+| — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-04 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
 | P4 | `finish_drag_move` 队列/歌单两份逐字节等价实现 | `src/ui/queue.rs:1769` ↔ `src/ui/library/playlist_view.rs:674`，19 行完全一致（差异只有 `Self` 与 `cx.notify` 的上下文类型） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
 | P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |
