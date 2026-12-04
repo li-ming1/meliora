@@ -230,7 +230,10 @@ fn shrink_thumb(data: &[u8]) -> Option<Vec<u8>> {
     if width <= THUMB_MAX_PX && height <= THUMB_MAX_PX {
         return Some(data.to_vec());
     }
-    let image = image::load_from_memory(data).ok()?;
+    // 走带上限的解码入口：两条直通分支都只看头尺寸 ≤128，一个声称 20000² 的
+    // 畸形 thumb 会在这里才真正分配像素——裸 `load_from_memory` 按头尺寸一次
+    // 分配（或直接 abort），正是 `decode_image_limited` 文档里要封的那条路。
+    let image = meliora_core::media::decode_image_limited(data).ok()?;
     // 若像素解码后的尺寸仍不大于上限（兜底），同样原样返回，不再重编码。
     //
     // 为什么这是净赢而不是省事（实测，他库 20 张真实 thumb，`bench_thumb_miss_costs`）：
@@ -293,6 +296,27 @@ mod tests {
         assert!(
             shrink_thumb(b"not-an-image-header").is_none(),
             "损坏字节应安全返回 None"
+        );
+    }
+
+    /// 边宽超过解码上限的源必须 fail-closed（返回 `None`，调用方保留原始字节），
+    /// 不能按头尺寸无上限分配像素——两条直通分支都只看 ≤128，闸门在像素解码处。
+    #[test]
+    fn shrink_thumb_rejects_sources_beyond_decode_limits() {
+        let limit = meliora_core::media::image_decode_limits()
+            .max_image_width
+            .unwrap_or(u32::MAX);
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            limit.saturating_add(1),
+            1,
+            image::Rgb([1, 2, 3]),
+        ));
+        let mut buf = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Bmp)
+            .unwrap();
+        assert!(
+            shrink_thumb(&buf).is_none(),
+            "超过解码上限的源应返回 None，而不是无上限分配像素"
         );
     }
 
