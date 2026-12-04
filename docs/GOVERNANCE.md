@@ -594,6 +594,8 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 8 | `meliora-ui-core → meliora-playback` 的 6 文件只读耦合不拆 | 唯一的写向是 `queue_metadata` 旁表（按 uid 取句柄），下沉要重做旁表架构 | 旁表架构本身被重做时（同步进行） |
 | 9 | `HB_DUMMY_*`/`DEVICE_PROVIDER` 直接改名，不留旧名别名 | 零文档引用、无外部用户（前身遗留前缀）；别名会永久增加一份「哪个名字有效」的歧义 | 若发现外部脚本依赖（目前无） |
 | 10 | CI 不跑全量测试（只跑四目标 `cargo check` + 架构/字体门禁） | 全量测试在本机 ~2 分钟但 CI 上需 Windows runner + 图标嵌入，预算未获批 | 用户批准 CI 预算时（加 `windows-latest` job 跑 `--workspace --tests`） |
+| 11 | 三层在线 feature（`online` / `online_sources` / `kugou`）不合并 | 三个轴不同：UI 能力门控、共享流式管线、具体 provider。`online` 目前只由 `kugou` 开启，看似冗余，但合并后换 provider 就得改十几处 cfg；每层都单独可编译（§1 矩阵门禁） | 出现第二个 provider 后重新审视 `online` 层 |
+| 12 | `RefreshContext` 加 `#[non_exhaustive]` + `new()`/`with_*` 构造 | 字段按 feature 门控的结构体被跨 member struct literal 构造时，只在单个 feature 组合下打穿（已发生）；类型级守卫比注释可靠 | 永不需要——本仓没有依赖 field-literal 构造的调用方 |
 
 
 ## 9. 运行时拓扑（执行上下文所有权）
