@@ -579,3 +579,26 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 9 | `HB_DUMMY_*`/`DEVICE_PROVIDER` 直接改名，不留旧名别名 | 零文档引用、无外部用户（前身遗留前缀）；别名会永久增加一份「哪个名字有效」的歧义 | 若发现外部脚本依赖（目前无） |
 | 10 | CI 不跑全量测试（只跑四目标 `cargo check` + 架构/字体门禁） | 全量测试在本机 ~2 分钟但 CI 上需 Windows runner + 图标嵌入，预算未获批 | 用户批准 CI 预算时（加 `windows-latest` job 跑 `--workspace --tests`） |
 
+
+## 9. 运行时拓扑（执行上下文所有权）
+
+并行开发的第一个坑不是依赖边，而是「这段代码跑在哪个线程上」。下表是全部执行上下文；
+新增长驻循环/后台任务前先在这里登记，否则下个 agent 读不到它的存在。
+
+| 上下文 | 入口 | 可以碰 | 不许碰 |
+|---|---|---|---|
+| UI 主线程（gpui 事件循环） | `src/main.rs` 装配，`build_main_window` | 全部 `Entity`、`Window`、`Models` 写、图片回收漏斗 drain（帧间） | 阻塞 IO、>ms 级同步 CPU（用 `spawn_blocking`） |
+| tokio `RUNTIME`（多线程） | `crates/meliora-core/src/lib.rs` 的 `RUNTIME` | 网络、sqlx、磁盘 async、channel 收发 | 直接写 `Models`、碰 `Window`（必须回主线程） |
+| `playback` 线程 | `crates/meliora-playback/src/thread.rs` `PlaybackThread::start` | 引擎、队列与 undo、会话持久化、播放事件发送 | 任何 gpui 类型（架构契约 1）；等待 UI |
+| 解码泵线程 | `crates/meliora-core/src/media/pipeline.rs`（MMCSS "Playback"） | 环形缓冲生产、解码 | 分配无关状态、日志刷屏 |
+| 音频回调线程 | `crates/meliora-core/src/devices/cpal.rs` `build_output_stream` | 环形缓冲消费 | **分配、锁、IO**（alloc-guard 守卫两条零分配不变量） |
+| 扫描 worker | `crates/meliora-library/src/scan/execution.rs`（spawn_blocking + 超时分离） | 读盘、解析、写库（经 `Pool`） | UI 状态；超时不 join 而是分离（既定契约） |
+| 设置 watcher | `crates/meliora-settings/src/lib.rs`（1s 轮询） | 文件系统观察、产出 outcome | 直接派发 UI 侧效应（走 `register_side_effects`） |
+| stats 刷写线程 | `src/stats/mod.rs`（`std::thread::spawn`） | 批量落库 | 读播放器的活状态 |
+| 探针循环 | `src/main.rs`（30s tick，`[mem]`/`[frame]`） | 只读统计与原子量 | 改写业务状态（硬上限重启除外） |
+
+**跨上下文通信只有两条路**：`Global`/static（谁是权威见 §7 的状态所有权地图）与
+channel（有界性/背压见 §3）。**共享可变状态的例外必须在这里加一行**——这是「低耦合」
+在运行时的可检查形式。**数据流主干**：动作 → 命令（进 playback channel 或
+`library_access` 查询）→ 事件/结果 → 主线程更新 `Models` → 视图渲染；
+任何「UI 线程直接读播放线程内部结构」的写法都是回归。
