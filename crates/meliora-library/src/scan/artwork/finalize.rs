@@ -183,6 +183,12 @@ pub async fn finalize_scan_art(
     let mut art_cache = FinalizationArtCache::default();
     let mut changed = 0;
     for album_id in albums {
+        // 逐专辑保存点：`finalize_album` 是多条写（专辑封面链接 + 逐曲 assign_track_art），
+        // 中途失败若不回滚会留下「专辑指向 A、曲目指向 B」的半成品；日志已记错误，
+        // 下一轮扫描会重新收尾该专辑。同名保存点每轮 RELEASE，可重复使用。
+        sqlx::query("SAVEPOINT album_finalize")
+            .execute(&mut *tx)
+            .await?;
         match finalize_album(
             &mut tx,
             album_id,
@@ -193,8 +199,24 @@ pub async fn finalize_scan_art(
         )
         .await
         {
-            Ok(rows) => changed += rows,
-            Err(e) => error!("Failed to finalize artwork for album {}: {:?}", album_id, e),
+            Ok(rows) => {
+                sqlx::query("RELEASE album_finalize")
+                    .execute(&mut *tx)
+                    .await?;
+                changed += rows;
+            }
+            Err(e) => {
+                sqlx::query("ROLLBACK TO album_finalize")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("RELEASE album_finalize")
+                    .execute(&mut *tx)
+                    .await?;
+                error!(
+                    "Failed to finalize artwork for album {}: {:?}",
+                    album_id, e
+                );
+            }
         }
     }
 
