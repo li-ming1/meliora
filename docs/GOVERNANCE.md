@@ -285,3 +285,75 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
 
+## 7. 业务概念的权威实现索引（Locality of Change）
+
+新需求来了先查这张表：**每个概念只有一个权威落点**，别在别处建第二份同类逻辑
+（第二份一出现就开始漂移，且没有任何门禁能拦语义漂移）。路径均已在 2026-12-04
+逐条校验存在。
+
+**音频管线**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 播放主循环、五站点起播次序、无进展兑底 | `crates/meliora-playback/src/thread.rs` | 新增导航路径 / 引擎周期结果消费点 |
+| 引擎状态机（open/play/pause/seek/EOF） | `crates/meliora-playback/src/thread/audio_engine.rs` | 任何「引擎何时该做什么」的判断 |
+| 队列、洗牌镜像、undo、拖放重排 | `crates/meliora-playback/src/thread/queue_manager.rs`、`crates/meliora-playback/src/thread/queue_manager/undo.rs` | 队列变更语义（不变量测试在本文件的 `mod tests`） |
+| 会话持久化（500ms 防抖） | `crates/meliora-playback/src/thread/queue_manager/session.rs` | 会话文件的写时机与字段 |
+| 播放事件与 UI 镜像 | `crates/meliora-playback/src/events.rs`、`crates/meliora-playback/src/interface.rs` | 新事件变体 / 合并豁免规则 |
+| DSP 与均衡器 | `crates/meliora-playback/src/dsp.rs`、`crates/meliora-playback/src/dsp/equalizer.rs` | 滤波器、ReplayGain、频谱分析 |
+| 设备层（cpal/dummy/混音/MMCSS） | `crates/meliora-core/src/devices/cpal.rs`、`crates/meliora-core/src/devices/dummy.rs`、`crates/meliora-core/src/devices/mix.rs`、`crates/meliora-core/src/devices/mmcss.rs` | 设备枚举、格式漂移、声道矩阵、实时线程登记 |
+
+**库与扫描**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 库 schema、歌单与统计写入 | `crates/meliora-library/src/db.rs` + `migrations/` | 表结构或写入语义（EXPLAIN 审计结论在 §3） |
+| 扫描执行/发现/控制/监视 | `crates/meliora-library/src/scan/execution.rs`、`crates/meliora-library/src/scan/discover.rs`、`crates/meliora-library/src/scan/control.rs`、`crates/meliora-library/src/scan/watch.rs` | 扫描阶段、增量发现、取消与重试 |
+| 可用性探针（盘上还在吗） | `crates/meliora-ui-core/src/availability.rs` | 灰行判定；目录枚举缓存与基准在这里 |
+| 听统计记录 | `src/stats/recorder.rs`（生产者在 `src/ui/playback_bridge.rs`） | 统计口径；事件累计器不得去重 |
+
+**媒体与缓存**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 媒体 provider 注册表 | `crates/meliora-core/src/media/lookup_table.rs` | 新格式/新源接入（`register_providers` 只能调一次） |
+| 封面尺寸阶梯与负缓存 | `crates/meliora-core/src/online_sources/cover_art.rs` | 档位表 `KUGOU_SIZE_LADDER`（不得把 4096 档加回来） |
+| 图片缓存、回收漏斗、年龄门 | `crates/meliora-ui-core/src/components/managed_image.rs` | 缓存容量/年龄门/压力 shed（清扫契约测试也在本文件） |
+| 背景重管线（解码→裁剪→去噪→重采样→锐化） | `crates/meliora-ui-core/src/components/backdrop_pipeline.rs` | 背景清晰度与管线闸 |
+
+**设置与持久化**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 设置模型、字段域、落盘防抖 | `crates/meliora-settings/src/lib.rs` | 新设置项（自带 watcher 与副作用钩子） |
+| UI 布局态持久化（app_data.json） | `src/ui/storage.rs` | 窗口尺寸、列可见性等非设置态 |
+| 表格设置稳定键与旧键迁移 | `src/ui/library_table.rs` + `crates/meliora-ui-core/src/components/table/table_data.rs` | 新列三步：加变体、加 `all_columns()`、写 `ident()` |
+
+**UI 基座**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 表格虚拟化/选择/预取窗口 | `crates/meliora-ui-core/src/components/table.rs` | 行高、滚动、多选、预取填充 |
+| 队列行元数据旁表 | `crates/meliora-ui-core/src/queue_metadata.rs` | 行展示名/时长等派生数据的唯一缓存（按 uid 取句柄） |
+| 导航与全局镜像 | `crates/meliora-ui-core/src/navigation.rs`、`crates/meliora-ui-core/src/models.rs` | 视图枚举与 `Models` 六域字段（新字段入所属域末尾） |
+| 设计令牌 | `crates/meliora-ui-core/src/design.rs` | 颜色/间距/字号刻度（UI 里不要再写裸字面量） |
+
+**在线源**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 酷狗客户端与登录态 | `crates/meliora-core/src/kugou/client.rs`、`crates/meliora-core/src/online_sources/kugou.rs` | 端点、签名、账号身份（新缓存必领世代双防线） |
+| 流 URL 缓存、Liked 缓存 | `crates/meliora-core/src/online_sources/kugou.rs`（`STREAM_URL_GENERATION` / `LIKED_GENERATION`） | 任何以登录账号为键的缓存 |
+
+**观测与门禁**
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| `[mem]` / `[frame]` 探针与硬上限阀门 | `src/main.rs` + `crates/meliora-core/src/mimalloc_stats.rs` | 新增探针字段；阀门纪律见 AGENTS.md |
+| 架构门禁 | `tools/check_architecture.py`（规则清单见本文件 §1） | 新规则：先做注入反证再登记 |
+| i18n 生成与合并 | `build.rs`（+ 各含 `tr!` 键的 member 的 `build.rs`） | 新增 member 的三步机制 |
+| 系统托盘 | `src/tray.rs`（平台壳 `src/tray/{windows,macos}.rs`） | 菜单项与关闭拦截（壳只拥有图标/菜单/tooltip） |
+
+**维护口径**：插入新行前先 `git grep` 确认那个概念真的只有一个实现位置；
+发现第二份就先合再登记——本表的价值全在「唯一」二字。
+
