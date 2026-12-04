@@ -29,27 +29,11 @@ use zed_reqwest::{
     header::{CONTENT_RANGE, RANGE},
 };
 
-use crate::media::{symphonia::SymphoniaProvider, traits::MediaStream};
+use crate::media::{shared_http_client, symphonia::SymphoniaProvider, traits::MediaStream};
 use crate::sync::RecoveredMutex;
 
-/// 媒体流式传输共用的 client。连接池让顺序读取保持廉价；
-/// 不设整体请求超时，因为一次开放尾的 range 响应要贯穿整首曲子保持打开。
-static HTTP_CLIENT: LazyLock<zed_reqwest::Client> = LazyLock::new(|| {
-    zed_reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        // 流式传输每首歌换一次主机；不显式设上限时，连接池默认 90 秒空闲
-        // keep-alive 且每台主机不限空闲连接数（每条都钉住 hyper 的读缓冲）。
-        .pool_max_idle_per_host(1)
-        .pool_idle_timeout(Duration::from_secs(30))
-        .user_agent(concat!("Meliora/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .unwrap_or_else(|error| {
-            // 与其他 HTTP client 保持一致：后端拒绝这套调优参数时，
-            // 应降级为默认配置，而不是中断播放。
-            tracing::warn!(%error, "media: falling back to the default HTTP client");
-            zed_reqwest::Client::new()
-        })
-});
+/// 媒体流式传输共用的 client 定义在 `media`（与音频缓存、整曲下载共享）；
+/// 此处只保留使用点。
 
 // 喂解码器期间等待任意单个网络事件（响应头、一个 body 块）的上限。
 // 这个常量现在住在 `media::download` 里、紧挨 `http_download_to_file`——
@@ -98,7 +82,7 @@ pub async fn http_cover_bytes(url: &str) -> anyhow::Result<Option<bytes::Bytes>>
     // 复用带连接池的共用 client（rustls 配置 + 连接池），配 per-request
     // timeout。每张封面新建一个 Client 会为每首歌重建一套 rustls 配置和
     // 连接池，并在每次抓取后把空闲连接的拆除工作留给 runtime。
-    let request = HTTP_CLIENT.get(url).timeout(COVER_FETCH_TIMEOUT);
+    let request = shared_http_client().get(url).timeout(COVER_FETCH_TIMEOUT);
 
     let mut response = match request.send().await {
         Ok(response) if response.status().is_success() => response,
@@ -142,9 +126,7 @@ pub async fn http_cover_bytes(url: &str) -> anyhow::Result<Option<bytes::Bytes>>
 /// 共享 client 的只读访问器：零散的冷路径请求（下载等）复用同一份 rustls
 /// 配置与连接池，而不是每次调用重建。client 刻意不带总超时（流式 range
 /// 响应要保持打开整曲时长），调用处必须自带 per-request timeout。
-pub fn shared_http_client() -> &'static zed_reqwest::Client {
-    &HTTP_CLIENT
-}
+// 访问器在 `super`（media 根）。
 
 // ---------------------------------------------------------------------------
 // 在线图片磁盘缓存
@@ -567,8 +549,7 @@ impl HttpRangeSource {
             .block_on(async {
                 tokio::time::timeout(
                     STREAM_IO_TIMEOUT,
-                    HTTP_CLIENT
-                        .get(url.clone())
+                    shared_http_client().get(url.clone())
                         .header(RANGE, "bytes=0-")
                         .send(),
                 )
@@ -662,7 +643,7 @@ impl HttpRangeSource {
     /// 从当前位置发起一次 ranged GET。客户端拒绝（4xx）会以 `PermissionDenied`
     /// 浮出，这样刷新逻辑无需解析错误字符串就能把它归类。
     fn send_range_request(&self) -> io::Result<zed_reqwest::Response> {
-        let mut request = HTTP_CLIENT.get(self.url.clone());
+        let mut request = shared_http_client().get(self.url.clone());
         if self.range_supported {
             request = request.header(RANGE, format!("bytes={}-", self.pos));
         }

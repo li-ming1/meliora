@@ -28,6 +28,38 @@ pub mod symphonia;
 pub mod text;
 pub mod traits;
 
+/// 媒体流式传输共用的 client。连接池让顺序读取保持廉价；
+/// 不设整体请求超时，因为一次开放尾的 range 响应要贯穿整首曲子保持打开。
+///
+/// 属主是 `media` 域而不是 `http_source`：它同时服务流式源、整曲下载与音频缓存，
+/// 住在 `http_source` 里会让 `audio_cache` 反向依赖 `http_source` 形成同级模块环
+/// （2026-12 模块图扫描）。调优参数的缘由见 `http_source` 的历史注释。
+#[cfg(feature = "online_sources")]
+static HTTP_CLIENT: std::sync::LazyLock<zed_reqwest::Client> = std::sync::LazyLock::new(|| {
+    zed_reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        // 流式传输每首歌换一次主机；不显式设上限时，连接池默认 90 秒空闲
+        // keep-alive 且每台主机不限空闲连接数（每条都钉住 hyper 的读缓冲）。
+        .pool_max_idle_per_host(1)
+        .pool_idle_timeout(std::time::Duration::from_secs(30))
+        .user_agent(concat!("Meliora/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .unwrap_or_else(|error| {
+            // 与其他 HTTP client 保持一致：后端拒绝这套调优参数时，
+            // 应降级为默认配置，而不是中断播放。
+            tracing::warn!(%error, "media: falling back to the default HTTP client");
+            zed_reqwest::Client::new()
+        })
+});
+
+/// 共享 client 的只读访问器：零散的冷路径请求（下载、缓存）复用同一份 rustls
+/// 配置与连接池，而不是每次调用重建。client 刻意不带总超时（流式 range
+/// 响应要保持打开整曲时长），调用处必须自带 per-request timeout。
+#[cfg(feature = "online_sources")]
+pub fn shared_http_client() -> &'static zed_reqwest::Client {
+    &HTTP_CLIENT
+}
+
 /// 音频缓存（audio_cache）与图像缓存（http_source）共用同一条写盘计数闸：累计到
 /// 阈值后在阻塞池跑一次有界清扫，跑完重置计数并放开闸。两处曾各写一份逐字节等价
 /// 的分支（阈值 / 单飞 / 重置），这种细节分两份就是改一处忘另一处的起点。

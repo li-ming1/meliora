@@ -19,7 +19,7 @@ use lofty::{
 };
 use tokio::io::AsyncWriteExt;
 
-use super::http_source::shared_http_client;
+use super::shared_http_client;
 
 /// Windows 保留设备名：文件名首个点号前的 stem 命中（不区分大小写）即被
 /// Win32 当作设备引用，即使带扩展名（如 "CON.flac"）。
