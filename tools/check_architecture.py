@@ -25,6 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 CRATES = ROOT / "crates"
 TRANSLATIONS = ROOT / "translations"
+ASSETS = ROOT / "assets"
 
 # 六 member 的 Cargo 包名（扫描清单，也是成员集合的唯一权威来源：目录名与
 # 包名一一对应，两者不符即配置错误）。
@@ -746,7 +747,7 @@ def check_no_mojibake() -> None:
 
     防什么：编码事故（非 UTF-8 工具回写、跨代码页剪切粘贴）会把中文注释里
     单个字符静默换成 `\ufffd`——编译、渲染、grep 全部正常，只有人读到才发现。
-"""
+    """
     pruned = {"target", ".git", "vendor", "node_modules"}
     for current, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in pruned and not d.startswith("target-")]
@@ -759,6 +760,37 @@ def check_no_mojibake() -> None:
                 continue
             bad = [str(i) for i, line in enumerate(text.splitlines(), 1) if "\ufffd" in line]
             fail("no-mojibake", path.relative_to(ROOT).as_posix(), f"第 {'/'.join(bad[:5])} 行含替换字符")
+
+
+# ---------------------------------------------------------------- 规则 16：内嵌资源
+
+# rust-embed 把 `assets/` 以 `!bundled:` 前缀挂给 gpui 的 svg 加载器；路径是字符串
+# 字面量，错一个字母不会编译失败，只会在运行时静默丢图（控件区域变空）。
+BUNDLED_REF = re.compile(r'"!bundled:([^"]+)"')
+
+
+def check_bundled_assets() -> None:
+    """`!bundled:` 引用的资源文件必须存在于 `assets/`。
+
+    缘由：图标与图片路径走字符串（`crates/meliora-ui-core/src/components/icons.rs`
+    的 `pub const` 名单），rust-embed 的目录嵌入对缺失文件一声不响——改名或删文件
+    只做了一边，结果是控件区域全空，而构建、测试、门禁全部正常。
+    """
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        for match in BUNDLED_REF.finditer(text):
+            asset = match.group(1)
+            # 前缀/格式串（`!bundled:icons/`、`format!("!bundled:{p}")`）不是具体文件名，跳过：
+            # 它们描述的是命名空间，不是一笔资源引用。
+            if "{" in asset or asset.endswith("/"):
+                continue
+            if not (ASSETS / asset).exists():
+                line = text.count("\n", 0, match.start()) + 1
+                fail(
+                    "bundled-assets",
+                    f"{rel}:{line}",
+                    f"`!bundled:{asset}` 指向的文件不存在（运行时静默丢图）",
+                )
 
 
 RULES = (
@@ -777,6 +809,7 @@ RULES = (
     check_module_cycles,
     check_doc_paths,
     check_no_mojibake,
+    check_bundled_assets,
 )
 
 
