@@ -113,14 +113,16 @@ fn toggle_row(
     checked: bool,
     toggle: fn(&mut meliora_settings::interface::InterfaceSettings),
 ) -> Label {
-    label(label_id, title)
-        .subtext(subtext)
-        .cursor_pointer()
-        .w_full()
-        .on_click(cx.listener(move |this, _, _, cx| {
+    super::toggling_row(
+        label_id,
+        check_id,
+        title,
+        Some(subtext.into()),
+        checked,
+        cx.listener(move |this, _, _, cx| {
             this.update_interface(cx, toggle);
-        }))
-        .child(checkbox(check_id, checked))
+        }),
+    )
 }
 
 pub struct InterfaceSettings {

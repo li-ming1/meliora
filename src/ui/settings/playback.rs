@@ -33,16 +33,16 @@ fn toggle_row(
     checked: bool,
     toggle: fn(&mut meliora_settings::playback::PlaybackSettings),
 ) -> Label {
-    let mut row = label(label_id, title);
-    if let Some(subtext) = subtext {
-        row = row.subtext(subtext);
-    }
-    row.cursor_pointer()
-        .w_full()
-        .on_click(cx.listener(move |this, _, _, cx| {
+    super::toggling_row(
+        label_id,
+        check_id,
+        title,
+        subtext,
+        checked,
+        cx.listener(move |this, _, _, cx| {
             super::update_playback_settings(&this.settings, cx, toggle);
-        }))
-        .child(checkbox(check_id, checked))
+        }),
+    )
 }
 
 pub struct PlaybackSettings {

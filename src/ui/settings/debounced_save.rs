@@ -1,5 +1,5 @@
 //! 拖动滑条类高频编辑的尾沿保存防抖，interface 页（`grid_min_item_width`
-//! 滑条）与 playback 页（preamp 滑条）共用。
+//! 滑条）、playback 页（preamp 滑条）与播放栏 ReplayGain 弹层（preamp）共用。
 
 use std::sync::{
     Arc,
@@ -14,8 +14,9 @@ use meliora_settings::{Settings, save_settings};
 /// 拖拽滑块用的后沿防抖（equalizer-view 的同一套模式）：每次 tick 递增代号并安排
 /// 一次约 300ms 后的保存，于是 `save_settings`——以及它做的
 /// PlaybackInterface/ScanInterface 推送——每次拖拽只跑一次，而不是每次 mouse-move
-/// tick 跑一次。使用方：interface 页的 `grid_min_item_width` 滑块与 playback 页的
-/// 前置增益滑块。落盘本身在 `save_settings` 里还有自己 500ms 的后沿防抖。
+/// tick 跑一次。使用方：interface 页的 `grid_min_item_width` 滑块、playback 页的
+/// 前置增益滑块与播放栏 ReplayGain 弹层的 preamp。落盘本身在 `save_settings` 里
+/// 还有自己 500ms 的后沿防抖。
 ///
 /// flush 是脱离所有方的、按代号计数触发的，而不是存成页面持有的 `Task`：页面被
 /// drop（切换分区 / 关闭设置窗口）会取消存着的 Task，从而静默丢掉最后那次保存——

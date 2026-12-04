@@ -12,7 +12,6 @@ use crate::ui::{
     components::{
         button::{ButtonIntent, ButtonStyle, button},
         callout::callout,
-        checkbox::checkbox,
         dropdown::dropdown,
         icons::{ALERT_CIRCLE, CIRCLE_PLUS, FOLDER_SEARCH, TRASH, icon},
         label::label,
@@ -315,21 +314,19 @@ impl Render for LibrarySettings {
                         })
                 }),
             )
-            .child(
-                label(
-                    "watch-for-changes",
-                    tr!("SCANNING_WATCH_CHANGES", "Watch for Changes"),
-                )
-                .subtext(tr!(
-                    "SCANNING_WATCH_CHANGES_SUBTEXT",
-                    "Automatically update your library when files change on disk."
-                ))
-                .w_full()
-                .child(checkbox(
-                    "watch-for-changes-checkbox",
-                    scanning.watch_for_changes,
-                ))
-                .on_click({
+            .child(super::toggling_row(
+                "watch-for-changes",
+                "watch-for-changes-checkbox",
+                tr!("SCANNING_WATCH_CHANGES", "Watch for Changes"),
+                Some(
+                    tr!(
+                        "SCANNING_WATCH_CHANGES_SUBTEXT",
+                        "Automatically update your library when files change on disk."
+                    )
+                    .into(),
+                ),
+                scanning.watch_for_changes,
+                {
                     let settings_c = self.settings.clone();
                     move |_, _, cx| {
                         settings_c.update(cx, |s, cx| {
@@ -338,20 +335,21 @@ impl Render for LibrarySettings {
                             cx.notify();
                         });
                     }
-                }),
-            )
-            .child(
-                label(
-                    "slow-disk-mode",
-                    tr!("SCANNING_SLOW_DISK", "Slow Disk Mode"),
-                )
-                .subtext(tr!(
-                    "SCANNING_SLOW_DISK_SUBTEXT",
-                    "Reduce scanning threads to avoid thrashing on hard drives. Recommended when your music library is on a slow disk."
-                ))
-                .w_full()
-                .child(checkbox("slow-disk-mode-checkbox", scanning.slow_disk_mode))
-                .on_click({
+                },
+            ))
+            .child(super::toggling_row(
+                "slow-disk-mode",
+                "slow-disk-mode-checkbox",
+                tr!("SCANNING_SLOW_DISK", "Slow Disk Mode"),
+                Some(
+                    tr!(
+                        "SCANNING_SLOW_DISK_SUBTEXT",
+                        "Reduce scanning threads to avoid thrashing on hard drives. Recommended when your music library is on a slow disk."
+                    )
+                    .into(),
+                ),
+                scanning.slow_disk_mode,
+                {
                     let settings_c = self.settings.clone();
                     move |_, _, cx| {
                         settings_c.update(cx, |s, cx| {
@@ -360,8 +358,8 @@ impl Render for LibrarySettings {
                             cx.notify();
                         });
                     }
-                }),
-            )
+                },
+            ))
             .when(self.scanning_modified, |this| {
                 this.child(
                     callout(tr!(

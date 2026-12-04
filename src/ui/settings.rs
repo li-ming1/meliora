@@ -7,7 +7,7 @@
 //! 页面不应 cacheable）。写盘防抖在 `debounced_save`。
 mod about;
 pub mod corrupt_settings_dialog;
-mod debounced_save;
+pub(crate) mod debounced_save;
 mod equalizer;
 mod interface;
 #[cfg(feature = "kugou")]
@@ -34,6 +34,7 @@ use crate::ui::storage::DEFAULT_SIDEBAR_WIDTH;
 use crate::ui::{
     components::{
         button::{ButtonIntent, ButtonStyle, button},
+        checkbox::checkbox,
         icons::{ADJUSTMENTS, ALERT_CIRCLE, BOOKS, PLAY, RANKING, WORLD},
         label::{Label, label},
         scrollbar::{ScrollableHandle, floating_scrollbar},
@@ -526,6 +527,29 @@ pub(crate) fn update_playback_settings(
         save_settings(cx, settings);
         cx.notify();
     });
+}
+
+/// 勾选行的版式唯一实现：标签 + 可选副文本 + 整行可点（指针光标）+ 右侧勾选框。
+///
+/// 各设置页只负责把 `on_click` 绑到自己的更新方法上（interface / playback / about
+/// 三页各有一层同名薄包装）；扫描页两个“点击不止翻字段”的行也走它，
+/// 此前它们的行没有指针光标，与其它页的勾选行不一致。
+pub(crate) fn toggling_row(
+    label_id: &'static str,
+    check_id: &'static str,
+    title: impl Into<SharedString>,
+    subtext: Option<SharedString>,
+    checked: bool,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+) -> Label {
+    let mut row = label(label_id, title);
+    if let Some(subtext) = subtext {
+        row = row.subtext(subtext);
+    }
+    row.cursor_pointer()
+        .w_full()
+        .on_click(on_click)
+        .child(checkbox(check_id, checked))
 }
 
 /// 设置页共用的一行动作：标题 + 副文本，加一个整宽的次级按钮，点击时分发 `action`

@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use crate::ui::components::{
     icons::{ADJUSTMENTS, icon},
     labeled_slider::labeled_slider,
@@ -8,18 +6,20 @@ use crate::ui::components::{
     tooltip::build_tooltip,
 };
 use cntp_i18n::tr;
-use gpui::{Task, prelude::FluentBuilder, *};
+use gpui::{prelude::FluentBuilder, *};
 use meliora_settings::{Settings, SettingsGlobal, replaygain::ReplayGainMode, save_settings};
 
 use super::{observe_notify, playback_toggle_button};
 use crate::ui::design::ICON_SM;
+use crate::ui::settings::debounced_save::DebouncedSave;
 use crate::ui::theme::Theme;
 
 pub struct ReplayGainButton {
     settings: Entity<Settings>,
     show_popover: bool,
-    /// Pre-amp 拖动的尾沿保存任务：每次编辑替换（取消上一定时）。
-    save_task: Option<Task<()>>,
+    /// Pre-amp 拖动的尾沿保存：与设置页滑块共用的同一套防抖（页面被 drop 也会
+    /// 把最后一笔值送到 `save_settings`）。
+    save_debounce: DebouncedSave,
 }
 
 impl ReplayGainButton {
@@ -31,7 +31,7 @@ impl ReplayGainButton {
             Self {
                 settings,
                 show_popover: false,
-                save_task: None,
+                save_debounce: DebouncedSave::new(),
             }
         })
     }
@@ -41,21 +41,10 @@ impl ReplayGainButton {
         cx.notify();
     }
 
-    /// Pre-amp 拖动的尾沿保存：每次编辑重置 300ms 定时，静默后才执行一次
-    /// save_settings（推播放线程 + 磁盘写），拖动期不再逐 mouse-move 推送。
+    /// Pre-amp 拖动的尾沿保存：静默 300ms 后执行一次 save_settings（推播放线程 +
+    /// 磁盘写），拖动期不再逐 mouse-move 推送。
     fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        // 新编辑替换旧定时：被替换的 Task drop 即取消，拖动期只保留最后一个。
-        drop(self.save_task.take());
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(300))
-                .await;
-            this.update(cx, |this, cx| {
-                this.settings
-                    .update(cx, |settings, cx| save_settings(cx, settings));
-            })
-            .ok();
-        }));
+        self.save_debounce.schedule(&self.settings, cx);
     }
 }
 

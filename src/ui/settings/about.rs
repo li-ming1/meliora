@@ -20,7 +20,6 @@ use gpui::SharedString;
 use crate::{
     ui::components::{
         button::{ButtonIntent, ButtonStyle, button},
-        checkbox::checkbox,
         label::{Label, label},
     },
     updater::{CheckSource, UpdateFailureStage, UpdateStatus, UpdaterGlobal},
@@ -96,14 +95,16 @@ impl AboutSettings {
         checked: bool,
         toggle: fn(&mut meliora_settings::update::UpdateSettings),
     ) -> Label {
-        label(label_id, title)
-            .subtext(subtext)
-            .cursor_pointer()
-            .w_full()
-            .on_click(cx.listener(move |this, _, _, cx| {
+        super::toggling_row(
+            label_id,
+            check_id,
+            title,
+            Some(subtext.into()),
+            checked,
+            cx.listener(move |this, _, _, cx| {
                 this.update_update_settings(cx, toggle);
-            }))
-            .child(checkbox(check_id, checked))
+            }),
+        )
     }
 
     /// 更新器当前状态对应的 `(状态副文本, 上下文按钮动作)`。
