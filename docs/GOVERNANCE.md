@@ -64,12 +64,12 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **冷 feature 指纹上的 `tr!` 假失败**：workspace + `alloc-guard` 首次构建时
   `meliora-core` 报 17 个 `proc macro panicked`（全是 `KUGOU_IMPORT_*` 键的
   "missing definition"），随后任何一次成功构建把 member 片段重新生成、再跑
-  **同一条命令** → 零错误（`846 passed / 31 ignored`）。判读口径：这是 i18n 片段
+  **同一条命令** → 零错误（`848 passed / 31 ignored`）。判读口径：这是 i18n 片段
   生成顺序的噪声，重跑即消失就不要改代码；重跑仍红才是真缺键。
 - **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
 - **健基线**（1.100.1，2026-12-04 实测）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
-  = 846 passed / 31 ignored / 0 failed（八个测试二进制）。
+  = 848 passed / 31 ignored / 0 failed（八个测试二进制，2026-12-05 复跑）。
 
 ## 2. 优化任务池
 
