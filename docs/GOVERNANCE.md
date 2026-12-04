@@ -142,10 +142,34 @@ struct literal，且只在**单个** feature 组合下暴露。
 | — | 歌单位置密度不变量的跨路径属性测试 | 数据库层无 `UNIQUE(position)`（批量平移中间态瞬时同位，约束加不上），无洞无重号只靠相对算术维持，而五条写路径（单条/批量追加含目标位、单条改位、单删、批量删）各自独立维护；既有测试全是单路径定点断言 | **done** `ac240b2`：确定性 LCG 走 80 步混合操作，每步断言位置为无洞无重号的连续区间且行序 = 模型序 |
 | — | env 开关名字归一 + 台账门禁 | 22 个名字里两个不带 `MELIORA_` 前缀（`DEVICE_PROVIDER`、`HB_DUMMY_*`——后者是前身项目 hummingbird 的遗留前缀），且 `DEVICE_PROVIDER` 是**生产**开关却未登记台账 | **done**：`MELIORA_DEVICE_PROVIDER` / `MELIORA_DUMMY_*`，由 `env-doc` 门禁锁死双向一致 |
 | — | 图片缓存清扫（pending 清理 / 卡死超时 / 退出）零测试 | 与音频缓存同型的三条清扫契约只有音频侧有测试：图片侧改坏 `Backdrop` 退役路径或卡死阈值，行为只能靠肉眼 | **done** `c1e7f56`：清扫函数改成可注入 `now`/`is_present`/注入「从不完成」，三条测试固定清扫契约，见 §6 |
+| — | `.font_family("X")` 的族名是裸字符串 | 四个调用点（`tooltip.rs:16`、`window_chrome.rs` 等）拼错不报错——gpui 静默回落系统字体，与「字体子集化漏跑导致混排」同一类不可见退化 | **done** `e99f34c`：`font-families` 门禁（族名从 `assets/fonts/*.ttf` 文件名推导，零允许清单） |
+| — | 单文件写入失败后不回滚，半写状态被下一批提交 | `crates/meliora-library/src/scan/execution.rs` 的 `Some(Err)` 只打日志：专辑行已建、曲目行失败 → 零曲目专辑（删专辑的触发器只在删曲目时触发，无清理路径），且不进任何失败计数 | **done** `32115d7`：`abort_batch`（回滚 + 清本批记录/缓存 + 计入 `failures.file`），搬迁失败同款 |
+| — | 重复副本拒绝也写扫描记录 | `SkippedDuplicateFolder` 是「旧副本仍在」的临时判定，写记录等于固化——旧副本日后消失时没有任何路径失效这条记录，新副本被后续扫描全部跳过 | **done** `32115d7`：只对真正写库的文件记记录（代价：每次扫描重读被拒文件） |
+| — | 单文件搬迁改指整个旧文件夹的专辑认领 | `queries/scan/relocate_album_folder.sql` 按**文件夹**重指，而同专辑其余曲目下次重读时命中 `album_path_still_populated`（认领指向的新文件夹里正好有刚搬走那首）→ 整张专辑被判重复副本 | **done** `32115d7`：`AND NOT EXISTS (SELECT 1 FROM track WHERE folder = $2)`——该文件夹搬空（整目录改名）才跟着走 |
+| — | `create_album` 重建专辑时清空发行日期/厂牌/目录号/ISRC | 冲突更新直接写 `EXCLUDED`，与 `update_album_display.sql` 头部「无 tag 不清空」契约矛盾，每次扫描重复（稳态全 NULL） | **done** `5855076`：五列 `COALESCE(EXCLUDED.x, album.x)` |
+| P2 | `get_album_id` 的 `mbid != 'none'` 分支让锚定/override 两个分支同时失去约束力 | `queries/scan/get_album_id.sql:8`：`($4 IS NOT NULL AND id = $4) OR mbid != 'none' OR artist_display_override = COALESCE($3,'')`——带真 MBID 时后两项恒真，`fetch_one` 只取第一行（不报错），`update_album_display` 把展示歌手改成最后扫描到的那条 → 两次扫描之间来回翻 | **blocked：产品裁决**（专辑身份口径）。可选修法：`ORDER BY (id = $4) DESC, ...` 取最优行 + `update_album_display` 不覆盖已有的非空 override |
+| P2 | `''` 与 `'X'` 的 `artist_display_override` 把同一专辑劈成两行 | 无 album artist tag 的曲目落 `''`，与 `'X'` 不冲突 → 同专辑两行（一行回退 `Unknown Artist`），专辑级操作被劈开；迁移只合了旧库、写侧仍在产生 | **blocked：产品裁决**（同上）。与上一行同属专辑身份，一起改 |
+| P3 | `get_or_create_artwork` 把 DB 错误抑成 `None` 并记忆化 | `crates/meliora-library/src/scan/artwork/repository.rs` 的 `logged()` 把 `sqlx::Error` 降 `warn!` 返回 `None`，`stage_artwork` 把 `None` 写进 `caches.art_ids` → 一次瞬时错误让该哈希在本次扫描内永久解析为 `None`（同哈希曲目全部无封面，不进 `ScanFailures`） | **todo**：需要 `Result<Option<i64>>` 区分「解码失败可缓存」与「DB 失败不可缓存」，改签名跨三个调用点 |
+| P3 | 写路径上的同步文件系统 IO | `crates/meliora-library/src/scan/database/tracks.rs:95` 的 `claimed_folder_holds_audio` 在 async 写入路径直接 `std::fs::metadata` + `read_dir`；挂死的 SMB 会让扫描卡在「正在扫描」（`WORKER_JOIN_TIMEOUT` 只覆盖 `spawn_blocking` 的 join） | **todo**：同 `missing_paths` 款挪进 `spawn_blocking` + 短超时 |
+| P4 | 单专辑 finalize 失败后仍提交 | `crates/meliora-library/src/scan/artwork/finalize.rs:172` 的 `Err` 只 `error!`，循环结束照常 `tx.commit()`——可能已改部分曲目的 `artwork_id` 而专辑行未同步（下次扫描自愈） | **todo，低收益**：需 `SAVEPOINT` 包每张专辑 |
+| P4 | 文件夹封面在扫描事务外建行 | `crates/meliora-library/src/scan/artwork.rs:72` 用独立连接插 artwork（含完整 blob），扫描回滚/崩溃时成无引用孤儿，等下次 `delete_orphan_artwork` 清 | **todo，低收益**：artwork 表已占库体积 42%，但崩溃窗口罕见 |
 | — | 列 `ident` 反查是三份平行清单 | `AlbumColumn`/`TrackColumn`/`ArtistColumn` 各自手写 `ident -> 变体` match，与同 impl 的 `ident()`、`all_columns()` 共三份；新增变体漏一处 = 设置静默丢失或可见性菜单遗漏该列 | **done** `6144bb6`：`from_ident` 改为 trait 默认实现（从 `all_columns()` 扫查），三个 match 删除；既有 `table_columns_use_stable_persistence_keys` 直接验证该默认实现 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **扫描写入路径复审（2026-12-04，delegate 只读审计）**：已修见 §2（`32115d7`/`5855076`）。
+  **核实过的安全面**：写侧 `location`/`folder` 全部来自同一条 `canonicalize_or_keep` 链，
+  查找侧用同一份字符串绑定；`fs_case::paths_equal` 只用于 `album_path` 认领比较（Windows
+  大小写语义的刻意选择，有磁盘兜底）；`targeted.rs` 的「失联盘根非 verbatim 前缀查询恒不
+  匹配」是注释已定案的已知局限（只延迟清理孤儿行，不会重复入库）；清理分页用 `id > last_id`
+  不会因删除跳页，chunk 提交失败不写记录、下次重试；`sqlx` 的 `SqliteConnectOptions` 默认
+  `PRAGMA foreign_keys = ON`，`ON DELETE CASCADE` 与 `UPDATE OR IGNORE` 组合不留悬空
+  `track_id`；`album_path` 触发器与查询口径都用 `IFNULL(disc_number,-1)`；全仓无任何写
+  `artist.bio`/`image` 的代码，`sweep_orphan_artists` 删行幂等；`in_removed_directory` 的
+  前缀比较没分隔符边界但方向安全（只会少删）；`missing_paths` 的 `names.contains` 大小写
+  敏感但随后 `is_missing` 用 `try_exists` 兜底；`track_number`/`disc_number` 走 `i32::try_from`
+  超界落 NULL 不流绕；取消路径的记录合并发生在 `tx.commit()` 返回 `Ok` 之后，不会留下
+  「记录已写、数据未提交」的窗口。
 - **平台胶水复审（SMTC / MPRIS / 托盘壳，2026-12-04，delegate 只读审计）**：已修
   `T1` 最小化被当可见（`window_visible` 补 `!IsIconic`）、`W1` 缩略图流被 shell 读着就截断
   （改双槽乒乓）、`W4` 声道号 `u64 as u32` 截断（`try_from` 跳过）、`T4` 陈旧句柄（`IsWindow`
