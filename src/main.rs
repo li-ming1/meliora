@@ -622,6 +622,15 @@ impl HardCapValve {
     }
 }
 
+/// 软顶 purge 的两级节流（2026-11-15 语义）：上升沿、上次实回收 > 0、或每第 4 个
+/// 采样才 collect。2026-11-22 实证：上一轮 purge 干燥后挂起的降频会让「管线已释放
+/// 的 churn 页正等 purge」这一步被整采样跳过，故上升沿必须无条件响应。判据本身
+/// 与状态记账分开，改动前先看 `mod tests` 里钉住的真值表。
+#[cfg_attr(test, allow(dead_code))]
+fn watchdog_should_collect(over_cap: bool, rising: bool, dry: bool, tick: u64) -> bool {
+    over_cap && (rising || !dry || tick.is_multiple_of(4))
+}
+
 #[cfg(not(test))]
 fn spawn_memory_probe() {
     // 最近 10 分钟内的净提交增长被视为一次 "step"。
@@ -776,8 +785,8 @@ fn spawn_memory_probe() {
                 watchdog_platform_max_mb = 0;
                 watchdog_collect_dry = false;
             }
-            let watchdog_collect = watchdog_purge
-                && (watchdog_rising || !watchdog_collect_dry || tick_count.is_multiple_of(4));
+            let watchdog_collect =
+                watchdog_should_collect(watchdog_purge, watchdog_rising, watchdog_collect_dry, tick_count);
             let mi_collect_reclaim_mb = if scheduled_collect || watchdog_collect {
                 // mi_collect(true) 是整堆扫描（10-06 实测一次回收 206MB 的就是它）。
                 // 探针跑在只有 2 个 worker 的 RUNTIME 上，同步执行等于长期占住一半
@@ -1243,7 +1252,8 @@ fn main_inner() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME, HardCapValve, MEMORY_HARD_CAP_MB,
+        HardCapValve, MEMORY_HARD_CAP_MB, HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME,
+        watchdog_should_collect,
     };
 
     /// i18n 跨 member 运行时链路守卫：member 的 tr! 调用经 `#crate="meliora"`
@@ -1338,6 +1348,26 @@ mod tests {
         // 上界语义钉住真实常量
         assert_eq!(HARD_CAP_CONSECUTIVE_SAMPLES, 2);
         assert_eq!(MEMORY_HARD_CAP_MB, 500);
+    }
+
+    /// 软顶 purge 节流的真值表：上升沿与「上次实回收 > 0」逐采样 collect，
+    /// 连续空回收后降到每第 4 个采样，线内恒不 collect。
+    #[test]
+    fn watchdog_throttle_truth_table() {
+        // 线内：任何情形都不 collect。
+        for tick in [0u64, 1, 4, 10] {
+            assert!(!watchdog_should_collect(false, false, false, tick));
+            assert!(!watchdog_should_collect(false, true, false, tick));
+            assert!(!watchdog_should_collect(false, false, true, tick));
+        }
+        // 上升沿：即使上一轮干燥也要立即响应（R34 的修复点）。
+        assert!(watchdog_should_collect(true, true, true, 3));
+        // 上次实回收 > 0：逐采样。
+        assert!(watchdog_should_collect(true, false, false, 3));
+        // 干燥降频：只在第 4 个采样。
+        assert!(!watchdog_should_collect(true, false, true, 3));
+        assert!(watchdog_should_collect(true, false, true, 4));
+        assert!(!watchdog_should_collect(true, false, true, 5));
     }
 
     /// collect 救回后的 reset：清零阀门重新监控——重置后需要重新累计满连续
