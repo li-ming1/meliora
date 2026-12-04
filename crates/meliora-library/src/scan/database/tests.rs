@@ -236,6 +236,65 @@ async fn relocate_track_updates_location_and_preserves_references() {
 }
 
 #[tokio::test]
+async fn relocate_track_keeps_album_claim_while_old_folder_keeps_tracks() {
+    // 回归：单文件搬迁曾无条件把整个旧文件夹的认领改指到新文件夹。同专辑其余
+    // 曲目下次重读时会命中 `album_path_still_populated`（认领指向的新文件夹里
+    // 正好有刚搬走那一首）而被判成重复副本，整张专辑静默消失。认领只在该文件夹
+    // 已经搬空（整目录改名）时才跟着走。
+    let (dir, pool) = create_test_pool("db-relocate-claim-test").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let old_folder = dir.utf8_join("disc1");
+    let new_folder = dir.utf8_join("other");
+    let first = old_folder.join("01.flac");
+    let second = old_folder.join("02.flac");
+    let moved = new_folder.join("01.flac");
+
+    insert_metadata(
+        &mut conn,
+        &track_metadata("Album", "Artist", "First", 1),
+        &first,
+    )
+    .await
+    .unwrap();
+    insert_metadata(
+        &mut conn,
+        &track_metadata("Album", "Artist", "Second", 2),
+        &second,
+    )
+    .await
+    .unwrap();
+
+    let mut matcher = ArtistMatcher::new();
+    relocate_track(&mut conn, &mut matcher, &first, &moved)
+        .await
+        .unwrap();
+    let (claimed,): (String,) = sqlx::query_as("SELECT path FROM album_path")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        claimed,
+        old_folder.as_str(),
+        "旧文件夹还有曲目时认领不得搬走"
+    );
+
+    relocate_track(
+        &mut conn,
+        &mut matcher,
+        &second,
+        &new_folder.join("02.flac"),
+    )
+    .await
+    .unwrap();
+    let (claimed,): (String,) = sqlx::query_as("SELECT path FROM album_path")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(claimed, new_folder.as_str(), "文件夹搬空后认领应跟着走");
+}
+
+#[tokio::test]
 async fn relocate_track_merges_into_existing_row() {
     let (dir, pool) = create_test_pool("db-relocate-test").await;
     let mut conn = pool.acquire().await.unwrap();

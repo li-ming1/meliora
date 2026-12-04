@@ -79,7 +79,7 @@ struct ScanFailures {
     /// panic，统计口径不能混；被分离的线程持有 `scan_record` 等共享克隆属预期
     /// （见 `stop_and_join_workers` 的容忍性契约）。
     worker_hang: u64,
-    /// 因为开不出事务而被丢弃的单个文件数。
+    /// 单个文件没能入库的次数：开不出事务（整批丢弃）或写入语句失败（该批次回滚）。
     file: u64,
     /// 最终重试后仍留在 pending 里的歌手重算项（专辑 + 曲目）：这些条目本扫描
     /// 写入的歌手链接缺失，要等文件下次变更触发重扫才能补上。
@@ -383,12 +383,19 @@ impl<'a> ScanExecution<'a> {
                     self.processed += 1;
                     match result {
                         Some(Ok(outcome)) => {
-                            // 记下被跳过的文件，后续扫描在 mtime 变化之前不必重读它们
-                            self.pending_commit.push((path, timestamp));
                             self.items_in_tx += 1;
                             self.mutations += 1;
                             match outcome {
-                                TrackWriteOutcome::Written => self.scanned += 1,
+                                TrackWriteOutcome::Written => {
+                                    // 只为真正写库的文件记扫描记录：
+                                    // [`TrackWriteOutcome::SkippedDuplicateFolder`] 是「旧副本仍在」
+                                    // 的临时判定，写入记录等于把拒绝固化——旧副本日后消失时
+                                    // 没有任何路径失效这条记录（删除只清旧路径自己的项），
+                                    // 新副本会被所有后续扫描跳过，专辑静默丢失。不记录
+                                    // 只是下次扫描重读一次该文件。
+                                    self.pending_commit.push((path, timestamp));
+                                    self.scanned += 1;
+                                }
                                 TrackWriteOutcome::SkippedDuplicateFolder => {
                                     self.skipped_duplicate += 1;
                                 }
@@ -399,6 +406,10 @@ impl<'a> ScanExecution<'a> {
                                 "Failed to update metadata for file: {:?}, error: {}",
                                 path, err
                             );
+                            // 该文件的语句已部分落在当前事务里（专辑行建成、曲目行失败等），
+                            // 留着会被下一个提交点连同整批一起提交，产出零曲目专辑这类没有
+                            // 清理路径的残行（删专辑的触发器只在删曲目时触发）。
+                            self.abort_batch().await;
                         }
                         None => self.failures.file += 1,
                     }
@@ -438,9 +449,28 @@ impl<'a> ScanExecution<'a> {
                     "Failed to relocate track from {:?} to {:?}: {:?}",
                     old, new, error
                 );
+                self.abort_batch().await;
             }
             None => self.failures.file += 1,
         }
+    }
+
+    /// 写入语句失败后丢弃当前批次：回滚事务、清空本批的待写记录与缓存，并计入一个
+    /// 未入库的文件。不这样做，半写的行会被下一个提交点一并提交（零曲目专辑这类残行
+    /// 没有清理路径），而记录又会让下一轮扫描跳过这些文件。回滚后没有任何记录指向
+    /// 它们，重扫会把它们重读一遍。
+    async fn abort_batch(&mut self) {
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.rollback().await;
+        }
+        clear_failed_batch(
+            &mut self.artist_matcher,
+            &mut self.active.caches,
+            &mut self.pending_commit,
+            &mut self.pending_relocations,
+        );
+        self.items_in_tx = 0;
+        self.failures.file += 1;
     }
 
     /// 本次扫描是否仍有未提交的工作：未冲刷的写入缓存、已开事务里的条目，或还等着写进
