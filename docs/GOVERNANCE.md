@@ -455,6 +455,7 @@ struct literal，且只在**单个** feature 组合下暴露。
   未知 action——已由门禁第 10 条从前端锁住）。`managed_image.rs:913-917` 的
   三只 `unreachable!()` 是 `(key, provider)` 穷尽匹配里的「不该共存」分支，
   新增 key/provider 时必须回看。
+- **三条高风险轴线已整轮扫过（2026-12-06，零新命中）**：①**静默失败**（`let _ =` / `.ok()?` / `Err(_) => {}` / `unwrap_or_default()` / fire-and-forget `spawn`）全部落进「已有日志」「良性清理/平台胶水」「文档化保守回退」三类；②**主线程阻塞**——生产代码只有一处 `RUNTIME.block_on`，即 `crates/meliora-ui-core/src/library_access.rs` 的 `blocking_query`（UI 线程直查 DB，自带 `UI_QUERY_SLOW_MICROS` 打点与 `[mem]` 镜像，属已测量并接受的欠账）；`storage.save` 的全部生产调用点（`src/ui/app.rs` 周期落盘/退出 flush）都在 `background_executor` 任务里；③**无界增长**——所有以用户数据为键的进程级集合都有逐出或单槽上限（`INFLIGHT_COVERS`/`PENDING_DOWNLOADS`/导航历史 cap 100/`AUDIO_CACHE` 双阈值）。新代码不得把这三条重新打开；真出现新增项时按上面各条的既有形态判定，不要重做整轮扫描。
 
 ### 模块依赖图（2026-12 实测，规则 13 的基线）
 
