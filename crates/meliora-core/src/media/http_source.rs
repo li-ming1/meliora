@@ -34,7 +34,6 @@ use crate::sync::RecoveredMutex;
 
 /// 媒体流式传输共用的 client 定义在 `media`（与音频缓存、整曲下载共享）；
 /// 此处只保留使用点。
-
 // 喂解码器期间等待任意单个网络事件（响应头、一个 body 块）的上限。
 // 这个常量现在住在 `media::download` 里、紧挨 `http_download_to_file`——
 // 同为按事件限时，只留一份定义。client 刻意不带总请求超时——range 响应体
@@ -549,7 +548,8 @@ impl HttpRangeSource {
             .block_on(async {
                 tokio::time::timeout(
                     STREAM_IO_TIMEOUT,
-                    shared_http_client().get(url.clone())
+                    shared_http_client()
+                        .get(url.clone())
                         .header(RANGE, "bytes=0-")
                         .send(),
                 )

@@ -258,9 +258,7 @@ pub fn spawn_background_cache_task(
         //（与 download.rs / http_source.rs 的超时纪律一致）。
         let mut response = match tokio::time::timeout(
             STREAM_IO_TIMEOUT,
-            crate::media::shared_http_client()
-                .get(url.clone())
-                .send(),
+            crate::media::shared_http_client().get(url.clone()).send(),
         )
         .await
         {

@@ -1258,7 +1258,7 @@ fn main_inner() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        HardCapValve, MEMORY_HARD_CAP_MB, HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME,
+        HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME, HardCapValve, MEMORY_HARD_CAP_MB,
         watchdog_should_collect,
     };
 
