@@ -489,6 +489,46 @@ def check_gate_doc() -> None:
             )
 
 
+# ---------------------------------------------------------------- 规则 12：profile 同步
+
+
+def check_profile_parity() -> None:
+    """`release-fat` 必须只是 `release` 的「lto=fat」版——两张 package 表逐键全等。
+
+    缘由：cargo 的自定义 profile **不继承 package overrides**（文档化限制），
+    `Cargo.toml` 里的两张表是从 release 整体复制改名的。漏改一次的后果是**静默
+    回到 opt-level 3**：2026-11-06 实测 z 档把 exe 从 33,064,960 压到
+    32,687,616 B（−377,344 B），漏同步就平白丢掉这 1.14%，而构建、测试、运行
+    全部正常，没人会发现。AGENTS.md 把「两处同步」写成人工约定——这里改成机器检查。
+    """
+    manifest = load_manifest(ROOT / "Cargo.toml").get("profile", {})
+    release = manifest.get("release")
+    fat = manifest.get("release-fat")
+    if release is None or fat is None:
+        fail("profile-parity", "Cargo.toml", "缺少 [profile.release] 或 [profile.release-fat]")
+        return
+
+    if fat.get("inherits") != "release":
+        fail("profile-parity", "Cargo.toml", "[profile.release-fat] 必须 inherits = \"release\"")
+    extra = set(fat) - {"inherits", "lto", "package"}
+    for key in sorted(extra):
+        fail(
+            "profile-parity",
+            "Cargo.toml",
+            f"[profile.release-fat] 只允许覆盖 lto，多出 `{key}`（应继承 release）",
+        )
+
+    release_packages = release.get("package", {})
+    fat_packages = fat.get("package", {})
+    for key in sorted(set(release_packages) | set(fat_packages)):
+        if release_packages.get(key) != fat_packages.get(key):
+            fail(
+                "profile-parity",
+                "Cargo.toml",
+                f"package 表项 `{key}` 不一致（cargo 不继承 package overrides，必须整体复制）",
+            )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -501,6 +541,7 @@ RULES = (
     check_single_runtime,
     check_json_actions,
     check_gate_doc,
+    check_profile_parity,
 )
 
 
