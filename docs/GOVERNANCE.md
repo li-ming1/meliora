@@ -240,6 +240,30 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   `SESSION_PERSIST_DEBOUNCE` 500ms、软/硬上限 420/500MB、`HARD_CAP_CONSECUTIVE_SAMPLES` 2、
   `SAMPLE_INTERVAL` 30s、`BACKDROP_PIPELINE_GATE` 1 名额。改这些常量时同步改 AGENTS 对应句。
 
+### 热路径与无界增长：核实过的两件事（勿重复审计）
+
+- **渲染热路径零日志**（2026-12-05 全仓扫描 18 处可疑命中逐条回看）：`render`/`paint`
+  里出现的 `error!`/`debug!` 全部在**错误分支或事件回调**（队列移除取消、拖放失效、
+  导曲失败、`input.rs` 绘制失败），没有任何一条在每帧主路径上；唯一渲染期日志是
+  `src/ui/app.rs:96` 的 `FIRST_FRAME.call_once(|| info!("[startup] first frame"))`。
+  已知的「每帧潜在每帧日志」隐患已在 `crates/meliora-ui-core/src/components/knob.rs:107`
+  用 `PAINT_FAILURE_LOGGED` 原子一次性门闩根治（该文件 106–107 行注释保留理由）。
+  `crates/meliora-core/src/devices/resample.rs:299/335/346` 三处 `error!` 在**解码线程**
+  （`resample_and_route` → `process_decode_resample`），不是 cpal 回调，所以不违反实时路径
+  零分配；真正的回调路径（`cpal.rs` 的混音/欠载计数）只用 `AtomicU64`，形态正确。
+- **四处进程级集合缓存都有界**：`crates/meliora-library/src/scan/fs_case.rs:15`
+  `CASE_CACHE`（键=目录，规模随目录数、几万曲目量级约 <1MB，会话内只增不减但无需驱逐）；
+  `crates/meliora-core/src/media/http_source.rs:314` `INFLIGHT_COVERS`（RAII 守卫
+  `InflightCoverGuard` + `Arc::ptr_eq` 代际比对回收，连任务 abort 路径都盖住——同类新
+  缓存应照抄这个形态）；`crates/meliora-core/src/online_sources/cover_art.rs:33`
+  `VARIANT_MISSES`（会话级负缓存，键=曲目×档位，设计如此）；
+  `src/ui/library/kugou_playlists.rs:56` `CACHED_PLAYLISTS`（单槽 `Option`）。
+- **member 公开面已无死代码**（2026-12-05 全仓引用计数扫描 `pub fn`/`pub const`）：
+  六个 member 里零引用的只剩 `crates/meliora-ui-core/src/design.rs:48/54/57` 的
+  `SPACE_MD`/`SPACE_XL`/`SPACE_2XL` 三个间距令牌——它们是刻意保留的书面刻度
+  （§2 已记录），不是漏掉的死代码。新增 `pub fn` 后若无人引用，编译器不报、也
+  没有门禁拦，靠同类扫描顺手收窄。
+
 ## 4. 运行时开关（env）
 
 以前要回答「有哪些开关」得在四个 crate 里 grep `MELIORA_`——这张表是唯一权威列表，
