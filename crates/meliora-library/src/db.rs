@@ -1,3 +1,11 @@
+//! 库连接池与排序方法：建池/迁移、重试窗口、排序枚举与歌单批量写入的分块口径。
+//!
+//! 迁移动 `migrations/`（`sqlx::migrate!` 是 manifest 相对路径，不可移动）。旧版 Windows 库因
+//! 行尾差异对不上的校验和走 `windows_line_ending_recovery_versions` 的重写重试，不是直接失败。
+//! 池重试窗口 `POOL_RETRY_WINDOW`（6s）/`POOL_RETRY_INTERVAL`（200ms）只吞瞬时错误（
+//! `retryable_sqlite_code`）；退出时 `EXIT_POOL_CLOSE_TIMEOUT`（1s）封住关池等待。
+//! 分块绑定上限 `PLAYLIST_IN_CHUNK`（900）与 `in_placeholders` 是同一口径：任何手拼
+//! `IN (?,?,...)` 的地方必须经它，否则歌单规模到千级时会撞后端参数上限。
 use std::{
     collections::HashSet,
     path::Path,

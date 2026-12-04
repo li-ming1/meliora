@@ -1,3 +1,11 @@
+//! 歌单详情视图：排序（`PlaylistTrackSortMethod` × 升降序）、行虚拟化与预取、拖拽重排、
+//! 上下文菜单与命令面板项。
+//!
+//! 行预取带 `generation` 代纪：`reload` 自增它，在途任务落地时失配即丢弃——否则排序切换或
+//! 增删之后，行会显示上一次内容（缓存容量 `ROW_CACHE_CAPACITY` = 1024 条）。
+//! `SQL_BIND_CHUNK`（900）是分块绑定口径：整张歌单一次性取需按它下切，任何单条语句不得
+//! 超过 SQLite 的宿主参数上限（占位符由 `meliora_library::db::in_placeholders` 生成）。
+//! `finish_drag_move` 与 `src/ui/queue.rs:1769` 是 19 行同形实现，§2 P4 已判定不合并。
 use std::{
     cell::Cell,
     collections::VecDeque,

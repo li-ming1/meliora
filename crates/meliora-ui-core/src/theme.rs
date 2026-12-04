@@ -1,3 +1,11 @@
+//! 主题系统：主题文件的解析/发现/热重载与当前主题的全局状态。
+//!
+//! 三个 Global 的分工：`Theme`（当前主题，视图直接读）、`ThemeOptionsGlobal`（可选主题列表）、
+//! `ThemeWatcher`（只为让 `Box<dyn Watcher>` 随进程存活，字段从不被读）。变更经
+//! `ThemeEvTransmitter` 的 `EventEmitter<Theme>` 通知观察者。
+//! 手写 visitor（而非 `derive(Deserialize)`）是为了将未知字段交给 `IgnoredAny`——主题文件是
+//! 用户可编辑的，新增字段不得让旧版本报错；颜色字面量只支持 `#rgb/#rgba/#rrggbb/#rrggbbaa`。
+//! 主题目录监听与设置 watcher 是两条独立链路（这里只看 `THEMES_DIR_NAME` 下的文件）。
 use std::{
     fs::{self, File},
     io::BufReader,

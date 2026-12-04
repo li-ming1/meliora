@@ -1,3 +1,9 @@
+//! 播放栏信息区：当前曲目标题/艺术家/专辑与收藏按钮，兼在线（酷狗）曲目的身份与点赞态。
+//!
+//! 本曲元数据有两条来源：本地曲目从队列旁表取（`resolve_queue_item_metadata`，名字缺时
+//! `fill_missing_names`），在线曲目另走 `OnlinePlayingTrack`（`identity()` 是收载/收藏的相等键，
+//! `kugou` feature 门控）。点赞态走 `HasLikedState`（与行视图同一接口），在线曲目的星标要另
+//! 发查询（`schedule_online_liked_query`），别直接读本地 liked 集合。
 #[cfg(feature = "kugou")]
 use crate::ui::kugou::{
     KugouTrackInfo, like_track as kugou_like_track, online_track_is_liked,

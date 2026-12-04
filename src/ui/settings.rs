@@ -1,3 +1,10 @@
+//! 设置窗口壳：分区枚举 + 开关/焦点 + 分栏布局。`SettingsSectionKind` 是全部设置页的闭合集合，
+//! 每个变量的 `id`（持久化/日志用的稳定键）、`icon`、`label`（tr! 显示名）、`index`（与
+//! `from_index` 对称）必须成组维护——`id` 是持久化键，`label` 只能给人看。
+//!
+//! 首次打开才建窗口，之后只调焦点（`open_or_focus_settings_window`）；`fills_height` 决定该页是
+//! 祛自适应高还是固定高，`cacheable` 决定切分区时是保留实体还是丢弃重建（含大列表/在线请求的
+//! 页面不应 cacheable）。写盘防抖在 `debounced_save`。
 mod about;
 pub mod corrupt_settings_dialog;
 mod debounced_save;

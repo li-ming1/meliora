@@ -1,3 +1,12 @@
+//! 在线音频的磁盘缓存（`audio_cache/`）：把已解析的流下到本地供下次直接打开。
+//!
+//! 容量策略：`AUDIO_CACHE_MAX_BYTES`（1GiB）上限，修剪到 `AUDIO_CACHE_LOW_WATERMARK_FACTOR`
+//! （9/10 = 90%，留出写放大余量），每 `AUDIO_CACHE_WRITES_BEFORE_PRUNE`（10）次写入修剪一次，
+//! 超过 `AUDIO_CACHE_MAX_AGE`（30 天）即使未超容也逐出。**同一时刻只允许一个下载在途**
+//! （`ACTIVE_DOWNLOAD`）——而 `CACHE_PRUNE_RUNNING` 防止修剪与写入互杀；
+//! `set_audio_cache_enabled` 是设置页的总开关：关闭后查找直接返回 None（不再命中也就不再写），
+//! 已落盘的文件不删。
+//! 缓存键由路径/哈希与音质档推导（`audio_cache_key_*`），改键格式会让旧缓存整目录失效。
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},

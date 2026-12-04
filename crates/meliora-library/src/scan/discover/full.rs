@@ -1,3 +1,10 @@
+//! 全量发现：目录树遍历 → 与记录表比对（大小写折叠索引 + 时间戳/外挂歌词变化）→ 产出
+//! 待扫文件、搬迁指令与孤儿清理。
+//!
+//! 跳过判据是「时间戳相同**且**无 sidecar 变化」，不是只比时间戳：`.lrc` 外挂歌词改动不改音轨
+//! mtime，但必须重扫（`discover_emits_file_when_sidecar_lyrics_changes` 钉住）；大小写折叠
+//! 索引（`FoldedIndex`）保证同一文件的不同拼写只算一次。清理用 `CLEANUP_PAGE_SIZE`（1000）按
+//! `id > last_id` 键集分页：边删边分页不会跳页。
 use std::{
     collections::VecDeque,
     sync::{

@@ -1,3 +1,10 @@
+//! 均衡器页面：频段列表（增删/拖拽）、总开关、音量补偿、重置确认与预设 popover。
+//!
+//! 设置与本视图的同步是单向的：`synced_config` 把 `Settings` 里的 `EqualizerSettings` 快照进视图
+//! 内部状态，页面上的每次修改再回写（`set_enabled` / `set_volume_compensation` 都是异步落盘前
+//! 的即时镜像）。`drop_stale_selection` 是选中项失效的唯一清理口；`request_reset` / `reset_armed`
+//! 是“先点重置再确认”的两段式，不要合成一次点击。
+//! 频段变更（`remove_band`）必须同时处理选中索引与 DSP 链重建。
 use std::{
     cell::Cell,
     rc::Rc,

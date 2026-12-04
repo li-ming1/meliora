@@ -1,3 +1,9 @@
+//! 单个目录的发现：把 `read_dir` 结果变成待扫条目（支持的扩展名、sidecar 歌词、时间戳）。
+//!
+//! 扫描时间戳取音轨与 sidecar 中**较新者**（`SidecarTimes::latest`）——`.lrc` 改了也得重扫；
+//! 文件名归一（`normalized_file_name` / `normalized_stem`）按大小写不敏感开关折叠，两侧必须
+//! 用同一个函数，否则记录里存的名字与实际文件永远对不上。`legacy_lookup` 是按 stem 查旧记录
+//! 时间戳的兼容路径（旧库没有 sidecar 时间戳），新逻辑一律优先用归一化名字。
 use std::{
     borrow::Cow,
     fs::Metadata,

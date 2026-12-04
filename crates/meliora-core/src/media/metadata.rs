@@ -1,3 +1,10 @@
+//! 元数据归一（SSOT）：`MetadataTag` → `Metadata` 的字段映射、优先级合并、文件名兜底
+//! （`fill_from_filename`，会剥 `_MQ/_HQ/_SQ/_ZQ` 品质后缀）与脏值解析。
+//!
+//! 契约（改前读 AGENTS.md「标签层三守卫」）：多值字段（流派）走 `push_unique`（trim + 大小写
+//! 不敏感去重）；碟/曲号走 `parse_track_number_grammar` 的“文法优先 + 旧链兜底”双层，新增
+//! 形态先进文法；发布日期有多种写法（`parse_iso_release_date` / 点分/斜杠对），都收在
+//! `ParsedReleaseDate`。新增标签映射一律加在 `MetadataTag` 枚举 + `apply_tag` 两处。
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use smallvec::{SmallVec, smallvec};
 use std::path::Path;

@@ -1,3 +1,9 @@
+//! 采样格式转换与重采样：`SampleInto`/`SampleFrom` 是 f64 与 S16/S24/U24/F32 之间的唯一转换口，
+//! 重采样走 `audioadapter`（`resample` 时用 `SequentialSliceOfVecs` 包平面缓冲）。
+//!
+//! 24 位转换必须经 `i24_saturating` / `u24_saturating`（`I24_SCALE` = 2²³）：把缩放后的
+//! i32/u32 收进 24-bit 范围，越界 clamp 到端点（满幅瞬态只被限幅，不会因 `try_from` 失败而
+//! 掉样）。新增格式只需给两个 trait 补 impl。
 use std::collections::VecDeque;
 
 use audioadapter_buffers::direct::SequentialSliceOfVecs;

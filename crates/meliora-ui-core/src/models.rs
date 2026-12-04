@@ -1,3 +1,12 @@
+//! 全局状态袋 `Models` 的定义处与启动装配（`build_models`）。
+//!
+//! `Models` 的字段按六个域归组（域清单见结构体自身的文档注释）：新增字段必须插在所属域
+//! 现有字段之后，不得跨域交错。本文件还负责：启动视图解析（`resolve_startup_view` /
+//! `resolve_liked_songs_startup_view`，`LIKED_SONGS_PLAYLIST_ID` 是固定 id）、持久化尺寸的
+//! 默认值回退（`stored_dimension_entity`）、以及 `HasLikedState`——行视图与播放栏共用的
+//! 点赞状态接口，不要另开一套。
+//! 播报位置按 `POSITION_DISPLAY_QUANTUM_MS`（250ms）量化后才 notify，把“播放中主窗口 30fps
+//! 持续重绘”压到 4Hz（视觉无差）。
 use std::{
     collections::HashSet,
     sync::{

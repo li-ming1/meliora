@@ -1,3 +1,11 @@
+//! 播放栏：传输按钮（`TransportAction` 统一派发）、进度滑杆（`Scrubber`）、音量/赞/循环/随机的
+//! 播放段（`PlaybackSection`）、左右侧栏开关与分栏宽度（宽度持久化在 storage，默认值
+//! `DEFAULT_CONTROLS_LEFT_WIDTH` / `DEFAULT_CONTROLS_RIGHT_WIDTH`）。
+//!
+//! 传输动作只能经 `TransportAction::dispatch` 派发（上一曲/下一曲走 `window.dispatch_action`，
+//! 不直接调播放接口）——快捷键与按钮由此收敛到同一条执行路径。`swallow_press` 用于把子控件的
+//! 按下事件吃掉，避免冒泡到外层的展开/折叠。信息区（封面/标题/收藏）拆在 `info_section`，
+//! 改布局先看它。
 mod info_section;
 mod replaygain;
 

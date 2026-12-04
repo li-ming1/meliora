@@ -1,3 +1,11 @@
+//! symphonia 解码后端（`MediaProvider` 实现）：probe → 建解码器 → 逐包解码成 f32 切片
+//! → 元数据/封面。
+//!
+//! `GenericAudioBufferRef` 的 S16/S24/F32 等变体在 `read` 里统一转 f32（`SampleInto`，i24/u24
+//! 饱和），采样率与声道数由 `audio_params`/`sample_rate` 提供——重采样与声道转换不在本层。
+//! `next_packet` 把 EOF、可跳过错误包与致命错误分流成 `DecodeResult`；循环播放（EOF 处按
+//! `LOOPSTART`/`LOOPLENGTH` 标签或整段）在 `try_loop_on_eof` 与 `compute_loop_window`。
+//! `symphonia_alloc_exempt` 是 alloc-guard 的唯一豁免点：解码器内部分配不受本仓控制。
 use smallvec::SmallVec;
 use std::{ffi::OsStr, fs::File};
 use symphonia::{

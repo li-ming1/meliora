@@ -1,3 +1,10 @@
+//! 日志与轮转：`meliora.log` 写文件 + 控制台，按 `MAX_LOG_FILE_SIZE`（1MiB）轮转、保留
+//! `MAX_LOG_FILES`（4）份（判读历史事故依赖这个轮转归档）。
+//!
+//! `init` 装 tracing 订阅器与 panic 钩子；panic 与退出路径都必须经 `flush` 强制落盘——
+//! `flush` 强制落盘必须持**写**句柄（`sync_data`/`FlushFileBuffers` 要 GENERIC_WRITE，只读
+//! 句柄恒 ACCESS_DENIED 且错误容易被吞掉，2026-11-29 实测修过一次）。`active_log_path` 是日志
+//! 文件位置的唯一来源（troubleshooting 页也读它）。`DEFAULT_LOG_FILTER` 是默认过滤级别。
 use std::{
     fs,
     io::{self, IsTerminal, Write},

@@ -1,3 +1,11 @@
+//! 表格/网格双形态列表组件（`TableViewMode`），列宽、列序、可见列、排序、视图模式全部
+//! 持久化在 `TableSettings` 里，持久化键是 `Column::ident`——本地化显示名绝不能当键。
+//!
+//! 行视图按 id 缓存复用（`create_or_retrieve_view` + `prune_views`），并且滚到新位置前先把
+//! `center ± ROW_PREFETCH_PAD`（256）行进 `TableData` 行缓存（每次重载清空），否则新建行
+//! 会全部命中空缓存、一屏几十次查询。网格形态上走到 `uniform_grid`，因此虚拟化/过绘
+//! 统一在那边；表格形态自己算可见区间。
+//! 改列/排序/可见性都必须走 `persist_settings` 同一条路，否则重开窗口就回退。
 mod column_resize_handle;
 pub mod grid_item;
 pub mod table_data;

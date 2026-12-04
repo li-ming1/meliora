@@ -1,3 +1,12 @@
+//! cpal 后端（`DeviceProvider` / `Device` 实现）：枚举设备、开流、环形缓冲取数与欠载/错误上报。
+//!
+//! 时序常量定了实时路径的行为：`DEVICE_BUFFER_TARGET`（80ms）是设备缓冲、
+//! `RING_BUFFER_TARGET`（250ms，= cpal 环形缓冲帧数）是生产者/消费者之间的中间缓冲、
+//! `PRODUCER_STALL_REPORT_MS`（100ms）是生产者停顿告警阈值（接近 250ms 的停顿正是饿死实时
+//! 回调的那种）；`pause_fade_wait` 按设备缓冲推导暂停淡出等待。改这些值必须同步重测切歌/
+//! 暂停/欠载（80ms 设备缓冲是判读历史日志的签名）。错误文本先写进 `DeviceErrorMessage`
+//! （`DEVICE_ERROR_MESSAGE_CAP` 截断），避免在回调里分配/格式化；欠载日志按
+//! `UNDERRUN_LOG_INTERVAL` 限频；`DITHER_SEED` 是输出抖动种子。
 use crate::sync::RecoveredMutex;
 use crate::{
     devices::{

@@ -1,3 +1,11 @@
+//! 标签读取的 lofty 后端（`LoftyProvider`）：容器/标签解析 → `Metadata` 的字段填充，以及
+//! 文件播放流。
+//!
+//! 三处标签语义在此落定（AGENTS.md 2026-10-31 审计契约 1）：`tags_by_priority` 的回退组必须
+//! 包含 `Ape | RiffInfo | AiffText`（APE 在文件尾是常态，丢回退位 = ID3v2 同名值被覆盖）；
+//! `push_unique_genre` 走 trim + 大小写不敏感去重，跨标签按优先级整值替换；`ItemKey` →
+//! `MetadataTag` 的映射只在这里，别处不得再写一套“从 tag 猜字段”。
+//! 轨道号的文法解析在 `media::metadata::parse_track_number`，本文件只负责喂原串。
 use std::{
     ffi::OsStr,
     fs::File,

@@ -1,3 +1,11 @@
+//! 自绘滚动条：`ScrollableHandle` 把 gpui 三种滚动句柄（`ScrollHandle` / `ListState` /
+//! `UniformListScrollHandle`）归一到同一套读/写接口，滑块绘制与拖拽只针对这套接口。
+//!
+//! 新增列表类型只需补一个 `From` 适配，不要在建视图时另写一套滑块。
+//! 淡出隐藏靠 `pending_hide_wake` 返回的 (唤醒时间, 延时) 定时唤醒，而非靠通知（否则会卡在
+//! “最后一帧不重绘”）；拖拽中、hover 中、always_visible 三种情形不排隐藏。
+//! `MIN_THUMB_LENGTH`（20px）是滑块长度的可点击下限，`THUMB_GRAB_EXPANSION`（4px）是按下时的
+//! 命中容差——两者共同决定短内容下能不能抓住滑块。
 use std::{
     cell::RefCell,
     panic::Location,

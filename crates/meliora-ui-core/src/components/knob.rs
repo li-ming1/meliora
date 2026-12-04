@@ -1,3 +1,9 @@
+//! 旋钮组件（均衡器增益等参数用）：几何常量定死了尺寸链（`WIDTH`/`DIAMETER`/`READOUT_OFFSET`
+//! 都从彼此算），改一个会连带整体高度。
+//!
+//! 交互三路共用一套取值：垂直拖拽 `DRAG_PIXELS`（200px）走满量程、拖拽时按
+//! `DRAG_PUSH_INTERVAL`（33ms）推值而不是每帧推（否则回调频率跟帧率绑死）、按住 Shift 变
+//! `SHIFT_SCALE`（0.1×）细调、滚轮按 `SCROLL_STEP`（0.01）步进。
 use std::{
     cell::RefCell,
     rc::Rc,

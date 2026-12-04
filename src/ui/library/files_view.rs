@@ -1,3 +1,9 @@
+//! 文件浏览视图：按“扫描根目录 + 子目录”层级浏览磁盘上的媒体文件，选中后可播放/入队。
+//!
+//! 列表走 `UniformListScrollHandle` 虚拟化（`set_scroll_top` 是唯一恢复滚动的入口）；选择模型
+//! 在本实体（`toggle` / `toggle_selection` / `select_range` / `selection_contains`，多选批由
+//! `selected_batch_items` 统一导出）——不要在行组件里各自算选区。目录内容由 `loader` 异步拉，
+//! `cache` 按目录缓存条目；先改缓存失效语义再改渲染。
 mod cache;
 pub mod file_context_menu;
 pub mod file_row;

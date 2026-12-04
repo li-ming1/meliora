@@ -1,3 +1,8 @@
+//! 文件浏览的单行：行高固定（`ROW_HEIGHT` = 32）、选中态由 `FilesView` 拥有（行只读不写），
+//! 批量操作（入队/加入歌单等，`BatchAction`）只在行右键菜单里出现。
+//!
+//! 行本身也实现 `HasLikedState`（与表格行一致），点赞图标不另开一套状态。`path_hash` 只用来
+//! 做元素 id / 缓存键，不参与相等判定。
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},

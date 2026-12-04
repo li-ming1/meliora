@@ -1,3 +1,9 @@
+//! 歌单侧栏列表：整表渲染 + `ScrollHandle` 滚动（行高固定 55px，拖拽/悬停布局依赖这个值），
+//! 行内交互含导航、拖入曲目、新建/重命名/删除 popover。
+//!
+//! 新建/重命名/删除确认三种 popover 的待定状态全挂在本实体上（`close_popover` /
+//! `clear_pending_delete_playlist` 是统一的清口）。
+//! `spawn_add_missing_tracks` 是“拖入曲目”的去重入口：直接把事件里的路径全部插库会重复。
 use std::sync::Arc;
 
 use cntp_i18n::{tr, trn};

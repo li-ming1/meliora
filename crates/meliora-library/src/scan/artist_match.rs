@@ -1,3 +1,11 @@
+//! 扫描侧的艺术家匹配器：把标签里的艺术家名归一再对回已有 `artist` 行 id，避免同一艺术家
+//! 因拼写/大小写/分隔符差异重复插行。归一函数本体的唯一属主在 `media/lofty.rs`，本文件只
+//! 做导出与匹配缓存。
+//!
+//! 匹配键是排序归一后的 token 串（`token_key_sorts_and_normalizes` 钉住），键 → id 反查走
+//! `FxHashMap`；`evict_many` 是删除艺术家后的批量清理口（批量一次比逐个退快得多，两者语义
+//! 必须一致——`assert_batch_matches_loop` 钉住）。扫描只经 `ArtistMatcher` 建/取艺术家，
+//! 不要在写入路径另拼一份归一逻辑。
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlx::SqliteConnection;
 

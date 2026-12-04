@@ -1,3 +1,10 @@
+//! 歌手详情页：liked / standalone 两组曲目（各自独立排序态）+ 专辑网格。
+//!
+//! 两个列表的排序态不对称（容易误改）：liked 经 `Models.liked_tracks_sort_method` 持久化
+//! （`sync_sort_with_model` 写回），standalone 不持久化（构造时固定 `ReleaseOrder`）；两者切换
+//! 互不影响，合并前先要产品裁决。
+//! 内联上限（`MAX_VISIBLE_TRACK_ROWS` = 12 行 / `ALBUM_GRID_MAX_INLINE_ITEMS` = 24 项、2 行可见）
+//! 决定“展开全部”阈值的观感，改数字要连带看布局空档。
 use std::{path::Path, rc::Rc, sync::Arc};
 
 use cntp_i18n::tr;

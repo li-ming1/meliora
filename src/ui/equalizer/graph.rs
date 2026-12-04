@@ -1,3 +1,11 @@
+//! 均衡器曲线与实时频谱的 canvas 层：命中测试、拖拽状态机、路径缓存。
+//!
+//! 几何映射（频率↔x、dB↔y、Q 轴、滚轮）的唯一实现在 `equalizer/mapping.rs`，本文件只
+//! 消费它，不得自建第二套换算。
+//! 缓存键即正确性：曲线按 `(config, selected, scale, rate)`、标签按字形属性 + 绘图几何、
+//! 频谱按分析器的 `Rc` 指针成键——`scale`（DPR）不在键里就会画出半像素错位的旧曲线。
+//! 拖拽期间增益外推按 `DRAG_PUSH_INTERVAL`（33ms）节流并按 `(index, freq, gain)` 去重；
+//! 每次鼠标移动都推一次，等于把设置派发与 DSP 重配顶到鼠标事件频率上。
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,

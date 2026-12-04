@@ -1,3 +1,8 @@
+//! 搜索面板的结果项（实现 `PaletteItem`）：左侧封面、中间标题、右侧副信息与分类标签。
+//!
+//! 本地曲目与在线（酷狗）结果的差异全收在 `SearchPaletteItem` 的变体里（`online_title` 负责加
+//! 源标记）；`reuse_unchanged` 是列表重建时的复用口（`reuse_key` 用 (变体, id) 做键），不做复用
+//! 会让每次输入都重建整屏实体。`is_volatile` 的项不参与缓存。
 use std::{rc::Rc, sync::Arc};
 
 use cntp_i18n::{I18nString, tr};

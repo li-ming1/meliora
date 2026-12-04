@@ -1,3 +1,9 @@
+//! 声道混音：源/目标 `ChannelLayout` → 混音矩阵，逐帧 `input × matrix` 得输出。
+//!
+//! 布局可比时按**声道位置**匹配（`build_positioned`，中心/环绕/LFE 各按位置路由），布局不可比时
+//! 退化为按声道数混合（`build_count_based`）——两条路都是同一个 `MixMatrix`，新增布局别另写一套。
+//! 环绕信号按 `SURROUND_ATTENUATION`（1/√2，≈-3dB）衰减；`normalize` 行和 >1 时整行除回，
+//! 保证上混不削波（这是 LFE 并入前左右的唯一保护）。`lfe_to_stereo` 默认关。
 use smallvec::SmallVec;
 use tracing::{info, warn};
 

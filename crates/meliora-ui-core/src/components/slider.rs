@@ -1,3 +1,10 @@
+//! 滑杆组件：拖拽/点击/滚轮三路取值归一，`on_change` 是唯一改值回调。
+//!
+//! 拖动结束后填充条仍绘制被拖值 `ECHO_GRACE`（600ms），直到引擎回显落在目标 `ECHO_EPSILON`
+//! （0.5%）以内——不这样做，松手瞬间滑块会倒跳回旧位置。拖动期间发射上限默认
+//! `DEFAULT_CHANGE_INTERVAL`（1ms），播放命令类用法应改传 `SLIDER_CHANGE_INTERVAL`（33ms）：
+//! 不节流的话每次鼠标移动都会往播放通道发一条 SetVolume/跳转。`HITBOX_VERTICAL_PAD`（4px）
+//! 是细滑杆的命中容差。
 use std::{
     cell::RefCell,
     rc::Rc,

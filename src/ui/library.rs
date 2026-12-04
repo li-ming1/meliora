@@ -1,3 +1,11 @@
+//! 库页壳：左侧 `Resizable` 分区（宽度持久化，`DEFAULT_SPLIT_FRACTION`）+ 右侧按
+//! `NavigationHistory` 切视图；`LibraryView` 枚举是全部可导航视图的闭合集合。
+//!
+//! 导航判等与分区分派分两处（`navigation_view_matches` / `library_section_from_history`），
+//! 新增视图两处都要加——漏一处会表现为“点了没反应”或“侧栏高亮错”。每个视图的滚动位置在
+//! `ScrollStateStorage` 里按视图键保存，切走再回来能复位；切换时 `save_scroll_state` 先快照
+//! 再换实体。在线账号代纪 `KugouAccountEpoch` 就定义在本文件（登录/登出/换号递增），
+//! kugou 视图 observe 它重载——定义放这里的缘由是它同时要能清本仓的缓存与主窗视图。
 use rustc_hash::FxHashMap;
 use std::{path::PathBuf, time::Duration};
 

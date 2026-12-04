@@ -1,3 +1,9 @@
+//! 根 crate 的测试助手与规模基准（`#[cfg(test)]` 专用模块的永久入口）。
+//!
+//! 两个部分：**(1)** 库域测试助手——已迁往 `meliora_library::testing` 并在本模块 re-export，
+//! 新测试直接引用，不要在这里再写一份；**(2)** 规模基准（`LruMirror` 的命中/逐出对比、
+//! 图像缓存快路径等）——基准必须 `black_box` + 自维持访问序列（否则首次命中就到队首，量不到
+//! LRU 行为），全量基准用 `#[ignore]` 挂起，普通跑不执行。
 use meliora_library::db;
 pub(crate) use meliora_test_support::alloc_guard;
 

@@ -1,3 +1,9 @@
+//! MPRIS（Linux 桌面媒体控制）控制器：把播放镜像（曲目/播放态/进度）发布到 D-Bus，
+//! 并把外部 Play/Pause/Next/Seek 命令回送为动作。
+//!
+//! 只在 Linux 构建编译（`src/controllers/mod.rs` 门控）；所有状态都从 `Models` 镜像读，不直接
+//! 访问播放线程——控制器不能成为第二条状态源。新增属性/方法时同步补 D-Bus 接口描述与回送动作，
+//! 两边不对称会让桌面环境控制栏卡在旧状态。
 use std::{
     path::{Path, PathBuf},
     sync::Arc,

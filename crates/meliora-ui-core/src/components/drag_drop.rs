@@ -1,3 +1,9 @@
+//! 拖放基础设施：三种落在拖拽载荷（`DragData` 行重排、`TrackDragData` 文件/曲目引用、
+//! `AlbumDragData`）统一走 gpui 的 `on_drag`/`on_drop`，落点位置由 `DropPosition` 表达
+//! （前/后/内部），列表容器通过 `DragDropListConfig` + `DragDropState` 提供拖前/拖中/边沿自动滚动。
+//!
+//! 载荷里带 `list_id`：跨列表拖放必须比对它，否则同一坐标会被当成另一个列表的索引。
+//! `TrackDragData::all_indices` 是多选拖拽的唯一展开点（单选也要经它）。
 use std::{cell::Cell, path::Path, sync::Arc};
 
 use gpui::{

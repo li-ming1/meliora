@@ -1,3 +1,10 @@
+//! 歌单域：M3U 导入/导出与歌单变更事件（`PlaylistEvent` / `PlaylistInfoTransfer`）。
+//!
+//! 域事件类型定义在本层（架构契约 3），`ui::models` 只 re-export——不要在上层再定义一份。
+//! 导出在后台任务里完成（`File::create` + `BufWriter`，`debug_span!("export_playlist")` 带 pl_id/path）
+//! ——选路弹窗是异步的，期间主线程不阻塞。行尾按平台取 `LINE_ENDING`（Windows 播放器普遍只认
+//! CRLF）。导入用流式解析（`parse_m3u` 是 `Stream`），大歌单不会一次性进内存；`escape_like` 是
+//! 路径模糊匹配的通配符转义口。
 use std::{ffi::OsStr, path::PathBuf};
 
 use anyhow::Context as _;

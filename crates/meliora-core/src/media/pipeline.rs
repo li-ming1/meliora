@@ -1,3 +1,10 @@
+//! 音频管线基础设施：解码线程 ↔ 实时回调之间的环形缓冲（rtrb）与逐帧/平面数据形状契约。
+//!
+//! 实时侧零分配/零锁：`try_write_planar` 不阻塞，`write_bounded_planar` 以 `RING_WRITE_PARK`
+//! （1ms）逐次重试、`RING_WRITE_DEADLINE`（250ms）封顶，超时返回 `RingWriteTimeout`——消费者
+//! 死掉时写入侧能自己收尾，不会永久踵住解码线程。`DEFAULT_BUFFER_FRAMES`（8192）是单次中转上限；
+//! `WriteError` / `ChannelMismatch` 是格式不匹配的显式信号（宁可停也不默默错位重放）；
+//! `DecodeResult` 区分“本包产出/EOF/跳过”三态。改环形缓冲容量先看回调侧取数与设备缓冲的关系。
 use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, Producer, RingBuffer};

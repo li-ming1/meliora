@@ -1,3 +1,10 @@
+//! 装配根：启动序列、主窗口构建与还原、设置副作用注册、退出刷写。
+//!
+//! 本文件是 bin 侧的组装点（AGENTS.md §B6+：装配层永远留在 bin），成员不得反向引用它。
+//! 退出路径必须经 `wait_for_exit_flush`（`EXIT_FLUSH_ARMED`/`EXIT_FLUSH_DONE` 两枚原子量）：
+//! storage 保存、统计刷写、日志 flush 都丢在后台执行器上，`run()` 返回后进程就不再等。
+//! `main_window_bounds` 按主显示器**工作区**钳位（2026-12-03）：持久化的整屏尺寸会把
+//! 播放栏顶到任务栏下方、按钮点不到。
 use std::{
     cell::OnceCell,
     fs,

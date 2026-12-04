@@ -1,3 +1,9 @@
+//! 库页左侧边栏：分区入口（曲库/专辑/艺术家/播放列表/文件…）、在线账号徽章与歌单列表。
+//!
+//! 高亮跟随 `NavigationHistory`（`nav_entry` 是唯一入口，选中态不得自己推断）；宽度变化走
+//! `WidthTween` + `SIDEBAR_TWEEN_DURATION`（180ms）——固定时长保证折叠/展开不卡在中间态。
+//! 因分区集合随 cargo feature 变化（酷狗相关项门控），改分区顺序时同步核对 `LibrarySection`
+//! 在 `library.rs` 的判定。
 use cntp_i18n::tr;
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,

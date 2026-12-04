@@ -1,3 +1,10 @@
+//! 文件系统监视（扫描的增量入口）：notify 事件 → 防抖 → 归并成目标目录集合 → 发 `ScanCommand`。
+//!
+//! `DEBOUNCE_WINDOW`（2s）合并同一批写入；`STORM_TARGET_CAP`（200）限制单次事件风暴展开的目标数，
+//! 超了就整体退化为全量扫描（`affected_targets` 越限即提前返回哨兵；哨兵不是“目标集合为空”）。音轨/`.lrc`/封面事件都归到
+//! **父目录**（`media_lyrics_and_art_events_map_to_parent_directory` 钉住），非媒体文件直接丢。
+//! 注册 watch 失败按 `WATCH_RETRY_INTERVAL`（10s）重试；`try_send_command` 在扫描器已退出
+//! （弱引用失效）时返回 false，让监视任务自行收尾。
 use std::{
     path::{Path, PathBuf},
     time::Duration,
