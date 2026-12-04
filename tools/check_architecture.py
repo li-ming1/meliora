@@ -676,6 +676,44 @@ def check_module_cycles() -> None:
                         )
 
 
+def check_doc_paths() -> None:
+    """GOVERNANCE §1/§7/§9 里反引号引用的文件必须真实存在。
+
+    概念→文件索引（§7）与运行时拓扑（§9）是 Locality of Change 的唯一入口；
+    它们的价值全在「指得准」——文件被拆走/改名后索引默默指空，下个 agent
+    按索引找不到权威实现，整个机制就退化成谣言。只扫这三节：历史叙事里
+    的旧路径是有意保留的，不能判红。
+    """
+    doc = ROOT / "docs" / "GOVERNANCE.md"
+    if not doc.is_file():
+        fail("doc-paths", "docs/GOVERNANCE.md", "文件不存在（§7/§9 索引失去载体）")
+        return
+    text = doc.read_text(encoding="utf-8")
+    sections = re.split(r"^## \d+\. ", text, flags=re.M)
+    heads = re.findall(r"^## (\d+)\. ", text, flags=re.M)
+    live = ""
+    for number, body in zip(heads, sections[1:]):
+        if number in ("1", "7", "9"):
+            live += body
+    # 只认「看起来是仓库相对路径」的反引号片段（必须带 `/`：裸文件名如 en.json
+    # 无法定位），去掉可能的 :行号 后缀。
+    token = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_./-]*\.(?:rs|toml|json|py|yml|yaml|md|rc|reference|x?html))(?::\d+(?:-\d+)?)?`")
+    # 机器本地文件（.gitignore 覆盖，CI 上本就不存在）与构建产物。
+    skip_prefixes = ("target/", "%", "D:/", "C:/")
+    skip_exact = {
+        "build-release.cmd",
+        "check-release.cmd",
+        "clippy-release.cmd",
+        ".cargo/config.toml",
+    }
+    for match in token.finditer(live):
+        rel = match.group(1)
+        if rel.startswith(skip_prefixes) or rel in skip_exact or "<" in rel or "*" in rel:
+            continue
+        if not (ROOT / rel).exists():
+            fail("doc-paths", f"docs/GOVERNANCE.md → {rel}", "索引指向的文件不存在（拆分/改名后漏改）")
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -690,6 +728,7 @@ RULES = (
     check_gate_doc,
     check_profile_parity,
     check_module_cycles,
+    check_doc_paths,
 )
 
 
