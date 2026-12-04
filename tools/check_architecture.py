@@ -371,6 +371,39 @@ def check_env_doc() -> None:
             )
 
 
+# ---------------------------------------------------------------- 规则 9：单运行时
+
+# 仓里唯一的 tokio 运行时定义。成员里的 `tokio::task::spawn_blocking` 跑的就是它的
+# 阻塞池（在它的任务里调用），所以那里不需要额外约束。
+RUNTIME_ANCHOR = "crates/meliora-core/src/lib.rs"
+SECOND_RUNTIME = re.compile(r"Builder::new_multi_thread|Runtime::new\(\)")
+
+
+def check_single_runtime() -> None:
+    """全仓只允许一个多线程运行时，且必须是 `meliora_core::RUNTIME`（lib.rs:10）。
+
+    缘由：多建一个运行时 = 多一套线程池 + 定时器 + 阻塞池。它不会报错、不会
+    变慢到能看见，只会把「谁在跑这段阻塞活」的核算变假——本仓的内存探针、
+    零分配声明的线程归属、以及 `spawn_blocking` 的背压预算全部假定只有一个
+    池。单线程运行时（`new_current_thread`）不在管制范围：它常被基准和一次性
+    脚本局部使用，不会扩张常驻线程。
+    """
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel == RUNTIME_ANCHOR:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith(("//", "///", "//!")):
+                continue
+            if SECOND_RUNTIME.search(line):
+                fail(
+                    "single-runtime",
+                    rel,
+                    f"第 {lineno} 行：{stripped[:80]}（运行时只能建在 {RUNTIME_ANCHOR}）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -380,6 +413,7 @@ RULES = (
     check_manifest_ssot,
     check_no_dead_asserts,
     check_env_doc,
+    check_single_runtime,
 )
 
 
