@@ -404,6 +404,54 @@ def check_single_runtime() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 10：JSON 动作名
+
+# 内置命令面板与默认键位表（两块都 include_str! 进二进制）。
+ACTION_JSONS = (ROOT / "assets" / "commands.json", ROOT / "assets" / "keybinds.json")
+
+
+def iter_actions(node) -> list[str]:
+    """递归取出所有 `"action": "ns::Name"` 的值（两个文件的布局不同，不依赖 schema）。"""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "action" and isinstance(value, str):
+                found.append(value)
+            found.extend(iter_actions(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(iter_actions(value))
+    return found
+
+
+def check_json_actions() -> None:
+    """`commands.json` / `keybinds.json` 里的 action 名必须对应一个真实的 Rust 动作。
+
+    缘由：这两块 JSON 是随二进制硬编码的数据，不是用户配置——写错一个字母的
+    后果是**静默的功能消失**：键位表里打错 → 那个键按下什么也不发生；命令面板
+    打错 → `build_action` 在 `src/ui/command_palette.rs:289` 直接 panic
+    （release 是 panic=abort，一次拼写错误就换一次进程死亡）。CamelCase 叶子名
+    在 `actions!(ns, [...])` 里必然是源码的一个整词，所以「叶子名在 Rust 源码
+    里不存在」就是拼错的可靠信号。
+    """
+    sources = "\n".join(text for _, text in rust_files(SRC, CRATES))
+    for path in ACTION_JSONS:
+        rel = path.relative_to(ROOT).as_posix()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as err:
+            fail("json-actions", rel, f"JSON 解析失败：{err}")
+            continue
+        for action in iter_actions(data):
+            leaf = action.rsplit("::", 1)[-1]
+            if not re.search(rf"\b{re.escape(leaf)}\b", sources):
+                fail(
+                    "json-actions",
+                    rel,
+                    f"`{action}` 的叶子标识符 `{leaf}` 在 Rust 源码里不存在（拼错？）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -414,6 +462,7 @@ RULES = (
     check_no_dead_asserts,
     check_env_doc,
     check_single_runtime,
+    check_json_actions,
 )
 
 

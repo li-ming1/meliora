@@ -29,6 +29,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-dead-asserts` | `debug_assert*!` 进生产代码——本仓只有 release 构建，它永不触发，却把不变量伪装成已校验（EQ 极点、slider 缺 `.id()` 都靠这种死断言「守着」） | AGENTS.md「编译规则」（release-only） |
 | `env-doc` | env 名字偏离 `MELIORA_` 命名空间；代码里的开关未登记台账（名字打错一位就静默不生效）；台账里的开关已不存在（排障时追已不存在的杠杆） | 本文件 §4 |
 | `single-runtime` | 除 `crates/meliora-core/src/lib.rs:10` 的 `RUNTIME` 外再建多线程运行时——多一套线程池/定时器/阻塞池，「阻塞活跑在哪个池」的核算与零分配声明的线程归属全部变假 | AGENTS.md「`RUNTIME` 是全仓 spawn/spawn_blocking 锚点」 |
+| `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort） | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`） |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
@@ -54,6 +55,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-dead-asserts` | 在 `src/main.rs` 追加 `debug_assert!(true);` | `[no-dead-asserts] src/main.rs: 第 N 行` |
 | `env-doc` | 分别注入 `MELIORA_FAKE_SWITCH`、`FAKE_PROVIDER`、`MELIORA_GHOST` | 三条同时报红（未改代码 / 未登记台账 / 台账有幽灵） |
 | `single-runtime` | 在 `crates/meliora-settings/src/lib.rs` 追加 `fn __probe() { let _ = tokio::runtime::Runtime::new(); }` | `[single-runtime] crates/meliora-settings/src/lib.rs: 第 N 行` |
+| `json-actions` | 把 `assets/keybinds.json` 的 `player::PlayPause` 改成 `player::PlayPausee` | `[json-actions] assets/keybinds.json: ...\`PlayPausee\` 在 Rust 源码里不存在` |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
 
@@ -278,6 +280,18 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   `media/prefetch.rs:281`（`media-prefetch`，随在线曲目 drop）、
   `playback/thread.rs:271`（播放线程）、`playback/thread/audio_engine.rs:335`
   （cpal 流线程）——新增第五条先回看它是不是真需要自己的线程栈。
+- **锁毒化策略全仓唯一**（2026-12-05）：生产代码走 `*_recovered` 助手（189 处
+  调用），裸 `.lock().unwrap()` 15 处**全在测试代码里**（`playback/src/tests/*`、
+  `settings/src/lib.rs:971-1150` 的 `mod tests`、`logging.rs:481`、
+  `stats/mod.rs:200-224`）；生产代码里是零。新增共享状态照旧用 `lock_recovered`，
+  测试里裸 unwrap 合法（毒化即测试失败，本来就要红）。
+- **生产 `panic!`/`unreachable!` 二十处逐条看过**（2026-12-05）：绝大多数在同
+  文件的 `#[cfg(test)]`。生产只剩三条且都是「启动期数据契约」：
+  `media/lookup_table.rs:13`（provider 重复注册）、`ui/library.rs:304`
+  （`make_view(Back)` 编程错误）、`ui/command_palette.rs:289`（内置命令面板的
+  未知 action——已由门禁第 10 条从前端锁住）。`managed_image.rs:913-917` 的
+  三只 `unreachable!()` 是 `(key, provider)` 穷尽匹配里的「不该共存」分支，
+  新增 key/provider 时必须回看。
 
 ## 4. 运行时开关（env）
 
