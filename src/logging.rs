@@ -70,10 +70,8 @@ pub fn init() -> anyhow::Result<()> {
     // 由 log 记录的 Record 带过来）恰恰只有 file:line 才能定位到具体回调——
     // 例如 "RefCell already borrowed" 只说是 gpui::window，加了这个才知道
     // 是哪一处 `handle.update(...).log_err()` 撞上了重入借用。
-    // 取值约定同其它 `MELIORA_*` 布尔开关：`0`/`false`/`off` 为关，其余非空值为开
-    // （仅「存在即开」会让 `=0` 反向生效，与 MELIORA_FRAME_TRACE 的直觉冲突）。
-    let with_location = std::env::var_os("MELIORA_LOG_LOCATION")
-        .is_some_and(|v| !matches!(v.to_str().map(str::trim), Some("0" | "false" | "off")));
+    // 取值约定见 `meliora_core::env`：`0`/`false`/`off` 为关，其余值为开。
+    let with_location = meliora_core::env::flag("MELIORA_LOG_LOCATION", false);
     let stderr_layer = fmt::layer()
         .with_writer(StderrMakeWriter)
         .with_ansi(io::stderr().is_terminal())

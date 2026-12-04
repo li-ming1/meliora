@@ -580,7 +580,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 扫描执行/发现/控制/监视 | `crates/meliora-library/src/scan/execution.rs`、`crates/meliora-library/src/scan/discover.rs`、`crates/meliora-library/src/scan/control.rs`、`crates/meliora-library/src/scan/watch.rs` | 扫描阶段、增量发现、取消与重试 |
 | 可用性探针（盘上还在吗） | `crates/meliora-ui-core/src/availability.rs` | 灰行判定；目录枚举缓存与基准在这里 |
 | 听统计记录 | `src/stats/recorder.rs`（生产者在 `src/ui/playback_bridge.rs`） | 统计口径；事件累计器不得去重 |
-| `IN (?…)` 列表的绑定上限 | `crates/meliora-core/src/sql_in.rs` 的 `SQL_BIND_CHUNK` / `chunk_bounds()` | 新增批量查询直接复用（704/B = 8800）；改上限只改这一处 |
+| `IN (?…)` 列表的绑定上限 | `crates/meliora-library/src/db.rs` 的 `SQL_BIND_CHUNK` / `in_placeholders()` | 新增批量查询直接复用（900 = 旧版 SQLite 上限 999 之下）；改上限只改这一处 |
 
 **媒体与缓存**
 

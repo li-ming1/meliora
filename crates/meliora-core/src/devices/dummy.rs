@@ -171,18 +171,19 @@ impl DummyDevice {
         env_parsed("MELIORA_DUMMY_DIE_AFTER_FRAMES")
     }
 
-    /// 硬故障模拟 knob 是否生效（`MELIORA_DUMMY_PERSISTENT_FAULT` 已设置即生效，
-    /// 不解析值）。仅在 `open_device` 调用：`consume_from` 每周期查询 env 会
-    /// 分配，破坏播放线程稳态零分配契约（alloc_guard 测试的守护对象）。
+    /// 硬故障模拟 knob 是否生效（`MELIORA_DUMMY_PERSISTENT_FAULT` 按
+    /// [`crate::env::flag`] 口径：`0`/`false`/`off` 为关）。仅在 `open_device` 调用：
+    /// `consume_from` 每周期查询 env 会分配，破坏播放线程稳态零分配契约
+    /// （alloc_guard 测试的守护对象）。
     pub fn persistent_fault() -> bool {
-        env::var("MELIORA_DUMMY_PERSISTENT_FAULT").is_ok()
+        crate::env::flag("MELIORA_DUMMY_PERSISTENT_FAULT", false)
     }
 
-    /// 格式严格模式 knob 是否生效（`MELIORA_DUMMY_STRICT_FORMAT` 已设置即生效，
-    /// 不解析值）。仅在 `open_device` 调用，零分配纪律同
+    /// 格式严格模式 knob 是否生效（`MELIORA_DUMMY_STRICT_FORMAT` 按
+    /// [`crate::env::flag`] 口径）。仅在 `open_device` 调用，零分配纪律同
     /// [`DummyDevice::persistent_fault`]。
     pub fn strict_format() -> bool {
-        env::var("MELIORA_DUMMY_STRICT_FORMAT").is_ok()
+        crate::env::flag("MELIORA_DUMMY_STRICT_FORMAT", false)
     }
 }
 

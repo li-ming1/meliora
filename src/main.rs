@@ -584,17 +584,6 @@ const MEMORY_HARD_CAP_MB: u64 = 500;
 const HARD_CAP_CONSECUTIVE_SAMPLES: u32 = 2;
 const HARD_CAP_MIN_UPTIME: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// 读环境变量覆盖（非法/缺失回落默认值；`0` 合法——MIN_UPTIME=0 关闭存活守卫）。
-/// 仅探针（cfg(not(test))）调用，测试构建下 dead——env 测试会引入全局环境污染
-/// （unsafe set_var + 并行污染），不做，allow 之。
-#[cfg_attr(test, allow(dead_code))]
-fn env_override(name: &str, default: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
-
 /// 硬上限阀门的决策状态机（纯函数化以便测试）。
 #[derive(Default)]
 struct HardCapValve {
@@ -654,8 +643,8 @@ fn spawn_memory_probe() {
     /// cap − 30 MB 才清除，旗标才不会在边界反复抖动。
     const PRESSURE_CLEAR_MARGIN_MB: u64 = 30;
 
-    let hard_cap_mb = env_override("MELIORA_MEMORY_HARD_CAP_MB", MEMORY_HARD_CAP_MB);
-    let hard_cap_min_uptime = env_override(
+    let hard_cap_mb = meliora_core::env::num("MELIORA_MEMORY_HARD_CAP_MB", MEMORY_HARD_CAP_MB);
+    let hard_cap_min_uptime = meliora_core::env::num(
         "MELIORA_MEMORY_HARD_CAP_MIN_UPTIME_SECS",
         HARD_CAP_MIN_UPTIME.as_secs(),
     );
@@ -694,7 +683,7 @@ fn spawn_memory_probe() {
         // 有界（16MiB），无驻留风险；MELIORA_FRAME_TRACE=0 关闭。
         // 首个 [frame] 行最早出现在启动后 ~90s（60s 延迟 + 30s 首
         // 个聚合窗口），更早检查日志看到零行不是探针失效。
-        let frame_trace = env_override("MELIORA_FRAME_TRACE", 1) != 0;
+        let frame_trace = meliora_core::env::flag("MELIORA_FRAME_TRACE", true);
         if frame_trace {
             gpui::profiler::set_frame_trace_enabled(true);
             // 渲染归属计数与帧计时同开关（关掉时调用点仅一次 relaxed load）。
