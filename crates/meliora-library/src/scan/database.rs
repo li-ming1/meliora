@@ -66,7 +66,13 @@ async fn stage_artwork(
     }
     let data = candidate.processed.as_deref().map(ArtworkData::Processed);
     let id = get_or_create_artwork(conn, candidate.hash as i64, data).await;
-    caches.art_ids.insert(candidate.hash, id);
+    // 只缓存成功解析出的行：`None` 既可能是解码失败（该哈希确实没有可用封面），
+    // 也可能是 `get_or_create_artwork` 抑掉的瞬时 DB 错误（`SQLITE_BUSY`）。
+    // 后者被记忆化等于把一次抖动固化成本次扫描内该哈希永久无封面——不缓存只多
+    // 一条哈希查询，同哈希的后续曲目会重试并自愈。
+    if let Some(id) = id {
+        caches.art_ids.insert(candidate.hash, Some(id));
+    }
     id
 }
 
