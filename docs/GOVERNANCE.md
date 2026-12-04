@@ -160,6 +160,8 @@ struct literal，且只在**单个** feature 组合下暴露。
 | — | 剥 `\\?\` 前缀有四份副本 | `fs_case.rs`（UNC 感知）与三处 UI 显示串（设置页扫描目录、`action_dialog` 详情、`util::reveal_path_for_file_manager`）各一份，后者只认 `\\?\`——UNC 共享被剥成 `UNC\srv\x`（丢开头两个反斜杠），显示串上是真缺陷 | **done** `c35fcee`：统一到 `meliora_core::paths::strip_verbatim_prefix` + 单测；`meliora-test-support` 是分层底部 dev-only 依赖，保留副本并在注释指向权威实现 |
 | — | IN 分块上限 900 写了四次 | `db.rs` 的 `PLAYLIST_IN_CHUNK` 与三个 UI 手拼查询的 `SQL_BIND_CHUNK`/`ROW_PREFETCH_IN_CHUNK` 各一份，互相引用的还是旧路径 | **done** `d94bb1a`：升为 `meliora_library::db::SQL_BIND_CHUNK`，三个副本删除改引用 |
 | — | 27 个 ≥500 行生产模块无 `//!` 模块文档 | 模块文档是深模块最便宜的接口：职责、不变量与「改前先看」的契约必须在水面上，否则读者/agent 得通读实现 | **done** `7adfea2`（纯注释，零代码 diff）+ 规则 18 `module-docs` |
+| — | 设置页勾选行版式四份、滑条尾沿保存两份 | `interface`/`playback`/`about`/扫描四页各自拼 `label + subtext + pointer + checkbox`（扫描页两份还漏了指针，与其它页不一致）；`controls/replaygain.rs` 的 preamp 自持 `Task` 又实现了一遍 `DebouncedSave`（页面重建时静默丢掉最后一笔） | **done** `46de373`：版式收敛到 `settings::toggling_row()`，防抖收敛到 `settings::debounced_save::DebouncedSave`（模块放宽为 `pub(crate)`） |
+| — | `MELIORA_*` 布尔开关三套语义 | `logging.rs` 认 `0/false/off`；`main.rs` 的 `env_override` 只认数字 `0`（`MELIORA_FRAME_TRACE=false` 反向生效，回落默认「开」）；dummy 设备是 `is_ok()`（`=0` 也开） | **done** `747c350`：`meliora_core::env::{flag,num}` 是唯一口径，模块文档就是开关台账；纯解析体单测四条（不回写进程 env） |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
