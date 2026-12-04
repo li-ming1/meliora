@@ -15,6 +15,7 @@
 # 退出码 0 = 全绿，1 = 有违规（逐条打印 rule / 位置 / 说明）。
 
 import json
+import os
 import pathlib
 import re
 import sys
@@ -714,6 +715,26 @@ def check_doc_paths() -> None:
             fail("doc-paths", f"docs/GOVERNANCE.md → {rel}", "索引指向的文件不存在（拆分/改名后漏改）")
 
 
+def check_no_mojibake() -> None:
+    """源与文档不得含 U+FFFD 替换字符。
+
+    防什么：编码事故（非 UTF-8 工具回写、跨代码页剪切粘贴）会把中文注释里
+    单个字符静默换成 `\ufffd`——编译、渲染、grep 全部正常，只有人读到才发现。
+"""
+    pruned = {"target", ".git", "vendor", "node_modules"}
+    for current, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in pruned and not d.startswith("target-")]
+        for name in files:
+            if not name.endswith((".rs", ".md", ".toml", ".json", ".py")):
+                continue
+            path = pathlib.Path(current) / name
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if "\ufffd" not in text:
+                continue
+            bad = [str(i) for i, line in enumerate(text.splitlines(), 1) if "\ufffd" in line]
+            fail("no-mojibake", path.relative_to(ROOT).as_posix(), f"第 {'/'.join(bad[:5])} 行含替换字符")
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -729,6 +750,7 @@ RULES = (
     check_profile_parity,
     check_module_cycles,
     check_doc_paths,
+    check_no_mojibake,
 )
 
 
