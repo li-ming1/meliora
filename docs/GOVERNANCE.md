@@ -148,7 +148,13 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **`stats.rs:120 fmt_duration` 第三份时长格式化**：输出形态与
   `meliora_core::duration` 不同（`1.5 h` / `12 min`，走 `tr!`），只共享 h/m/s
   拆分算术；合并会把两种产品口径塞进一个函数，故保留。
-- **时间轴文本已收收到唯一实现**（2026-12-05）：`meliora_core::duration::format`
+- **设置字段全部有消费点**（2026-12-05）：`crates/meliora-settings/src/**` 的
+  51 个 `pub` 字段逐个数到消费处，零死设置。验证面教训：只看 `src/` 会
+  把 `SettingsGlobal.initial_corrupt_path` 误判成死字段——它的唯一读者是
+  `crates/meliora-ui-core/src/models.rs:195`（转成 `SettingsHealth` 供设置页
+  展示），**拆卸后的 member 消费点不在 `src/` 下**。以后做「有没有人用」
+  类扫描，面必须是 `src/ + crates/`，否则假阳性。
+- **时间轴文本已收敛到唯一实现**（2026-12-05）：`meliora_core::duration::format`
   是 mm:ss / h:mm:ss 的权威来源。沉浸页 6 处（`src/ui/immersive.rs` 底标与
   `CachedTimeText` 闭包）与滑块悬停气泡（`crates/meliora-ui-core/src/components/slider.rs`
   的 `time_preview`）此前各自内联 `{}:{:02}` / hours 分支，现已全部改为调用它
