@@ -245,10 +245,6 @@ fn artist_row_cache() -> &'static Mutex<RowCache<i64, ArtistWithCounts>> {
     CACHE.get_or_init(|| Mutex::new(RowCache::empty()))
 }
 
-/// 行预取分块的绑定变量数上限：留在 SQLite 变量上限（旧版构建 999）之下，
-/// 同 db.rs 的 `PLAYLIST_IN_CHUNK` 先例。
-const ROW_PREFETCH_IN_CHUNK: usize = 900;
-
 /// 分块预取的行契约：SELECT 前缀与主键读取由各类型自带，与 queries/ 下
 /// 对应单行查询互引防漂移。
 trait PrefetchRow: for<'r> sqlx::FromRow<'r, sqlx::sqlite::SqliteRow> {
@@ -307,7 +303,7 @@ impl PrefetchRow for ArtistWithCounts {
 }
 
 /// 三类表格共用的行预取主体：剔除缓存已持有的 id（重叠窗口保持廉价）后，
-/// 剩余 id 按 ≤`ROW_PREFETCH_IN_CHUNK` 个绑定变量分块，每块一条
+/// 剩余 id 按 ≤[`meliora_library::db::SQL_BIND_CHUNK`] 个绑定变量分块，每块一条
 /// `… WHERE id IN (…)` 整行取回——替代逐行串行 await（pool 仅 3 连接，
 /// 快速滚动时排空慢，未命中行还会退化成 UI 线程逐行 `block_on`）。
 /// 代际不符（预取途中 `clear_row_cache`）即中止，过期行绝不回写。
@@ -328,7 +324,7 @@ async fn prefetch_rows_chunked<Row: PrefetchRow + Send + Unpin>(
         cache.generation
     };
 
-    for chunk in pending.chunks(ROW_PREFETCH_IN_CHUNK) {
+    for chunk in pending.chunks(meliora_library::db::SQL_BIND_CHUNK) {
         // 每块之间校验代际：缓存已被清空（重载）则不再发过期查询
         if row_cache_generation(cache) != generation {
             return;

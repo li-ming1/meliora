@@ -4,7 +4,7 @@
 //! 行尾差异对不上的校验和走 `windows_line_ending_recovery_versions` 的重写重试，不是直接失败。
 //! 池重试窗口 `POOL_RETRY_WINDOW`（6s）/`POOL_RETRY_INTERVAL`（200ms）只吞瞬时错误（
 //! `retryable_sqlite_code`）；退出时 `EXIT_POOL_CLOSE_TIMEOUT`（1s）封住关池等待。
-//! 分块绑定上限 `PLAYLIST_IN_CHUNK`（900）与 `in_placeholders` 是同一口径：任何手拼
+//! 分块绑定上限 `SQL_BIND_CHUNK`（900）与 `in_placeholders` 是同一口径：任何手拼
 //! `IN (?,?,...)` 的地方必须经它，否则歌单规模到千级时会撞后端参数上限。
 use std::{
     collections::HashSet,
@@ -970,13 +970,13 @@ pub async fn playlist_ids_for_track(
     Ok(ids.into_iter().collect())
 }
 
-/// 歌单批量查询里 IN 子句的分块大小：始终留在 SQLite 绑定变量上限之下
+/// 任何 `IN (?,?,...)` 分块绑定的唯一上限：始终留在 SQLite 绑定变量上限之下
 /// （旧版构建 999，现代 32766），因此任何选择规模都不会让整批以
-/// "too many SQL variables" 失败。
-const PLAYLIST_IN_CHUNK: usize = 900;
+/// "too many SQL variables" 失败。UI 侧的手拼查询也取这一个常量。
+pub const SQL_BIND_CHUNK: usize = 900;
 
 /// `?,?,?`——IN 子句 `n` 个参数的绑定槽列表。
-/// 与 `library/types/table.rs` 的分块行预取共用。
+/// 与 `src/ui/library_table.rs` 的分块行预取共用。
 pub fn in_placeholders(n: usize) -> String {
     // 直接拼进结果 String：旧写法 vec!["?"; n].join(",") 要先付一个 Vec 再付
     // 一个 String，两次分配；这里只付一次，且 n=900 时容量一次到位。
@@ -1001,7 +1001,7 @@ pub async fn playlist_contains_all_tracks(
 
     // 分块是为了参数个数永远碰不到 SQLite 的变量上限；每块按自己的完整大小计数，
     // 等价于对整批做一次 COUNT（各块互不相交）
-    for chunk in track_ids.chunks(PLAYLIST_IN_CHUNK) {
+    for chunk in track_ids.chunks(SQL_BIND_CHUNK) {
         let sql = format!(
             "SELECT COUNT(DISTINCT track_id) FROM playlist_item \
              WHERE playlist_id = ? AND track_id IN ({})",
@@ -1074,7 +1074,7 @@ pub async fn remove_tracks_from_playlist(
 
     let mut tx = pool.begin().await?;
 
-    for chunk in track_ids.chunks(PLAYLIST_IN_CHUNK) {
+    for chunk in track_ids.chunks(SQL_BIND_CHUNK) {
         let sql = format!(
             "DELETE FROM playlist_item WHERE playlist_id = ? AND track_id IN ({})",
             in_placeholders(chunk.len())
