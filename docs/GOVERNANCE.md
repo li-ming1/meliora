@@ -36,6 +36,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `doc-paths` | §1/§7/§9 反引号引用的仓库路径指向已不存在的文件——拆分/改名后概念索引默默指空，Locality of Change 的入口失效 | AGENTS.md §member 拆分验收三件套（文档路径核对） |
 | `no-mojibake` | 源/文档里出现 U+FFFD 替换字符——编码事故把中文注释的单个字符静默换掉，编译、渲染、grep 全部正常，只有人读到才发现 | 本仓注释约定（全仓中文）+ AGENTS.md「注释一律中文」 |
 | `bundled-assets` | `!bundled:` 引用的图标/图片文件被改名或删除——rust-embed 对缺失文件一声不响，控件区域全空而构建与测试全绿 | AGENTS.md「编译期红线」（`assets/` 由 rust-embed 嵌入）+ `icons.rs` 的字符串常量名单 |
+| `font-families` | `.font_family("X")` 的族名拼错或字体文件被改名——gpui 静默回落系统字体，界面出现不易察觉的混排 | AGENTS.md「内嵌字体已按 UI 九语言字符集子集化」维护红线 |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
@@ -43,10 +44,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
 反证（2026-12-04 首批 8/8；2026-12-05 追加四条后 12/12；同日再追加 `module-cycles`
-后 13/13；2026-12-06 再追加 `doc-paths` 后 14/14；同日追加 `bundled-assets` 后 15/15；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+后 13/13；2026-12-06 再追加 `doc-paths` 后 14/14；同日追加 `bundled-assets`、`font-families` 后 16/16；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
-### 十六条规则的注入反证（每条都实测能红，不是纸面规则）
+### 十七条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
 「注入一处真违规 → 必须报红 → `git checkout --` 复原 → 必须转绿」验过（2026-12-04 全量 8/8）：
@@ -69,6 +70,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `module-cycles` | 在 `crates/meliora-ui-core/src/util.rs` 末尾追加 `use crate::components::transition::X;`（`transition` 本已引用 `crate::util`） | `[module-cycles] crates/meliora-ui-core/src: 模块级循环：components::transition ↔ util` |
 | `doc-paths` | 在 §9 末尾追加一句反引号引用一个不存在的仓库路径（`nope_selftest.rs` 置于 `crates/meliora-core/src/` 下） | `[doc-paths] docs/GOVERNANCE.md → <注入的假路径>: 索引指向的文件不存在` |
 | `bundled-assets` | 在 `crates/meliora-ui-core/src/components/icons.rs` 末尾追加 `pub const X: &str = "!bundled:icons/nope.svg";` | `[bundled-assets] crates/meliora-ui-core/src/components/icons.rs: N: \`!bundled:icons/nope.svg\` 指向的文件不存在` |
+| `font-families` | 把 `crates/meliora-ui-core/src/components/tooltip.rs:16` 的 `.font_family("Inter")` 改成 `"Interr"` | `[font-families] ...: \`.font_family("Interr")\` 不是内嵌字体族` |
 | `no-mojibake` | 在 `docs/GOVERNANCE.md` 末尾追加一行内容为 `\ufffd`（字面量转义外的真字符） | `[no-mojibake] docs/GOVERNANCE.md: 第 <行号> 行含替换字符` |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
@@ -92,7 +94,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **健基线**（1.100.1，2026-12-04 实测）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
   = 851 passed / 31 ignored / 0 failed（八个测试二进制，2026-12-05 复跑）。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-05 现状）：
-  `font-subset-check`（字形子集完整）/ `architecture-gate`（16 条规则）/ `fmt`
+  `font-subset-check`（字形子集完整）/ `architecture-gate`（17 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面）。
   **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
   （§2 P3）；因此**逻辑回归的闸只在本机**，提交前跑全量测试仍是人工纪律。
@@ -118,7 +120,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 优先级 | 事项 | 证据 | 状态 |
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
-| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 16 条规则（§1） |
+| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 17 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
 | P2 | **发布产物的 profile 与「交付产物」声明不一致** | `.github/workflows/release.yml:96` 跑 `cargo build --release`（thin LTO），而 AGENTS.md 与 `build-release.cmd.example:22` 都把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）定为交付产物 | **待裁决（预算）**：改 `--profile release-fat` 每个目标多花 ~10-12 分钟构建（timeout 60min 容得下，六个目标并行），换来 ~2% 体积；不改则把「本地交付用 fat、CI 发布用 thin」写进文档消除歧义 |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-04 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |

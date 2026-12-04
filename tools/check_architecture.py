@@ -793,6 +793,39 @@ def check_bundled_assets() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 17：字体族名
+
+FONT_FAMILY_REF = re.compile(r'\.font_family\(\s*"([^"]+)"\s*\)')
+
+
+def check_font_families() -> None:
+    """`.font_family("X")` 里的字面量必须对应一个内嵌字体。
+
+    缘由：族名是字符串，拼错不报错——gpui 静默回落到系统字体（与字体子集化漏跑
+    的混排是同一类不可见退化，AGENTS.md 已把这个现象列入维护红线）。可内嵌的
+    族名取自 `assets/fonts/*.ttf` 的文件名前缀（`Inter-Bold.ttf` → `Inter`），
+    所以不存在需要手工维护的允许清单。
+    """
+    fonts_dir = ASSETS / "fonts"
+    bundled = {
+        re.sub(r"[\s-]", "", path.stem.split("-")[0]).lower()
+        for path in fonts_dir.glob("*.ttf")
+    }
+    if not bundled:
+        fail("font-families", fonts_dir.relative_to(ROOT).as_posix(), "找不到任何 .ttf，规则失效")
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        for match in FONT_FAMILY_REF.finditer(text):
+            family = match.group(1)
+            if re.sub(r"[\s-]", "", family).lower() not in bundled:
+                line = text.count("\n", 0, match.start()) + 1
+                fail(
+                    "font-families",
+                    f"{rel}:{line}",
+                    f"`.font_family(\"{family}\")` 不是内嵌字体族（静默回落系统字体）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -810,6 +843,7 @@ RULES = (
     check_doc_paths,
     check_no_mojibake,
     check_bundled_assets,
+    check_font_families,
 )
 
 
