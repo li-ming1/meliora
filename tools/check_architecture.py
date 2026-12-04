@@ -425,6 +425,20 @@ def iter_actions(node) -> list[str]:
     return found
 
 
+def iter_name_keys(node) -> list[str]:
+    """递归取出所有 `"name_key": "ACTION_X"` 的值（同 `iter_actions` 的口径）。"""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "name_key" and isinstance(value, str):
+                found.append(value)
+            found.extend(iter_name_keys(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(iter_name_keys(value))
+    return found
+
+
 def check_json_actions() -> None:
     """`commands.json` / `keybinds.json` 里的 action 名必须对应一个真实的 Rust 动作。
 
@@ -450,6 +464,18 @@ def check_json_actions() -> None:
                     "json-actions",
                     rel,
                     f"`{action}` 的叶子标识符 `{leaf}` 在 Rust 源码里不存在（拼错？）",
+                )
+        # 标签口径：`name_key` 必须有 Rust 侧的 `tr!`/`tr_noop!` 声明。
+        # 只写在 JSON 里的键永远不会被 i18n 生成器扫进 en.json（生成器只扫 Rust），
+        # 于是命令面板那次 `I18N_MANAGER.lookup` 只能拿到裸键名——界面直接显示
+        # `ACTION_FOO`，而 i18n-keys / i18n-coverage 两条规则都看不见它。
+        used = code_translation_keys()
+        for key in iter_name_keys(data):
+            if key not in used:
+                fail(
+                    "json-actions",
+                    rel,
+                    f"`name_key` {key} 没有任何 tr!/tr_noop! 声明（界面会显示裸键名）",
                 )
 
 

@@ -29,7 +29,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-dead-asserts` | `debug_assert*!` 进生产代码——本仓只有 release 构建，它永不触发，却把不变量伪装成已校验（EQ 极点、slider 缺 `.id()` 都靠这种死断言「守着」） | AGENTS.md「编译规则」（release-only） |
 | `env-doc` | env 名字偏离 `MELIORA_` 命名空间；代码里的开关未登记台账（名字打错一位就静默不生效）；台账里的开关已不存在（排障时追已不存在的杠杆） | 本文件 §4 |
 | `single-runtime` | 除 `crates/meliora-core/src/lib.rs:10` 的 `RUNTIME` 外再建多线程运行时——多一套线程池/定时器/阻塞池，「阻塞活跑在哪个池」的核算与零分配声明的线程归属全部变假 | AGENTS.md「`RUNTIME` 是全仓 spawn/spawn_blocking 锚点」 |
-| `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort） | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`） |
+| `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort）；`name_key` 只在 JSON 里声明则界面显示裸键名 | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`）+ i18n 生成器只扫 Rust |
 | `gate-doc` | 新规则只写了实现却没写反证行——「没被触发过红的规则」可能只是正则写错、永远命中零处，而没人会发现 | 本文件 §1 的「反证」表 |
 | `profile-parity` | `release-fat` 的两张 package 表与 `release` 跑偏——cargo 不继承 package overrides，漏同步就静默回到 opt-level 3（2026-11-06 实测的 −377KB 白丢），而构建/测试/运行全部正常 | Cargo.toml [profile.release-fat] 注释 + AGENTS.md「改 opt 档两处同步」 |
 | `module-cycles` | member 内部模块级互相引用成环——Rust 编译器不管这件事，同一子系统内两个模块互指后既不能单独理解也不能单独测试，而每次构建都正常 | 本文件 §3「模块依赖图」实测记录（唯一真生产环已修） |
@@ -62,6 +62,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `env-doc` | 分别注入 `MELIORA_FAKE_SWITCH`、`FAKE_PROVIDER`、`MELIORA_GHOST` | 三条同时报红（未改代码 / 未登记台账 / 台账有幽灵） |
 | `single-runtime` | 在 `crates/meliora-settings/src/lib.rs` 追加 `fn __probe() { let _ = tokio::runtime::Runtime::new(); }` | `[single-runtime] crates/meliora-settings/src/lib.rs: 第 N 行` |
 | `json-actions` | 把 `assets/keybinds.json` 的 `player::PlayPause` 改成 `player::PlayPausee` | `[json-actions] assets/keybinds.json: ...\`PlayPausee\` 在 Rust 源码里不存在` |
+| `json-actions` | 把 `assets/commands.json` 的 `ACTION_QUIT` 改成 `ACTION_PHANTOM`（裸键名） | `[json-actions] assets/commands.json: \`name_key\` ACTION_PHANTOM 没有任何 tr!/tr_noop! 声明` |
 | `gate-doc` | 删掉本节 `json-actions` 的反证行 | `[gate-doc] docs/GOVERNANCE.md: 规则 json-actions 缺反证行` |
 | `profile-parity` | 删掉 Cargo.toml 里 `[profile.release-fat.package]` 的 `flate2 = { opt-level = 3 }` | `[profile-parity] Cargo.toml: package 表项 \`flate2\` 不一致` |
 | `module-cycles` | 在 `crates/meliora-ui-core/src/util.rs` 末尾追加 `use crate::components::transition::X;`（`transition` 本已引用 `crate::util`） | `[module-cycles] crates/meliora-ui-core/src: 模块级循环：components::transition ↔ util` |

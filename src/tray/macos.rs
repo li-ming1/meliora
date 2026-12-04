@@ -242,7 +242,10 @@ pub(super) fn window_visible(window: &mut gpui::Window) -> bool {
     let Some(ns_window) = ns_window(window) else {
         return false;
     };
-    ns_window.isVisible()
+    // 与 windows.rs 同口径（`treat_as_visible`）：AppKit 的 `isVisible` 对**最小化到
+    // Dock 的窗口仍返回 true**，只问它会让第一次点托盘图标走「隐藏」（show 路径早已
+    // 特判 `isMiniaturized`，两侧必须是同一个可见性定义）。
+    ns_window.isVisible() && !ns_window.isMiniaturized()
 }
 
 /// raw-window-handle 0.6 的 AppKit 句柄只带 `ns_view`（无 ns_window 字段），
