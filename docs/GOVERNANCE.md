@@ -141,6 +141,21 @@ struct literal，且只在**单个** feature 组合下暴露。
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **平台胶水复审（SMTC / MPRIS / 托盘壳，2026-12-04，delegate 只读审计）**：已修
+  `T1` 最小化被当可见（`window_visible` 补 `!IsIconic`）、`W1` 缩略图流被 shell 读着就截断
+  （改双槽乒乓）、`W4` 声道号 `u64 as u32` 截断（`try_from` 跳过）、`T4` 陈旧句柄（`IsWindow`
+  守卫）、`T5` 键盘开菜单（`WM_CONTEXTMENU`）、`M1` 写锁跨 await（两处补 `drop`，与同文件其余
+  七个 handler 同形）、`M4` `supported_uri_schemes` 报 `file/http/https` 但 `open_uri` 空实现
+  （改报空表 + `NotSupported`）、`M5` `set_rate` 回 OK 而速率恒 1.0（改 `NotSupported`）、
+  `M6` 音量只钳上界（`clamp(0.0, 1.0)`）。
+  **判定不动**：`W2` SMTC 能力位每次开机设一次就永不更新——要真修得先让 controller 拿到
+  「队列有无邻项」，那是扩接口不是修 bug（`can_go_next` 在 MPRIS 侧同样恒等于 `can_control`）；
+  `M2` 因此也不广播 `CanGo*`（广播一个恒定量是噪声）；`M3` `position_diff != 1` 猜跳转——
+  主线程卡 >1s 会发一条假 `Seeked`，但它携带的是**真实位置**，而改成「标志位只在 MPRIS 发起的
+  seek 置位」会把应用内拖进度条的跳转漏报，得不偿失；`T2` 双击托盘在同一 tick 内两次 toggle
+  读到变化前状态而相消——后果是「双击不变」，属可接受行为，加权威布尔反而会与任务栏外部
+  变化失步；`T3` `SetForegroundWindow` 打在 message-only 窗口上必然失败（菜单「点外面不消失」
+  风险）——需**手工验证**才知是否现实存在，未验证前不改。
 - **pub 项文档覆盖 36%（1599 项里 578 项有 `///`），这不是缺口**：契约密集区
   恰好最高（meliora-playback 55.2%、meliora-core 45.8%），UI 访问器/组件构造
   最低（meliora-ui-core 28.4%、bin 30.4%）——正好符合本仓注释约定「`///` 只放
@@ -477,6 +492,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | LRU 序恒为缓存键的一个排列：等长、不超容量、命中后键在最前、无幽灵键 | `crates/meliora-ui-core/src/caching.rs`（`LruOrder`） | 冷命中重排只 `push_front` 忘了 `remove` ⇒ 序长 > 容量 ⇒ 下次逐出弹掉重复键，再命中时 `expect` 在 release 下 panic（崩溃不是静默） |
 | 歌单 `position` 恒为一段无洞无重号的连续整数区间，行序 = 模型序（五条写路径交错 80 步） | `crates/meliora-library/src/db/tests.rs`（`mixed_playlist_mutations_...`） | 批量追加块算错偏移（`new_position + offset`）或 renumber 漏掉一段 ⇒ 位置出现洞/重号：歌单行序静默错乱，无 panic 无日志 |
 | 缓存清扫契约：正常项清 `pending`、卡死项超时作废、退出时全量清 `pending` 且逐出 `Backdrop` | `crates/meliora-ui-core/src/components/managed_image.rs`（三条清扫测试） | 清扫漏掉某形态 ⇒ `funnel_pending` 单调爬升（`[mem]` 探针里看得见，但 UI 只表现为内存不回落，无错误路径） |
+| 最小化的窗口不算可见（托盘 toggle 决策与菜单标签同一口径） | `src/tray/windows.rs`（`treat_as_visible`） | 只问 `IsWindowVisible`：最小化窗口仍返回 true ⇒ 第一次点托盘图标走「隐藏」，用户看到「点了没反应」 |
 | 软顶 purge 节流真值表：线内恒不 collect、上升沿无视干燥立即响应、上次实回收 > 0 时逐采样、干燥期只每第 4 采样重试 | `src/main.rs`（`watchdog_throttle_truth_table`） | 把上升沿从判据里去掉（或让干燥旗标短路它）⇒ 管线刚释放的 churn 页整整一个采样无人回收，越线判定在 purge 缺席下执行 → 误重启（2026-11-22 第 10 次重启同构） |
 | 列持久化键三向一致：`ident()` 字符集/唯一性、`all_columns()` 全集、`from_ident()` round-trip（三个表） | `src/ui/library_table.rs`（`table_columns_use_stable_persistence_keys`） | 新变体漏进 `all_columns()` ⇒ 可见性菜单静默少一列；`ident` 改字 ⇒ 用户列宽/列序/排序静默重置 |
 | `app_data.json` 可容缺：`{}` 载入等于默认值，任意嵌套对象缺字段只补缺省且不丢同层其它字段 | `crates/meliora-ui-core/src/storage_data.rs`（`empty_object_loads_as_defaults` / `partial_nested_objects_keep_other_fields`） | 新增字段漏 `#[serde(default…)]` ⇒ 旧配置文件整个反序列化失败，`load_or_default` 静默全默认：音量/列宽/窗口尺寸一次性丢失，无日志无提示（写测试时反证过：删掉 `WindowInformation` 的结构级 default，第二条立即报 `missing field \`size\``） |
