@@ -157,6 +157,17 @@ struct literal，且只在**单个** feature 组合下暴露。
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **panicking 调用审计（2026-12-06）**：非 vendor 的 Rust 生产+测试代码共 529 处 `.unwrap()`、
+  72 处 `.expect(`。约九成落在 `*tests.rs` / `testing.rs` / `test_support.rs`（测试夹具，
+  panic 即失败，正确写法）。生产侧残余全部属于两类，**无「用户可触发的裸 unwrap」可修项**：
+  (1) 内部不变量断言——`crates/meliora-ui-core/src/caching.rs:102/113/200`（缓存条目与
+  `usage_list` 失步即 panic，零容量已在 `:168` 早退）、`src/ui/app.rs:705`（池任务 join 失败）；
+  (2) 启动无法继续的硬失败——`src/ui/app.rs:729` 字体、`:768/774/802/809` 预加载、`:967`
+  toast 层；`find_fonts` 失败意味着内嵌字体没进包（打包 bug，不是运行时状态）。
+  **Linux-only MPRIS**（`src/controllers/mpris.rs:386/473/490-527`）的 11 处 `unwrap` 在 zbus
+  属性 getter 里，`Result` 无处可传（接口签名是 `-> T`），且本机不编译该目标——改动收益
+  低于不可验证的风险，维持现状。
+
 - **扫描写入路径复审（2026-12-04，delegate 只读审计）**：已修见 §2（`32115d7`/`5855076`）。
   **核实过的安全面**：写侧 `location`/`folder` 全部来自同一条 `canonicalize_or_keep` 链，
   查找侧用同一份字符串绑定；`fs_case::paths_equal` 只用于 `album_path` 认领比较（Windows
