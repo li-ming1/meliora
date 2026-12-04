@@ -7,16 +7,42 @@
 
 use std::{collections::HashMap, path::PathBuf};
 
-use gpui::{Pixels, Size, px};
+use gpui::{Pixels, Size, px, size};
 use serde::{Deserialize, Serialize};
 
 use meliora_library::db::{LikedTrackSortMethod, PlaylistTrackSortMethod};
 
+/// 无持久化窗口几何时的默认宽高（逻辑像素）。只此一处：反序列化缺省、
+/// `WindowInformation::default` 与 bin 侧 `main_window_bounds` 的回退共用。
+const DEFAULT_WINDOW_WIDTH: f32 = 1024.0;
+const DEFAULT_WINDOW_HEIGHT: f32 = 700.0;
+
 /// 窗口几何镜像（退出时随 `StorageData` 持久化）。
+///
+/// `#[serde(default)]` 不是可选项：`app_data.json` 里只要有旧版本写下的**部分对象**
+/// （例如将来给本结构加字段），缺省保护缺失就会让整个文件反序列化失败，
+/// `load_or_default` 静默回退默认值——用户丢掉音量、列宽、窗口尺寸全部 UI 状态。
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
 pub struct WindowInformation {
     pub maximized: bool,
     pub size: Size<Pixels>,
+}
+
+impl Default for WindowInformation {
+    fn default() -> Self {
+        Self {
+            maximized: false,
+            size: Self::default_size(),
+        }
+    }
+}
+
+impl WindowInformation {
+    /// 无持久化几何时的默认窗口尺寸。
+    pub fn default_size() -> Size<Pixels> {
+        size(px(DEFAULT_WINDOW_WIDTH), px(DEFAULT_WINDOW_HEIGHT))
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -242,5 +268,42 @@ impl Default for StorageData {
             controls_right_width: default_controls_right_width(),
             window_information: None,
         }
+    }
+}
+
+/// `app_data.json` 的载入属性：新增字段必须带缺省保护，否则旧文件载入失败
+/// （`load_or_default` 会静默回退默认值，用户丢掉音量/列宽/窗口尺寸全部 UI 状态）。
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 属性一：`{}` 能载入且等于默认值 ⇔ `StorageData` 每个字段都有 `#[serde(default…)]`。
+    #[test]
+    fn empty_object_loads_as_defaults() {
+        let loaded: StorageData = serde_json::from_str("{}").expect("空对象必须能载入");
+        assert_eq!(
+            serde_json::to_value(&loaded).unwrap(),
+            serde_json::to_value(StorageData::default()).unwrap()
+        );
+    }
+
+    /// 属性二：嵌套对象缺字段只补缺省，不丢同层其它字段（旧版本写下的部分对象）。
+    /// 这正是 `WindowInformation` 原本缺失的那层保护：几何对象少一个字段，
+    /// 整个 `app_data.json` 都会被丢弃。
+    #[test]
+    fn partial_nested_objects_keep_other_fields() {
+        let loaded: StorageData = serde_json::from_str(
+            r#"{"volume":0.25,"window_information":{"maximized":true},
+                "table_settings":{"albums":{"column_widths":{"title":240.0}}}}"#,
+        )
+        .expect("部分对象必须能载入");
+
+        assert!((loaded.volume - 0.25).abs() < f64::EPSILON);
+        let window = loaded.window_information.expect("窗口几何应保留");
+        assert!(window.maximized);
+        assert_eq!(window.size, WindowInformation::default_size());
+        let albums = &loaded.table_settings["albums"];
+        assert_eq!(albums.column_widths.get("title"), Some(&240.0));
+        assert!(albums.column_order.is_empty(), "缺省列序应降级而非载入失败");
     }
 }

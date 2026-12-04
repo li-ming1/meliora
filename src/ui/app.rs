@@ -370,7 +370,11 @@ fn focus_main_window(window: WindowHandle<MainWindow>, cx: &mut App) {
 
 fn main_window_bounds(cx: &mut App) -> WindowBounds {
     let Some(window_information) = cx.global::<Models>().window_information.read(cx).clone() else {
-        return WindowBounds::Maximized(Bounds::centered(None, size(px(1024.0), px(700.0)), cx));
+        return WindowBounds::Maximized(Bounds::centered(
+            None,
+            WindowInformation::default_size(),
+            cx,
+        ));
     };
 
     // 存下来的尺寸可能来自更大的显示器或全屏态：超出当前显示器工作区时按工作区

@@ -281,6 +281,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 歌单 `position` 恒为一段无洞无重号的连续整数区间，行序 = 模型序（五条写路径交错 80 步） | `crates/meliora-library/src/db/tests.rs`（`mixed_playlist_mutations_...`） | 批量追加块算错偏移（`new_position + offset`）或 renumber 漏掉一段 ⇒ 位置出现洞/重号：歌单行序静默错乱，无 panic 无日志 |
 | 缓存清扫契约：正常项清 `pending`、卡死项超时作废、退出时全量清 `pending` 且逐出 `Backdrop` | `crates/meliora-ui-core/src/components/managed_image.rs`（三条清扫测试） | 清扫漏掉某形态 ⇒ `funnel_pending` 单调爬升（`[mem]` 探针里看得见，但 UI 只表现为内存不回落，无错误路径） |
 | 列持久化键三向一致：`ident()` 字符集/唯一性、`all_columns()` 全集、`from_ident()` round-trip（三个表） | `src/ui/library_table.rs`（`table_columns_use_stable_persistence_keys`） | 新变体漏进 `all_columns()` ⇒ 可见性菜单静默少一列；`ident` 改字 ⇒ 用户列宽/列序/排序静默重置 |
+| `app_data.json` 可容缺：`{}` 载入等于默认值，任意嵌套对象缺字段只补缺省且不丢同层其它字段 | `crates/meliora-ui-core/src/storage_data.rs`（`empty_object_loads_as_defaults` / `partial_nested_objects_keep_other_fields`） | 新增字段漏 `#[serde(default…)]` ⇒ 旧配置文件整个反序列化失败，`load_or_default` 静默全默认：音量/列宽/窗口尺寸一次性丢失，无日志无提示（写测试时反证过：删掉 `WindowInformation` 的结构级 default，第二条立即报 `missing field \`size\``） |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
