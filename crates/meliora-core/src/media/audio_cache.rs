@@ -119,7 +119,7 @@ fn kugou_cache_key(hash: &str, quality: Option<&str>) -> String {
 /// scheme + host + path 计算哈希。
 ///
 /// VIP 试吃段维度刻意不折入键：`has_active_vip` 是 kugou Client 的方法
-/// （src/kugou/client.rs），media 层没有同步会话态读取通道，不为此新增跨层
+/// （crates/meliora-core/src/kugou/client.rs），media 层没有同步会话态读取通道，不为此新增跨层
 /// 依赖——订阅前缓存的试吃段会在订阅后继续播（至多 30 天年龄清扫自愈），
 /// 是有意接受的残余。
 pub fn audio_cache_key_for_path(path: &Path) -> Option<String> {

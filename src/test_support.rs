@@ -15,7 +15,7 @@ mod benches {
 
     use rustc_hash::{FxBuildHasher, FxHashMap};
 
-    /// 量化 `MelioraImageCache::load`（src/ui/caching.rs）LRU 队首快路径的收益：
+    /// 量化 `MelioraImageCache::load`（crates/meliora-ui-core/src/caching.rs）LRU 队首快路径的收益：
     /// 命中已经在 `usage_list` 队首的条目可以跳过 O(depth) 的 `position` 扫描 +
     /// `remove` + `push_front` 重排；其他每次命中都要付。200 条对应封面表的
     /// `meliora_cache(..., 200)` 调用点（table.rs）。

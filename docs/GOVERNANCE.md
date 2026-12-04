@@ -271,6 +271,21 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   `SPACE_MD`/`SPACE_XL`/`SPACE_2XL` 三个间距令牌——它们是刻意保留的书面刻度
   （§2 已记录），不是漏掉的死代码。新增 `pub fn` 后若无人引用，编译器不报、也
   没有门禁拦，靠同类扫描顺手收窄。
+- **注释里的仓库路径引用已扫过**（2026-12-05）：代码注释 17 处 + 文档 160 处，
+  路径不存在的只有两类——**真漂移已修**（`src/test_support.rs:18` 的
+  `src/ui/caching.rs` → `crates/meliora-ui-core/src/caching.rs`；
+  `crates/meliora-core/src/media/audio_cache.rs:122` 的 `src/kugou/client.rs` →
+  `crates/meliora-core/src/kugou/client.rs`），其余的分别是**已删除文件的历史叙事**
+  （`assets/tests/audio-fixtures`、AGENTS 里 netease 源摧除清单）、**部分文件名**
+  （`migrations/20261020120000` 实际带后缀）、**上游源码路径**（`vendor/image-trim/src/io/image_reader_type.rs`、
+  zed 那个 input.rs 的 URL）——这三类都是合法引用，不要当漂移改掉。
+- **阻塞文件 IO 不在 async 帧上裸跑**（2026-12-05 扫描 62 处候选）：`std::fs` 在
+  `async fn` 体内的命中逐条回看，**几乎全部在 `RUNTIME.spawn_blocking`（或
+  `run_blocking_with_permit`）闭包里**，其余在 `#[test]` 体内。真正裸跑的只有
+  `src/updater.rs:712` 的 `std::fs::remove_file`（删自己刚替换掉的 exe 旧镜像，
+  失败要重试 5 次×2s，微秒级且不在交互路径上）——已判定可接受，不为它抽包装。
+  验证时注意：静态扫描看不见闭包边界，命中必须逐一回看，否则会把
+  `managed_image.rs:856` 这类已在阻塞闭包内的读取误判成违规。
 - **界面字面量全部都走 `tr!`**（2026-12-05）：全仓 342 处 CJK 字面量逐一看了
   判定规则（非注释、非日志宏、同行带 `Label::new`/`Text::new`/`Button::new`/
   `.text(`/`placeholder`/`SharedString::from`），界面侧命中 **0** 处——剩
