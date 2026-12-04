@@ -32,16 +32,18 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort） | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`） |
 | `gate-doc` | 新规则只写了实现却没写反证行——「没被触发过红的规则」可能只是正则写错、永远命中零处，而没人会发现 | 本文件 §1 的「反证」表 |
 | `profile-parity` | `release-fat` 的两张 package 表与 `release` 跑偏——cargo 不继承 package overrides，漏同步就静默回到 opt-level 3（2026-11-06 实测的 −377KB 白丢），而构建/测试/运行全部正常 | Cargo.toml [profile.release-fat] 注释 + AGENTS.md「改 opt 档两处同步」 |
+| `module-cycles` | member 内部模块级互相引用成环——Rust 编译器不管这件事，同一子系统内两个模块互指后既不能单独理解也不能单独测试，而每次构建都正常 | 本文件 §3「模块依赖图」实测记录（唯一真生产环已修） |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
 门禁一起失效。
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
-反证（2026-12-04 首批 8/8；2026-12-05 追加四条后 12/12；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+反证（2026-12-04 首批 8/8；2026-12-05 追加四条后 12/12；同日再追加 `module-cycles`
+后 13/13；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
-### 十二条规则的注入反证（每条都实测能红，不是纸面规则）
+### 十三条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
 「注入一处真违规 → 必须报红 → `git checkout --` 复原 → 必须转绿」验过（2026-12-04 全量 8/8）：
@@ -60,6 +62,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `json-actions` | 把 `assets/keybinds.json` 的 `player::PlayPause` 改成 `player::PlayPausee` | `[json-actions] assets/keybinds.json: ...\`PlayPausee\` 在 Rust 源码里不存在` |
 | `gate-doc` | 删掉本节 `json-actions` 的反证行 | `[gate-doc] docs/GOVERNANCE.md: 规则 json-actions 缺反证行` |
 | `profile-parity` | 删掉 Cargo.toml 里 `[profile.release-fat.package]` 的 `flate2 = { opt-level = 3 }` | `[profile-parity] Cargo.toml: package 表项 \`flate2\` 不一致` |
+| `module-cycles` | 在 `crates/meliora-ui-core/src/util.rs` 末尾追加 `use crate::components::transition::X;`（`transition` 本已引用 `crate::util`） | `[module-cycles] crates/meliora-ui-core/src: 模块级循环：components::transition ↔ util` |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
 注入前先把工作区清干净（`git status` 无非本次提交的改动）：2026-12-05 的
@@ -337,6 +340,32 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   三只 `unreachable!()` 是 `(key, provider)` 穷尽匹配里的「不该共存」分支，
   新增 key/provider 时必须回看。
 
+### 模块依赖图（2026-12 实测，规则 13 的基线）
+
+用 `crate::a::b` 引用图对每个 crate 做 SCC（强连通分量）扫描，节点 = `src` 下的
+一/二级模块。实测（剥离 `#[cfg(test)]` 块之后）：
+
+| crate | 节点 | 边 | 生产环 |
+|---|---|---|---|
+| meliora-core | 43 | 39 | 0（修复前 1） |
+| meliora-settings | 6 | 0 | 0 |
+| meliora-library | 22 | 29 | 0（`testing` 节点豁免） |
+| meliora-playback | 13 | 2 | 0 |
+| meliora-ui-core | 50 | 41 | 0 |
+
+- **修掉的唯一真环**：`media::audio_cache ↔ media::http_source`。音频缓存要用
+  进程级共用 HTTP client（原先住在 `http_source`），而 `http_source` 的整曲缓存
+  回调又指向 `audio_cache`。client 与其访问器已提到 `crates/meliora-core/src/media.rs`
+  （与 `record_write_and_prune` 同居——那里本来就是「两个缓存域共用一份实现」的
+  先例）。
+- **三类噪声，不要当环修**：① `#[cfg(test)] mod tests/bench` 里的反向引用
+  （典型：`session_io` 的 bench 用 `kugou::client::KugouSession`）——扫描器已剥离；
+  ② 测试助手模块 `testing`（`#[doc(hidden)] pub mod testing`）被各模块引用、自己也
+  引用被测类型，它是测试域入口，节点豁免；③ 根 bin 的 `ui::app` 是组装根，
+  `tray`/`updater`/各视图与它互指是星形装配，不是熵——规则只看 member。
+- **重新测量法**：`python tools/check_architecture.py`（`module-cycles` 无输出即 0 环）。
+  该规则只保证成员内部不成环；member 之间的方向已由 `layering` 规则管。
+
 ## 4. 运行时开关（env）
 
 以前要回答「有哪些开关」得在四个 crate 里 grep `MELIORA_`——这张表是唯一权威列表，
@@ -436,6 +465,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 封面尺寸阶梯与负缓存 | `crates/meliora-core/src/online_sources/cover_art.rs` | 档位表 `KUGOU_SIZE_LADDER`（不得把 4096 档加回来） |
 | 图片缓存、回收漏斗、年龄门 | `crates/meliora-ui-core/src/components/managed_image.rs` | 缓存容量/年龄门/压力 shed（清扫契约测试也在本文件） |
 | 背景重管线（解码→裁剪→去噪→重采样→锐化） | `crates/meliora-ui-core/src/components/backdrop_pipeline.rs` | 背景清晰度与管线闸 |
+| 媒体/下载/缓存共用的 HTTP client | `crates/meliora-core/src/media.rs` 的 `shared_http_client()` | 联接力池、超时与 UA（网关短请求族另用 `session_io::gateway_http_builder`，两者超时语义不同，**不得合并**） |
 
 **设置与持久化**
 
@@ -452,6 +482,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | 表格虚拟化/选择/预取窗口 | `crates/meliora-ui-core/src/components/table.rs` | 行高、滚动、多选、预取填充 |
 | 队列行元数据旁表 | `crates/meliora-ui-core/src/queue_metadata.rs` | 行展示名/时长等派生数据的唯一缓存（按 uid 取句柄） |
 | 导航与全局镜像 | `crates/meliora-ui-core/src/navigation.rs`、`crates/meliora-ui-core/src/models.rs` | 视图枚举与 `Models` 六域字段（新字段入所属域末尾） |
+| 碟号/碟面字母显示（黑胶编曲） | `crates/meliora-ui-core/src/util.rs` 的 `vinyl_side_label()` | 表单元格（`{side}{track}`）与曲目列表头（`Side {side}`）共用；1..=26 之外回退数字分支 |
 | 设计令牌 | `crates/meliora-ui-core/src/design.rs` | 颜色/间距/字号刻度（UI 里不要再写裸字面量） |
 
 **在线源**

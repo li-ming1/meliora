@@ -529,6 +529,150 @@ def check_profile_parity() -> None:
             )
 
 
+# ---------------------------------------------------------------- 规则 13：模块循环
+
+
+# 测试助手模块（`#[doc(hidden)] pub mod testing`）天然被各模块引用，自己也要用被测
+# 模块的类型；把它算进生产依赖图会永久制造一个假环。它是测试域的入口，不是生产依赖。
+_CYCLE_EXEMPT_NODES = {"testing"}
+
+_COMMENT_OR_STRING = re.compile(
+    r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.DOTALL
+)
+_CRATE_REF = re.compile(r"\bcrate::([A-Za-z_][A-Za-z0-9_]*)(?:::([A-Za-z_][A-Za-z0-9_]*))?")
+_CFG_TEST_MOD = re.compile(r"^\s*#\[cfg\(.*\btest\b.*\)\]\s*$")
+
+
+def _strip_comments_and_strings(src: str) -> str:
+    return _COMMENT_OR_STRING.sub(
+        lambda m: "\n" * m.group().count("\n") or " ", src
+    )
+
+
+def _drop_cfg_test_blocks(src: str) -> str:
+    """丢掉 `#[cfg(test)] mod tests { .. }` 这类整块：测试里的反向引用不是生产环。"""
+    lines = src.splitlines()
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        if _CFG_TEST_MOD.match(lines[i]):
+            j = i + 1
+            while j < len(lines) and not lines[j].strip().startswith("mod "):
+                j += 1
+            if j < len(lines):
+                depth = 0
+                k = j
+                while k < len(lines):
+                    depth += lines[k].count("{") - lines[k].count("}")
+                    if depth <= 0:
+                        break
+                    k += 1
+                i = k + 1
+                continue
+        kept.append(lines[i])
+        i += 1
+    return "\n".join(kept)
+
+
+def _module_node(path: pathlib.Path) -> str | None:
+    """crate/src 内的文件 → 粗粒度模块节点（`crate`/`lib`/`main` 不当节点）。"""
+    parts = path.parts
+    idx = parts.index("src")
+    segs = [p[: -len(".rs")] if p.endswith(".rs") else p for p in parts[idx + 1:]]
+    if segs[0] in ("lib", "main"):
+        return None
+    if len(segs) >= 3:
+        return f"{segs[0]}::{segs[1]}"
+    if len(segs) == 2 and segs[1] not in ("mod", "lib", "main"):
+        return f"{segs[0]}::{segs[1]}"
+    return segs[0]
+
+
+def check_module_cycles() -> None:
+    """member 内部的模块级依赖不得成环（`crate::a::b` 引用图）。
+
+    缘由：Rust 模块允许任意互引，编译器管不到——同一子系统内相互回指的模块
+    既无法单独理解，也无法单独测试。2026-12 实测唯一一个真生产环是
+    `media::audio_cache ↔ media::http_source`（前者要共用 HTTP client，后者的
+    整曲缓存回调回去），把 client 提到 `media` 根后消失；其余报告项全是
+    `#[cfg(test)]` 块里的测试反向引用，已由剥离步骤排除。
+    扫描器只看 member（根 bin 的 `ui::app` 是组装根，星形引用是设计）。
+    """
+    for crate_dir in sorted((ROOT / "crates").iterdir()):
+        src = crate_dir / "src"
+        if not src.is_dir():
+            continue
+        files = [
+            p
+            for p in src.rglob("*.rs")
+            if "vendor" not in p.parts and "tests" not in p.parts
+        ]
+        nodes = {n for n in (_module_node(p) for p in files) if n}
+        edges: dict[str, set[str]] = {}
+        for path in files:
+            me = _module_node(path)
+            if me is None or me in _CYCLE_EXEMPT_NODES:
+                continue
+            text = _drop_cfg_test_blocks(
+                _strip_comments_and_strings(path.read_text(encoding="utf-8"))
+            )
+            for m in _CRATE_REF.finditer(text):
+                first, second = m.group(1), m.group(2)
+                for candidate in (f"{first}::{second}" if second else None, first):
+                    if candidate and candidate in nodes and candidate != me:
+                        if candidate in _CYCLE_EXEMPT_NODES:
+                            break
+                        edges.setdefault(me, set()).add(candidate)
+                        break
+
+        # Tarjan（迭代式，避免深递归爆栈）。
+        index: dict[str, int] = {}
+        low: dict[str, int] = {}
+        stack: list[str] = []
+        on_stack: set[str] = set()
+        counter = 0
+        for start in sorted(edges):
+            if start in index:
+                continue
+            work = [(start, iter(sorted(edges.get(start, ()))))]
+            while work:
+                node, it = work[-1]
+                if node not in index:
+                    index[node] = low[node] = counter
+                    counter += 1
+                    stack.append(node)
+                    on_stack.add(node)
+                advanced = False
+                for nxt in it:
+                    if nxt not in index:
+                        work.append((nxt, iter(sorted(edges.get(nxt, ())))))
+                        advanced = True
+                        break
+                    if nxt in on_stack:
+                        low[node] = min(low[node], index[nxt])
+                if advanced:
+                    continue
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    comp: list[str] = []
+                    while True:
+                        item = stack.pop()
+                        on_stack.discard(item)
+                        comp.append(item)
+                        if item == node:
+                            break
+                    if len(comp) > 1:
+                        rel = crate_dir.name
+                        fail(
+                            "module-cycles",
+                            f"crates/{rel}/src",
+                            "模块级循环：" + " ↔ ".join(sorted(comp)),
+                        )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -542,6 +686,7 @@ RULES = (
     check_json_actions,
     check_gate_doc,
     check_profile_parity,
+    check_module_cycles,
 )
 
 
