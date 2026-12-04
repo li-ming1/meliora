@@ -1,3 +1,12 @@
+//! 库域 member：连接池、迁移与 SQL、扫描/监听管线、歌词与封面落盘，以及核心
+//! 领域类型（Track/Album/Artist/Playlist）。
+//!
+//! 边界：不依赖 ui/playback/settings。UI 表格适配层（`Column`/`TableData`）在
+//! bin 的 `src/ui/library_table.rs`，本层只提供数据与事务语义。域事件类型
+//! （`PlaylistEvent` 等）在本层定义、上层 re-export（架构契约 3）。测试公共件
+//! 住 `testing` 模块（普通依赖 test-support，避免与 core 的 dev 依赖成环）。
+//! `migrations/` 与 `queries/` 是被宏引用的编译期红线，不随目录搬迁。
+
 pub mod db;
 /// member 测试目标的分配计数器：paired-allocation 基准依赖它（根 bin 的
 /// 同名安装只作用于 bin 自己的测试目标）。非守卫路径 COUNTING 默认关闭，

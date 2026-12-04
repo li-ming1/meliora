@@ -1,4 +1,11 @@
-//! UI 基础设施 member（Phase B4 安全集 + B4b-d + B5 增量迁入）。
+//! UI 基础设施 member：设计令牌、主题、组件库、`Models` 运行时镜像、导航、
+//! 图片缓存与回收漏斗、输入映射。
+//!
+//! 边界：本层不认识 bin 的页面/控制器，只通过 `library_access::LibraryAccess`
+//! 这类 trait 拿库能力（实现由 bin 注册）；平台壳（托盘、窗口控件）与页面装配
+//! 留在 bin。本层完工靠 bin 的 re-export 保持既有路径不变（`pub use
+//! meliora_ui_core::X;`），新增模块时沿用同一形态。回收漏斗的年龄门与图集
+//! 契约见 `AGENTS.md`「内存」各节，动 `managed_image` 前先读。
 
 pub mod assets;
 pub mod availability;
