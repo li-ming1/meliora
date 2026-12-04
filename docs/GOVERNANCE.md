@@ -157,6 +157,9 @@ struct literal，且只在**单个** feature 组合下暴露。
 | P4 | 文件夹封面在扫描事务外建行 | `crates/meliora-library/src/scan/artwork.rs:72` 用独立连接插 artwork（含完整 blob），扫描回滚/崩溃时成无引用孤儿，等下次 `delete_orphan_artwork` 清 | **todo，低收益**：artwork 表已占库体积 42%，但崩溃窗口罕见 |
 | — | 列 `ident` 反查是三份平行清单 | `AlbumColumn`/`TrackColumn`/`ArtistColumn` 各自手写 `ident -> 变体` match，与同 impl 的 `ident()`、`all_columns()` 共三份；新增变体漏一处 = 设置静默丢失或可见性菜单遗漏该列 | **done** `6144bb6`：`from_ident` 改为 trait 默认实现（从 `all_columns()` 扫查），三个 match 删除；既有 `table_columns_use_stable_persistence_keys` 直接验证该默认实现 |
 | P2 | 缩略图资产收尾用裸 `image::load_from_memory` 解码 | `crates/meliora-ui-core/src/assets/db.rs` 的 `shrink_thumb`：两条直通分支只看头尺寸 ≤128，其余源走裸解码——声称 20000² 的畸形 thumb 恰好在这一步按头尺寸分配像素（或直接 abort），与 `meliora_core::media::decode_image_limited` 的「不可信字节一律走带上限入口」契约矛盾 | **done**：改走 `decode_image_limited`；新增 `shrink_thumb_rejects_sources_beyond_decode_limits`（边长 = 上限+1 时 `None`，旧实现会缩放成功） |
+| — | 剥 `\\?\` 前缀有四份副本 | `fs_case.rs`（UNC 感知）与三处 UI 显示串（设置页扫描目录、`action_dialog` 详情、`util::reveal_path_for_file_manager`）各一份，后者只认 `\\?\`——UNC 共享被剥成 `UNC\srv\x`（丢开头两个反斜杠），显示串上是真缺陷 | **done** `c35fcee`：统一到 `meliora_core::paths::strip_verbatim_prefix` + 单测；`meliora-test-support` 是分层底部 dev-only 依赖，保留副本并在注释指向权威实现 |
+| — | IN 分块上限 900 写了四次 | `db.rs` 的 `PLAYLIST_IN_CHUNK` 与三个 UI 手拼查询的 `SQL_BIND_CHUNK`/`ROW_PREFETCH_IN_CHUNK` 各一份，互相引用的还是旧路径 | **done** `d94bb1a`：升为 `meliora_library::db::SQL_BIND_CHUNK`，三个副本删除改引用 |
+| — | 27 个 ≥500 行生产模块无 `//!` 模块文档 | 模块文档是深模块最便宜的接口：职责、不变量与「改前先看」的契约必须在水面上，否则读者/agent 得通读实现 | **done** `7adfea2`（纯注释，零代码 diff）+ 规则 18 `module-docs` |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -577,6 +580,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 扫描执行/发现/控制/监视 | `crates/meliora-library/src/scan/execution.rs`、`crates/meliora-library/src/scan/discover.rs`、`crates/meliora-library/src/scan/control.rs`、`crates/meliora-library/src/scan/watch.rs` | 扫描阶段、增量发现、取消与重试 |
 | 可用性探针（盘上还在吗） | `crates/meliora-ui-core/src/availability.rs` | 灰行判定；目录枚举缓存与基准在这里 |
 | 听统计记录 | `src/stats/recorder.rs`（生产者在 `src/ui/playback_bridge.rs`） | 统计口径；事件累计器不得去重 |
+| `IN (?…)` 列表的绑定上限 | `crates/meliora-core/src/sql_in.rs` 的 `SQL_BIND_CHUNK` / `chunk_bounds()` | 新增批量查询直接复用（704/B = 8800）；改上限只改这一处 |
 
 **媒体与缓存**
 
@@ -587,6 +591,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 图片缓存、回收漏斗、年龄门 | `crates/meliora-ui-core/src/components/managed_image.rs` | 缓存容量/年龄门/压力 shed（清扫契约测试也在本文件） |
 | 背景重管线（解码→裁剪→去噪→重采样→锐化） | `crates/meliora-ui-core/src/components/backdrop_pipeline.rs` | 背景清晰度与管线闸 |
 | 媒体/下载/缓存共用的 HTTP client | `crates/meliora-core/src/media.rs` 的 `shared_http_client()` | 联接力池、超时与 UA（网关短请求族另用 `session_io::gateway_http_builder`，两者超时语义不同，**不得合并**） |
+| 媒体路径的展示与诊断口径 | `crates/meliora-core/src/paths.rs` 的 `strip_verbatim_prefix()` | 日志/托盘/诊断里丢掉 Windows `\\?\` 前缀；**DB 存储仍用 verbatim raw**（`\\?\` 下的未知区不能剥） |
 
 **设置与持久化**
 
@@ -601,6 +606,8 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 业务概念 | 权威实现 | 改什么落到这里 |
 |---|---|---|
 | 表格虚拟化/选择/预取窗口 | `crates/meliora-ui-core/src/components/table.rs` | 行高、滚动、多选、预取填充 |
+| 设置页勾选行版式 | `src/ui/settings.rs` 的 `toggling_row()` | 标题 + 副标题 + 指针 + 复选框；新页直接传自己的 update 方法 |
+| 滑条类高频编辑的尾沿保存 | `src/ui/settings/debounced_save.rs` 的 `DebouncedSave` | 任何拖动滑条的 `save_settings` 防抖（300ms 后沿，页面 drop 时 flush 仍送达） |
 | 队列行元数据旁表 | `crates/meliora-ui-core/src/queue_metadata.rs` | 行展示名/时长等派生数据的唯一缓存（按 uid 取句柄） |
 | 导航与全局镜像 | `crates/meliora-ui-core/src/navigation.rs`、`crates/meliora-ui-core/src/models.rs` | 视图枚举与 `Models` 六域字段（新字段入所属域末尾） |
 | 碟号/碟面字母显示（黑胶编曲） | `crates/meliora-ui-core/src/util.rs` 的 `vinyl_side_label()` | 表单元格（`{side}{track}`）与曲目列表头（`Side {side}`）共用；1..=26 之外回退数字分支 |
