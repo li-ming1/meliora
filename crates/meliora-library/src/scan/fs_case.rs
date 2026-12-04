@@ -1,11 +1,8 @@
 //! 大小写敏感性检查与用于比较的路径折叠。
 //! 折叠后的路径只用于比较——绝不用于 I/O 或存储。
 
-use meliora_core::sync::RecoveredRwLock;
-use std::{
-    borrow::Cow,
-    sync::{LazyLock, RwLock},
-};
+use meliora_core::{paths::strip_verbatim_prefix, sync::RecoveredRwLock};
+use std::sync::{LazyLock, RwLock};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use rustc_hash::FxHashMap;
@@ -54,7 +51,7 @@ fn nearest_existing_dir(path: &Utf8Path) -> Option<Utf8PathBuf> {
 /// Windows 卷键：盘符或 UNC 共享。
 #[cfg(windows)]
 fn volume_key(path: &Utf8Path) -> Option<Utf8PathBuf> {
-    let stripped = strip_verbatim(path.as_str());
+    let stripped = strip_verbatim_prefix(path.as_str());
     if let Some(rest) = stripped.strip_prefix(r"\\") {
         let mut parts = rest.splitn(3, '\\');
         let server = parts.next().unwrap_or_default();
@@ -120,24 +117,10 @@ fn swap_case(s: &str) -> String {
         .collect()
 }
 
-/// 剥掉 Windows 的 \\?\ 前缀，让规范化路径与配置路径对得上。仅用于比较。
-fn strip_verbatim(path: &str) -> Cow<'_, str> {
-    if !cfg!(windows) {
-        return Cow::Borrowed(path);
-    }
-    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
-        Cow::Owned(format!(r"\\{rest}"))
-    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
-        Cow::Borrowed(rest)
-    } else {
-        Cow::Borrowed(path)
-    }
-}
-
 /// 为折叠前缀匹配而折叠记录 key：剥掉 `\\?\` 并无条件转小写。
 /// [`fold_path`] 才是感知大小写敏感性的变体。
 pub fn fold_key(path: &Utf8Path) -> String {
-    strip_verbatim(path.as_str()).to_lowercase()
+    strip_verbatim_prefix(path.as_str()).to_lowercase()
 }
 
 /// [`folded_starts_with_byte`] 的字符级原实现。生产路径已换字节级变体
@@ -189,7 +172,7 @@ pub fn folded_starts_with_byte(folded_key: &str, folded_prefix: &str) -> bool {
 
 /// 构造比较用的 key——剥 \\?\，并在大小写不敏感的卷上折叠大小写。
 pub fn fold_path(path: &Utf8Path) -> Utf8PathBuf {
-    let normalized = strip_verbatim(path.as_str());
+    let normalized = strip_verbatim_prefix(path.as_str());
     if is_case_insensitive(path) {
         Utf8PathBuf::from(normalized.to_lowercase())
     } else {
@@ -218,11 +201,11 @@ mod tests {
             return;
         }
         assert_eq!(
-            strip_verbatim(r"\\?\C:\Music\track.flac").as_ref(),
+            strip_verbatim_prefix(r"\\?\C:\Music\track.flac").as_ref(),
             r"C:\Music\track.flac"
         );
         assert_eq!(
-            strip_verbatim(r"\\?\UNC\server\share\track.flac").as_ref(),
+            strip_verbatim_prefix(r"\\?\UNC\server\share\track.flac").as_ref(),
             r"\\server\share\track.flac"
         );
     }
@@ -578,7 +561,7 @@ mod bench {
         );
 
         // 每条记录的折叠那一遍，完全按 index_records_under 的实际付法：每条记录一次
-        // fold_key（strip_verbatim + to_lowercase 分配）
+        // fold_key（strip_verbatim_prefix + to_lowercase 分配）
         let (fold_min, _fold_mean, _) =
             time_runs("fold_key pass (1 strip+lowercase alloc/record)", || {
                 raw_keys
@@ -613,7 +596,7 @@ mod bench {
         );
         println!(
             "fold_key breakdown: to_lowercase floor {lower_min:.0} ms, \
-             strip_verbatim+Utf8Path dispatch ~{:.0} ms",
+             strip_verbatim_prefix+Utf8Path dispatch ~{:.0} ms",
             fold_min - lower_min
         );
         println!(

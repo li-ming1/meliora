@@ -115,6 +115,9 @@ impl Drop for TestDir {
 
 /// 剥掉 `std::fs::canonicalize` 在 Windows 上产生的 verbatim（`\\?\`）前缀，
 /// 好让结果与普通写法相等。在其他平台、以及本身无前缀的路径上是空操作。
+///
+/// 生产实现唯一来源是 `crates/meliora-core/src/paths.rs::strip_verbatim_prefix`；
+/// 本 crate 是分层底部的 dev-only 依赖，不能依赖 meliora-core，故保留这份副本。
 pub fn strip_verbatim_prefix(path: Utf8PathBuf) -> Utf8PathBuf {
     #[cfg(windows)]
     if let Some(rest) = path.as_str().strip_prefix(r"\\?\UNC\") {

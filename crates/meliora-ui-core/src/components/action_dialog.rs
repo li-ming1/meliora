@@ -17,9 +17,6 @@ use crate::{
 
 type OnClickHandler = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
 
-/// Windows 扩展长度路径前缀（`\\?\`），从详情条目里剥掉，免得它在对话框里成噪声。
-const WINDOWS_EXTENDED_PATH_PREFIX: &str = "\\\\?\\";
-
 /// 对话框图标徽章的视觉严重级别。决定默认图标选择与图标圆圈的着色。等主题长出配套调色板后再
 /// 扩展 `Info`/`Success`。
 #[derive(Clone, Copy, Default)]
@@ -218,13 +215,10 @@ impl ActionDialog {
         I: IntoIterator<Item = S>,
         S: Into<SharedString>,
     {
-        // 剥掉 Windows 扩展长度前缀，让过长的路径也能读得干净。
+        // 剥掉 Windows 扩展长度前缀（UNC 感知的唯一实现在 meliora-core::paths）。
         let items = paths.into_iter().map(|p| {
             let s: SharedString = p.into();
-            match s.strip_prefix(WINDOWS_EXTENDED_PATH_PREFIX) {
-                Some(rest) => SharedString::from(rest),
-                None => s,
-            }
+            SharedString::from(meliora_core::paths::strip_verbatim_prefix(&s).into_owned())
         });
         self.details(ActionDialogDetails::new(items).item_icon(FOLDER_X))
     }

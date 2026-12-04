@@ -146,11 +146,10 @@ pub fn reveal_path_for_file_manager(path: &Path, cx: &mut App) {
     #[cfg(windows)]
     {
         // Windows 的怪癖：路径可能带 `\\?\` 长路径前缀送达，交给文件管理器之前
-        // 必须把它剥掉。
-        let path_for_reveal = match path.to_string_lossy().strip_prefix("\\\\?\\") {
-            Some(stripped) => PathBuf::from(stripped),
-            None => path.to_path_buf(),
-        };
+        // 必须把它剥掉（UNC 感知的实现住在 meliora-core::paths）。
+        let text = path.to_string_lossy();
+        let path_for_reveal =
+            PathBuf::from(meliora_core::paths::strip_verbatim_prefix(&text).into_owned());
 
         cx.reveal_path(path_for_reveal.as_path());
     }

@@ -153,7 +153,10 @@ impl Render for LibrarySettings {
             let rows = paths.iter().enumerate().map(|(idx, path)| {
                 let path_clone = path.clone();
                 let settings = self.settings.clone();
-                let path_text: SharedString = path.as_str().trim_start_matches("\\\\?\\").into();
+                let path_text: SharedString =
+                    meliora_core::paths::strip_verbatim_prefix(path.as_str())
+                        .into_owned()
+                        .into();
 
                 div()
                     .id(format!("library-scan-path-{idx}"))

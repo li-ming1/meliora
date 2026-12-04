@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     ffi::OsStr,
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -117,9 +118,47 @@ fn default_log_dir(dirs: &ProjectDirs) -> PathBuf {
     }
 }
 
+/// 剥掉 Windows 扩展长度前缀 `\\?\`：`\\?\UNC\srv\x` → `\\srv\x`，`\\?\C:\x` → `C:\x`。
+///
+/// 磁盘路径比较（扫描器折叠索引）与给人看的显示串（设置页扫描目录、缺失文件夹
+/// 对话框、资源管理器定位）共用这一个实现。只认 `\\?\` 的写法在 UNC 共享上会剥成
+/// `UNC\srv\x`（丢开头两个反斜杠）——这是 2026-12-06 收敛前四个 UI 副本的共同缺陷。
+/// 非 Windows 原样返回。
+pub fn strip_verbatim_prefix(path: &str) -> Cow<'_, str> {
+    if !cfg!(windows) {
+        return Cow::Borrowed(path);
+    }
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        Cow::Owned(format!(r"\\{rest}"))
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        Cow::Borrowed(rest)
+    } else {
+        Cow::Borrowed(path)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_verbatim_prefix_handles_drive_and_unc() {
+        if !cfg!(windows) {
+            return;
+        }
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\C:\Music\a.flac"),
+            r"C:\Music\a.flac"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\UNC\srv\share\a.flac"),
+            r"\\srv\share\a.flac"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"C:\Music\a.flac"),
+            r"C:\Music\a.flac"
+        );
+    }
 
     #[test]
     fn default_log_dir_uses_platform_default() {
