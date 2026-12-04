@@ -1,3 +1,11 @@
+//! 库表格的 UI 适配层：`Column`/`TableData` 实现、行缓存、排序与旧键迁移。
+//! 库域只提供数据与事务，表格语义全在我这里。
+//!
+//! 两条不变式：**列清单唯一来源是 `all_columns()`**（`ident()` 与 `from_ident`
+//! 都从它派生，见 `docs/GOVERNANCE.md` §8 决策 5）；**持久化键一律用
+//! `Column::ident`**，本地化显示名（`tr!`）绝不入存储（切语言即静默重置）。
+//! 新增列必须同时进 `all_columns()`、`ident()`，并补 `Column` 变体的两种解析。
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 

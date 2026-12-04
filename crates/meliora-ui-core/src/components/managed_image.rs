@@ -1,3 +1,12 @@
+//! 图片的唯一缓存与回收实现：解码 → 缓存条目 → 回收漏斗 → 图集瓦片。
+//!
+//! 契约密集区，动之前先读 `AGENTS.md`「沉浸页背景图内存契约」与「图集复位阀门」：
+//! 年龄门 5s/1s（必须大于 `BACKDROP_FADE`）；漏斗只在帧间 drain（唯一的
+//! `window.drop_image` 调用点在 `ui::util::reclaim_images_from_app`）；背景重管线
+//! 的目标尺寸是窗口设备像素（长边 ≤2560），**不存在 4096 档，不得补回**。
+//! 缓存清扫的跨 tick 判定统一走 `is_stale`，两个目录（图片/音频）共用
+//! `record_write_and_prune` 的节流算法、计数器各自独立。
+
 use std::{
     collections::VecDeque,
     path::Path,

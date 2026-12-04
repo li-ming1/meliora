@@ -1,3 +1,12 @@
+//! 队列状态的唯一写入口（跑在 `playback` 线程内）：插入/删除/重排、上一首/下一首与
+//! 随机/循环导航、undo 与重做、会话快照。
+//!
+//! 三条不能破的契约（细节见 `AGENTS.md` 2026-11-29 审计节）：**导航三段化**——可播性
+//! `stat` 绝不进 UI 共享的 `Arc<RwLock<..>>` 写锁；**镜像对齐双核**（5A-2）——UI 侧
+//! 队列 Vec 与 `PlaybackSessionData` 必须同一次可见；**恒等守卫后置**（REG-4）——
+//! 变更前后做逐位比对再上报。undo 与 session 去抖在子模块（`undo.rs`/`session.rs`，
+//! `use super::*` 白盒拆分）。
+
 use std::{
     collections::VecDeque,
     mem::take,
