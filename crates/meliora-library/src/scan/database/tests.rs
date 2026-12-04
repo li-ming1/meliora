@@ -2067,3 +2067,52 @@ async fn folder_probe_does_not_descend_into_subdirectories() {
     // 子目录里的音频不算「这一层能拿出音频」——认领的文件夹本身必须是曲目的父目录
     assert!(!super::tracks::claimed_folder_holds_audio(&dir.utf8_path()).await);
 }
+
+/// 同一张专辑因 album-artist tag 不同分裂成两行（`''` 与 `'X'`）时，`get_album_id`
+/// 必须可预测地选行。旧实现无 `ORDER BY`，`fetch_one` 拿到的是 rowid 顺序的第一行，
+/// 于是展示歌手在两次扫描之间来回翻。
+#[tokio::test]
+async fn get_album_id_prefers_anchor_then_matching_override() {
+    let (_dir, pool) = create_test_pool("album-identity").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    // 先建 override 为空的行（id 更小），再建 override='X' 的行——旧实现只会拿到前者
+    let mut ids = Vec::new();
+    for override_tag in ["", "X"] {
+        let (id,): (i64,) = sqlx::query_as(
+            "INSERT INTO album (title, title_sortable, artist_display_override, mbid) \
+             VALUES (?1, ?1, ?2, ?3) RETURNING id",
+        )
+        .bind("Shared Album")
+        .bind(override_tag)
+        .bind("mbid-1")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let (untagged, tagged) = (ids[0], ids[1]);
+
+    async fn pick(
+        conn: &mut sqlx::SqliteConnection,
+        override_tag: Option<&str>,
+        anchor: Option<i64>,
+    ) -> i64 {
+        let (id,): (i64,) = sqlx::query_as(super::albums::GET_ALBUM_ID_SQL)
+            .bind("Shared Album")
+            .bind("mbid-1")
+            .bind(override_tag)
+            .bind(anchor)
+            .fetch_one(conn)
+            .await
+            .unwrap();
+        id
+    }
+
+    // 无锚定 + tag='X'：选 override 精确一致的那行
+    assert_eq!(pick(&mut conn, Some("X"), None).await, tagged);
+    // 有锚定：锚定行优先，哪怕本曲 tag 指向另一行（重扫落回原专辑，不来回翻）
+    assert_eq!(pick(&mut conn, Some("X"), Some(untagged)).await, untagged);
+    // 无 tag（绑 `NULL`）：匹配 override 为空的行，与写侧 COALESCE 同口径
+    assert_eq!(pick(&mut conn, None, None).await, untagged);
+}

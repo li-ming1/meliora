@@ -28,6 +28,11 @@ pub(super) fn bind_release_date(metadata: &Metadata) -> (Option<String>, Option<
     (None, None)
 }
 
+/// 按 `(title, mbid)` 选专辑行（优先级与缘由见查询文件头部）。测试直接用它，
+/// 不再手抄一份 `include_str!` 路径。
+pub(super) const GET_ALBUM_ID_SQL: &str =
+    include_str!("../../../../../queries/scan/get_album_id.sql");
+
 pub(super) async fn insert_album(
     conn: &mut SqliteConnection,
     metadata: &Metadata,
@@ -56,14 +61,13 @@ pub(super) async fn insert_album(
         return Ok(Some(cached_id));
     }
 
-    let result: Result<(i64,), sqlx::Error> =
-        sqlx::query_as(include_str!("../../../../../queries/scan/get_album_id.sql"))
-            .bind(album)
-            .bind(&mbid)
-            .bind(display_override)
-            .bind(previous_album_id)
-            .fetch_one(&mut *conn)
-            .await;
+    let result: Result<(i64,), sqlx::Error> = sqlx::query_as(GET_ALBUM_ID_SQL)
+        .bind(album)
+        .bind(&mbid)
+        .bind(display_override)
+        .bind(previous_album_id)
+        .fetch_one(&mut *conn)
+        .await;
 
     let should_force = if let Ok((id,)) = &result
         && is_force
