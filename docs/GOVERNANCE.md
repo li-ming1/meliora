@@ -30,16 +30,17 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `env-doc` | env 名字偏离 `MELIORA_` 命名空间；代码里的开关未登记台账（名字打错一位就静默不生效）；台账里的开关已不存在（排障时追已不存在的杠杆） | 本文件 §4 |
 | `single-runtime` | 除 `crates/meliora-core/src/lib.rs:10` 的 `RUNTIME` 外再建多线程运行时——多一套线程池/定时器/阻塞池，「阻塞活跑在哪个池」的核算与零分配声明的线程归属全部变假 | AGENTS.md「`RUNTIME` 是全仓 spawn/spawn_blocking 锚点」 |
 | `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort） | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`） |
+| `gate-doc` | 新规则只写了实现却没写反证行——「没被触发过红的规则」可能只是正则写错、永远命中零处，而没人会发现 | 本文件 §1 的「反证」表 |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
 门禁一起失效。
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
-反证（2026-12-04，8/8 通过；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+反证（2026-12-04 首批 8/8；2026-12-05 追加三条后 11/11；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
-### 八条规则的注入反证（每条都实测能红，不是纸面规则）
+### 十一条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
 「注入一处真违规 → 必须报红 → `git checkout --` 复原 → 必须转绿」验过（2026-12-04 全量 8/8）：
@@ -56,8 +57,12 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `env-doc` | 分别注入 `MELIORA_FAKE_SWITCH`、`FAKE_PROVIDER`、`MELIORA_GHOST` | 三条同时报红（未改代码 / 未登记台账 / 台账有幽灵） |
 | `single-runtime` | 在 `crates/meliora-settings/src/lib.rs` 追加 `fn __probe() { let _ = tokio::runtime::Runtime::new(); }` | `[single-runtime] crates/meliora-settings/src/lib.rs: 第 N 行` |
 | `json-actions` | 把 `assets/keybinds.json` 的 `player::PlayPause` 改成 `player::PlayPausee` | `[json-actions] assets/keybinds.json: ...\`PlayPausee\` 在 Rust 源码里不存在` |
+| `gate-doc` | 删掉本节 `json-actions` 的反证行 | `[gate-doc] docs/GOVERNANCE.md: 规则 json-actions 缺反证行` |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
+注入前先把工作区清干净（`git status` 无非本次提交的改动）：2026-12-05 的
+反证实验里用 `git checkout -- docs/GOVERNANCE.md` 恢复注入，顺带把当时**还没
+提交**的同文件改动一起冲掉了——复原只用「删注入行」，不要整文件回滚。
 
 ### 验证面陷阱（跑验证命令前先看这里，避免把噪声当回归）
 

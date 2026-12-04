@@ -452,6 +452,43 @@ def check_json_actions() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 11：门禁自文档
+
+def check_gate_doc() -> None:
+    """每条规则都得在 `docs/GOVERNANCE.md` §1 同时有「防什么」与「反证」两行。
+
+    缘由：本仓的门禁纪律是「只验证绿的规则等于没规则」——一条规则必须能被故意
+    触发成红，否则它可能只是正则写错了、永远命中零处。但这份纪律本身以前只靠
+    人记得：新加规则时忘了写反证行，没人会发现。这里用一条最轻的机械检查把它
+    钉住：规则名在 §1 的表格行里至少出现两次（定义 + 反证），且表格里不得出现
+    不存在的规则名（幽灵行）。
+    """
+    text = GOVERNANCE.read_text(encoding="utf-8")
+    named = re.findall(r"^\| `([a-z][a-z0-9-]*)` \|", text, re.MULTILINE)
+    counts: dict[str, int] = {}
+    for name in named:
+        counts[name] = counts.get(name, 0) + 1
+
+    implemented = {
+        rule.__name__.removeprefix("check_").replace("_", "-") for rule in RULES
+    }
+    for name, count in sorted(counts.items()):
+        if name not in implemented:
+            fail(
+                "gate-doc",
+                "docs/GOVERNANCE.md",
+                f"表格里的 `{name}` 不是已实现的规则（幽灵行）",
+            )
+    for name in sorted(implemented):
+        count = counts.get(name, 0)
+        if count < 2:
+            fail(
+                "gate-doc",
+                "docs/GOVERNANCE.md",
+                f"规则 `{name}` 缺反证行（§1 只出现 {count} 次，需要定义 + 反证各一行）",
+            )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -463,6 +500,7 @@ RULES = (
     check_env_doc,
     check_single_runtime,
     check_json_actions,
+    check_gate_doc,
 )
 
 
