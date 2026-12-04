@@ -826,6 +826,42 @@ def check_font_families() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 18：模块文档
+
+# 大文件是读者（人也是 agent）进入一个子系统时的第一站。没有 `//!` 模块文档的文件只能靠
+# 通读实现推断职责——这正是「深模块」的反面：接口就是文件本身，而它没有描述。
+MODULE_DOC_LINE_THRESHOLD = 500
+MODULE_DOC_WINDOW = 40
+
+
+def _is_test_file(rel: str) -> bool:
+    return rel.endswith("/tests.rs") or "/tests/" in rel
+
+
+def check_module_docs() -> None:
+    """生产 `.rs` 文件 ≥500 行必须在开头（前 40 行）有 `//!` 模块文档。
+
+    缘由：2026-12-06 普查发现 27 个 ≥500 行文件完全没有模块文档，读者/agent 只能通读
+    实现才知道它是什么、契约在哪。文档头是**最便宜的深模块接口**：职责、不变量、实测
+    数字与「不要动」都写在水面上。阈值 500 是刻意的——小文件靠名字与类型自解释，大文件
+    不行；当前全部合规，新增大文件不写文档即红。测试文件（`tests.rs` / `tests/`）例外：
+    它们的接口是测试名。
+    """
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if _is_test_file(rel):
+            continue
+        lines = text.splitlines()
+        if len(lines) < MODULE_DOC_LINE_THRESHOLD:
+            continue
+        if not any(line.lstrip().startswith("//!") for line in lines[:MODULE_DOC_WINDOW]):
+            fail(
+                "module-docs",
+                rel,
+                f"{len(lines)} 行的生产文件没有 `//!` 模块文档（前 {MODULE_DOC_WINDOW} 行内）",
+            )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -844,6 +880,7 @@ RULES = (
     check_no_mojibake,
     check_bundled_assets,
     check_font_families,
+    check_module_docs,
 )
 
 

@@ -37,6 +37,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-mojibake` | 源/文档里出现 U+FFFD 替换字符——编码事故把中文注释的单个字符静默换掉，编译、渲染、grep 全部正常，只有人读到才发现 | 本仓注释约定（全仓中文）+ AGENTS.md「注释一律中文」 |
 | `bundled-assets` | `!bundled:` 引用的图标/图片文件被改名或删除——rust-embed 对缺失文件一声不响，控件区域全空而构建与测试全绿 | AGENTS.md「编译期红线」（`assets/` 由 rust-embed 嵌入）+ `icons.rs` 的字符串常量名单 |
 | `font-families` | `.font_family("X")` 的族名拼错或字体文件被改名——gpui 静默回落系统字体，界面出现不易察觉的混排 | AGENTS.md「内嵌字体已按 UI 九语言字符集子集化」维护红线 |
+| `module-docs` | ≥500 行的生产文件没有 `//!` 模块文档——读者（人/agent）只能通读实现才能知道这个子系统是什么、契约在哪，Locality of Change 的入口失效 | AGENTS.md「注释语言与写法」 |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
@@ -44,10 +45,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
 反证（2026-12-04 首批 8/8；2026-12-05 追加四条后 12/12；同日再追加 `module-cycles`
-后 13/13；2026-12-06 再追加 `doc-paths` 后 14/14；同日追加 `bundled-assets`、`font-families` 后 16/16；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+后 13/13；2026-12-06 再追加 `doc-paths` 后 14/14；同日追加 `bundled-assets`、`font-families` 后 16/16；2026-12-06 追加 `module-docs` 后 18/18；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
-### 十七条规则的注入反证（每条都实测能红，不是纸面规则）
+### 十八条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
 「注入一处真违规 → 必须报红 → `git checkout --` 复原 → 必须转绿」验过（2026-12-04 全量 8/8）：
@@ -71,6 +72,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `doc-paths` | 在 §9 末尾追加一句反引号引用一个不存在的仓库路径（`nope_selftest.rs` 置于 `crates/meliora-core/src/` 下） | `[doc-paths] docs/GOVERNANCE.md → <注入的假路径>: 索引指向的文件不存在` |
 | `bundled-assets` | 在 `crates/meliora-ui-core/src/components/icons.rs` 末尾追加 `pub const X: &str = "!bundled:icons/nope.svg";` | `[bundled-assets] crates/meliora-ui-core/src/components/icons.rs: N: \`!bundled:icons/nope.svg\` 指向的文件不存在` |
 | `font-families` | 把 `crates/meliora-ui-core/src/components/tooltip.rs:16` 的 `.font_family("Inter")` 改成 `"Interr"` | `[font-families] ...: \`.font_family("Interr")\` 不是内嵌字体族` |
+| `module-docs` | 在 `src/` 下新建一个 500 行的 `__gate_probe.rs`（`pub fn f() {}` × 500，无 `//!`） | `[module-docs] src/__gate_probe.rs: 500 行的生产文件没有 \`//!\` 模块文档` |
 | `no-mojibake` | 在 `docs/GOVERNANCE.md` 末尾追加一行内容为 `\ufffd`（字面量转义外的真字符） | `[no-mojibake] docs/GOVERNANCE.md: 第 <行号> 行含替换字符` |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
