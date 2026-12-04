@@ -89,6 +89,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.name != 'linux-x64' && matrix.name != 'linux-arm64' }}
 
       - name: Build release
+        # 发布形态唯一口径：thin LTO（`--release`）。`release-fat` 只用于本机体积/启动
+        # 对比，不发布——决策与重议条件见 docs/GOVERNANCE.md §8 第 12 条。
         if: ${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.platforms == 'all' || contains(inputs.platforms, matrix.name) }}
         env:
           # fdk-aac-sys 在 Windows ARM64 编译需要 __x86__ 宏 hack（与本地 .cargo/config.toml 一致）

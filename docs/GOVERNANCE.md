@@ -495,20 +495,25 @@ struct literal，且只在**单个** feature 组合下暴露。
 以前要回答「有哪些开关」得在四个 crate 里 grep `MELIORA_`——这张表是唯一权威列表，
 新增/删除开关时同时改这里与实现点。
 
-**布尔开关取值约定（2026-12-04 统一）**：`0` / `false` / `off` 为关，其余非空值为开，
-空值等同于未设。（`MELIORA_LOG_LOCATION` 旧实现是「存在即开」，`=0` 反而打得更详细，
-已在本轮改成同约定；`MELIORA_RESTART_HANDOFF` 是交接令牌不是开关，按设计取「存在」语义。）
+**布尔开关取值约定**：`0` / `false` / `off` 为关，其余非空值为开，空值等同于未设。
+解析器本身只有一份：`crates/meliora-core/src/env.rs` 的 `flag()` / `num()`（默认值由调用方给，
+数值 `0` 是合法值）。2026-12-04 当时只把 `MELIORA_LOG_LOCATION` 改成了这约定，
+`main.rs` 的 `env_override` 与 dummy 设备仍是各自的口径（`MELIORA_FRAME_TRACE=false`
+反向回落默认「开」）——已在本轮真的收敛。（`MELIORA_RESTART_HANDOFF` 是交接令牌不是开关，
+按设计取「存在」语义。）
+
+下表不写行号：「读取点」写文件与函数名，行号会随每次改动失效（历史条目里的行号已陈旧）。
 
 | 开关 | 含义 | 默认 | 读取点 |
 |---|---|---|---|
-| `MELIORA_FRAME_TRACE` | `[frame]` 帧耗时探针 + 渲染归属计数（两者同开关） | 开 | `src/main.rs:682` |
-| `MELIORA_MEMORY_HARD_CAP_MB` | 硬上限阀门阀值（MiB，测试用） | 500 | `src/main.rs:642` |
-| `MELIORA_MEMORY_HARD_CAP_MIN_UPTIME_SECS` | 阀门最小存活守卫（测试防启动循环） | 300 | `src/main.rs:644` |
-| `MELIORA_LOG` | 日志过滤器（优先于 `RUST_LOG`） | 内置默认过滤 | `src/logging.rs:172` |
-| `MELIORA_LOG_LOCATION` | 每行日志附 `/file:line`（gpui 回调定位用） | 关 | `src/logging.rs:66` |
-| `MELIORA_LOG_DIR` | 日志目录覆盖 | `%LOCALAPPDATA%\meliora\data` | `crates/meliora-core/src/paths.rs:26` |
-| `MELIORA_RESTART_HANDOFF` | 交接令牌：替换进程存在即等待旧实例释放互斥量 | 未设 | `src/main.rs:41`（常量）+ `src/ui/app.rs`、`meliora-playback` 消费 |
-| `MELIORA_DEVICE_PROVIDER` | 音频设备提供者（`cpal` / `dummy`，未知值回落 `cpal` 并告警） | `cpal` | `crates/meliora-playback/src/thread/device_controller.rs:112` |
+| `MELIORA_FRAME_TRACE` | `[frame]` 帧耗时探针 + 渲染归属计数（两者同开关） | 开 | `src/main.rs` 手探循环，`env::flag` |
+| `MELIORA_MEMORY_HARD_CAP_MB` | 硬上限阀门阀值（MiB，测试用） | 500 | `src/main.rs` 手探循环，`env::num` |
+| `MELIORA_MEMORY_HARD_CAP_MIN_UPTIME_SECS` | 阀门最小存活守卫（测试防启动循环） | 300 | `src/main.rs` 手探循环，`env::num` |
+| `MELIORA_LOG` | 日志过滤器（优先于 `RUST_LOG`） | 内置默认过滤 | `src/logging.rs` 的 `filter_value()` |
+| `MELIORA_LOG_LOCATION` | 每行日志附 `/file:line`（gpui 回调定位用） | 关 | `src/logging.rs` 的 `init`，`env::flag` |
+| `MELIORA_LOG_DIR` | 日志目录覆盖 | `%LOCALAPPDATA%\meliora\data` | `crates/meliora-core/src/paths.rs` |
+| `MELIORA_RESTART_HANDOFF` | 交接令牌：替换进程存在即等待旧实例释放互斥量 | 未设 | `src/main.rs`（常量）+ `src/ui/app.rs`、`meliora-playback` 消费 |
+| `MELIORA_DEVICE_PROVIDER` | 音频设备提供者（`cpal` / `dummy`，未知值回落 `cpal` 并告警） | `cpal` | `crates/meliora-playback/src/thread/device_controller.rs`（名字直读 `env::var`，不是布尔/数值） |
 
 **构建期（非运行时）**：`MELIORA_RELEASE_CHANNEL`（发布渠道，优先级见 AGENTS.md）、
 `MELIORA_VERSION_STRING`（`env!` 进二进制，打包时注入）、`MELIORA_VERSION_ID`（版本标识，
@@ -680,6 +685,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 9 | `HB_DUMMY_*`/`DEVICE_PROVIDER` 直接改名，不留旧名别名 | 零文档引用、无外部用户（前身遗留前缀）；别名会永久增加一份「哪个名字有效」的歧义 | 若发现外部脚本依赖（目前无） |
 | 10 | CI 不跑全量测试（只跑四目标 `cargo check` + 架构/字体门禁） | 全量测试在本机 ~2 分钟但 CI 上需 Windows runner + 图标嵌入，预算未获批 | 用户批准 CI 预算时（加 `windows-latest` job 跑 `--workspace --tests`） |
 | 11 | 三层在线 feature（`online` / `online_sources` / `kugou`）不合并 | 三个轴不同：UI 能力门控、共享流式管线、具体 provider。`online` 目前只由 `kugou` 开启，看似冗余，但合并后换 provider 就得改十几处 cfg；每层都单独可编译（§1 矩阵门禁） | 出现第二个 provider 后重新审视 `online` 层 |
+| 12 | 「线上发布二进制」以 `--release`（thin LTO）为准，`release-fat` 仅是本机交付实验 | 两个 profile 差 ~2% 体积（−1.98MB/−5.99%）但要 6 个目标各多花 ~10-12 分钟；一个发布形态才是 SSOT，本地手测对比不靠发布包。被否「CI 改 `--profile release-fat`」（预算未获批）、被否「删 `release-fat` profile」（体积/启动实测基线已记在 AGENTS.md） | 用户批准 CI 预算，或命名为「交付产物」的文档再指向 `release-fat` 时（届时二选一，不得两头都叫交付） |
 | 12 | `RefreshContext` 加 `#[non_exhaustive]` + `new()`/`with_*` 构造 | 字段按 feature 门控的结构体被跨 member struct literal 构造时，只在单个 feature 组合下打穿（已发生）；类型级守卫比注释可靠 | 永不需要——本仓没有依赖 field-literal 构造的调用方 |
 
 
