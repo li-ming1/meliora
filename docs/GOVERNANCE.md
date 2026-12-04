@@ -140,6 +140,17 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   测试外，全部是计时/成本/规模基准（`bench_`/`report_`/`scale_probe`），
   跑法与裁决口径写在各自 `///` 里。唯一一类“被遗忘的 oracle”已在
   `c2793ff` 修掉（`verify_edge_cases` 原本只被 ignore 基准调用）。
+- **会话级 UI 静态量扫过（2026-12 实测）**：`src/ui/settings.rs:253`
+  `SETTINGS_ACTIVE_SECTION_INDEX`（`[frame] section=` 探针字段）、
+  `src/ui/app.rs:262` `IMMERSIVE_WAS_MAXIMIZED`（全屏进入前的最大化快照）、
+  `src/ui/desktop_lyrics.rs` 的 `LAST_KNOWN_POS` 等全是会话级、不持久化，
+  不进 `Models` 是对的（判据见 §7「状态所有权地图」第 4 条）。
+- **两对 prune 计数器不是重复实现**：`media/http_source.rs`（封面缓存）与
+  `media/audio_cache.rs`（音频缓存）各持一对 `CACHE_WRITES_SINCE_PRUNE` /
+  `CACHE_PRUNE_RUNNING`，共用 `media.rs` 的 `record_write_and_prune`——计数器
+  必须分（不同目录、不同清扫函数），共享的只是节流算法。
+- **`.zcode/` 是会话编排器的草稿目录**（审计快照/脚本/mjs 产物，已被
+  `.gitignore:39` 覆盖且零跟踪）。扫仓库时排除，不要当成死代码清理。
 - **`println!`/`eprintln!` 129/14 处**：绝大多数在 `#[cfg(test)]` 与 `build.rs`
   的一次性输出里；不做门禁（分类成本 > 收益）。生产侧 4 处全在启动/CLI 路径
   （`src/main.rs:1175`、`src/ui/app.rs:1283/1287/1291`），合法。
@@ -503,6 +514,35 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 
 **维护口径**：插入新行前先 `git grep` 确认那个概念真的只有一个实现位置；
 发现第二份就先合再登记——本表的价值全在「唯一」二字。
+
+### 状态所有权地图（2026-12 实测，新增进程级状态前先看这里）
+
+全仓共 **18 个 `impl Global`** 与 **~90 个 `static`**（一次性脚本按 `impl Global for`
+与 `static [A-Z_]+:` 统计，剥 `#[cfg(test)]`）：
+
+| 归属 | Global | 典型 static | 所有权理由 |
+|---|---|---|---|
+| `meliora-core` | 0 | `RUNTIME`、`PROVIDERS`、`shared_http_client`、liked/直链缓存族、`PROJECT_DIRS` | 与 UI 无关的进程级资源；`RUNTIME` 是全仓 spawn 锚点 |
+| `meliora-settings` | `SettingsGlobal` | 保存管线六件（代纪/锁/基线/待存/副作用钩子） | 一份设置、一条保存链 |
+| `meliora-library` | `Pool`、`ScanInterface` | `CASE_CACHE`（路径大小写探测） | 库连接池与扫描控制面 |
+| `meliora-playback` | 0 | `NEXT_UID`（队列槽位实例号）、`PLAYBACK_GONE` | 队列与播放线程契约 |
+| `meliora-ui-core` | 7（`Models`/`PlaybackInfo`/`QueueMetadataStore`/`Theme`/`ThemeOptionsGlobal`/`ThemeWatcher`/`ModalActive`） | 图片缓存六件、`MEMORY_PRESSURE`、`DECODE_PERMITS`、`BACKDROP_PIPELINE_GATE` | 视图层共享的图像/主题/模型；与回收漏斗契约强绑定 |
+| 根 bin | 8（`PbcHandle`/`PowerManager`/`StatsHandle`/`CommandPaletteHolder`/`DesktopLyricsState`/`SpectrumState`/`AddToPlaylistHost`/`UpdaterGlobal`） | 日志句柄、退出期统计刷写守卫、托盘壳句柄、沉浸窗最大化残影、设置页当前分区 | 装配期句柄与平台胶水，**不进 member** |
+
+四条判据（今后新增进程级状态先套一遍）：
+
+1. **谁拥有语义谁持有**：Global/static 放“它消失就要重写逻辑”的那个 crate。
+   bin 只持装配期句柄与平台胶水；出现“视图直接用”的跨层可变状态时，先问
+   能不能放进 `Models`/所属 member。
+2. **同名计数器不自动算重复**：见 §3“两对 prune 计数器”条——节流算法共享
+   （`media.rs` 的 `record_write_and_prune`），计数器按缓存分。
+3. **以登录态为键的缓存必须 observe `KugouAccountEpoch`**：已有三个（歌单总览 /
+   每日推荐 / 喜欢与直链）。**榜单目录 `CACHED_RANKS` 是刻意的例外**——
+   `kugou::api::rank_list` 是匿名端点（`plat`/`withsong`/`parentid`，无 userid），
+   `src/ui/library/kugou_ranks.rs` 的注释已写明。
+4. **会话级 UI 状态可用裸 static**（`SETTINGS_ACTIVE_SECTION_INDEX`、
+   `IMMERSIVE_WAS_MAXIMIZED`、`LAST_KNOWN_POS`）：不跨进程、不参与持久化，
+   推进 `Models` 只会增加不变量。
 
 ## 8. 决策记录（本轮治理的取舍、被否方案与重议条件）
 

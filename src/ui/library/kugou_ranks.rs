@@ -43,6 +43,10 @@ static CACHED_RANKS: CachedTabRoot<KugouRank> = LazyLock::new(|| Mutex::new(None
 static CACHED_RECOMMEND: CachedTabRoot<Arc<KugouTrackInfo>> = LazyLock::new(|| Mutex::new(None));
 
 /// 每日推荐是按已登录 userid 抓取的；账号身份一变就丢弃，做法与歌单总览相同。
+///
+/// **榜单目录（`CACHED_RANKS`）刻意不在此列**：`kugou::api::rank_list` 是匿名端点
+/// （`plat`/`withsong`/`parentid`，不带 userid），换号后同一份目录依然有效。别
+/// “顺手补齐”一个 `invalidate_cached_ranks`——它只会白丢一次网络往返。
 pub(crate) fn invalidate_cached_recommend() {
     clear_root(&CACHED_RECOMMEND);
 }

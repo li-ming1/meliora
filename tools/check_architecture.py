@@ -464,7 +464,10 @@ def check_gate_doc() -> None:
     不存在的规则名（幽灵行）。
     """
     text = GOVERNANCE.read_text(encoding="utf-8")
-    named = re.findall(r"^\| `([a-z][a-z0-9-]*)` \|", text, re.MULTILINE)
+    # 只扫 §1：文档别处的表格（模块依赖图、状态所有权地图）第一列也是反引号
+    # 标识符，全文扫描会把它们当成幽灵规则名。
+    section = text.split("\n## 2.", 1)[0]
+    named = re.findall(r"^\| `([a-z][a-z0-9-]*)` \|", section, re.MULTILINE)
     counts: dict[str, int] = {}
     for name in named:
         counts[name] = counts.get(name, 0) + 1
