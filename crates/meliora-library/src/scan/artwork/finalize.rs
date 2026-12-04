@@ -212,10 +212,7 @@ pub async fn finalize_scan_art(
                 sqlx::query("RELEASE album_finalize")
                     .execute(&mut *tx)
                     .await?;
-                error!(
-                    "Failed to finalize artwork for album {}: {:?}",
-                    album_id, e
-                );
+                error!("Failed to finalize artwork for album {}: {:?}", album_id, e);
             }
         }
     }
