@@ -24,7 +24,7 @@ use crate::ui::{
     },
     library_access::LibraryAccess,
     models::{Models, cached_album},
-    util::format_duration,
+    util::{format_duration, vinyl_side_label},
 };
 use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 use meliora_library::db::{self, AlbumSortMethod, ArtistSortMethod, TrackSortMethod};
@@ -730,11 +730,9 @@ impl TableData<TrackColumn> for Track {
 
                 match (self.disc_number, self.track_number) {
                     (Some(disc), Some(track)) => {
-                        if vinyl_numbering && (1..=26).contains(&disc) {
-                            let side = (b'A' + (disc - 1) as u8) as char;
-                            Some(format!("{}{}", side, track).into())
-                        } else {
-                            Some(format!("{}-{}", disc, track).into())
+                        match vinyl_side_label(disc).filter(|_| vinyl_numbering) {
+                            Some(side) => Some(format!("{}{}", side, track).into()),
+                            None => Some(format!("{}-{}", disc, track).into()),
                         }
                     }
                     (None, Some(track)) => Some(track.to_string().into()),

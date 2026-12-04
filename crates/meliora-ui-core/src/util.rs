@@ -323,6 +323,19 @@ fn dominant_accent_bgra(bytes: &[u8]) -> Option<Rgba> {
     Some(Rgba::new(red, green, blue, 1.0))
 }
 
+/// 黑胶编曲的碟面字母：`disc` 1..=26 → `'A'..='Z'`，其余返回 `None`。
+///
+/// 同一条规则此前在两处各写一遍（表格单元格的 `{side}{track}` 与曲目列表头的
+/// `Side {side}`），两处都靠调用点自带的 `(1..=26).contains(..)` 守卫才没炸：
+/// `b'A' + (disc - 1)` 在 disc=27 时越界到 `'['`，更大则 `u8` 溢出 panic。
+/// 字母映射与守卫因此是同一件事，只能有一份权威。类模型里碟号是 `Option<i32>`，
+/// 所以入参就是这个类型：负值与 0 一律 `None`。
+pub fn vinyl_side_label(disc: i32) -> Option<char> {
+    (1..=26)
+        .contains(&disc)
+        .then(|| (b'A' + (disc - 1) as u8) as char)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +354,19 @@ mod tests {
         // 键的两半中任一半移动都会使其失效。
         let duration_moved = cache.resolve(2, 61, |p, d| format!("{p}/{d}"));
         assert_eq!(duration_moved, "2/61");
+    }
+
+    /// 越界碟号必须返回 `None` 而不是溢出：旧实现在 disc=27 时刻出 `'['`，
+    /// 更大时 `b'A' + n` 在 debug 下 panic、release 下回绕成怪字符。
+    #[test]
+    fn vinyl_side_label_covers_exactly_a_to_z() {
+        assert_eq!(vinyl_side_label(1), Some('A'));
+        assert_eq!(vinyl_side_label(2), Some('B'));
+        assert_eq!(vinyl_side_label(26), Some('Z'));
+        assert_eq!(vinyl_side_label(0), None);
+        assert_eq!(vinyl_side_label(-1), None);
+        assert_eq!(vinyl_side_label(27), None);
+        assert_eq!(vinyl_side_label(i32::MAX), None);
     }
 
     /// 把单个 BGRA 像素重复 `count` 次铺成原始字节缓冲。

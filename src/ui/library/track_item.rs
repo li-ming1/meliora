@@ -13,7 +13,7 @@ use crate::ui::library::context_menus::track::TrackContextMenu;
 use crate::ui::models::{
     HasLikedState, is_song_liked, is_track_available_snapshot, subscribe_liked_updates, toggle_like,
 };
-use crate::ui::util::format_duration;
+use crate::ui::util::{format_duration, vinyl_side_label};
 
 use crate::ui::design::ICON_SM;
 use crate::ui::{
@@ -238,8 +238,9 @@ impl Render for TrackItem {
                                     .pb(px(6.0))
                                     .text_ellipsis()
                                     .when_some(self.track.disc_number, |this, num| {
-                                        if self.vinyl_numbering && (1..=26).contains(&num) {
-                                            let side = (b'A' + (num - 1) as u8) as char;
+                                        if let Some(side) =
+                                            vinyl_side_label(num).filter(|_| self.vinyl_numbering)
+                                        {
                                             // i18n 插值只接受字符串
                                             let side = side.to_string();
                                             this.child(tr!(
