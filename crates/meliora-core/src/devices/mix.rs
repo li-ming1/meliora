@@ -838,9 +838,8 @@ mod tests {
     /// 直接全 1.0 相加）会让行和到 5.5——单对测试捕捉不到，必须穷举布局对。
     #[test]
     fn every_layout_pair_normalizes_to_unit_row_sums() {
-        let mut layouts: Vec<ChannelLayout> = (0..=8)
-            .map(ChannelLayout::from_count_canonical)
-            .collect();
+        let mut layouts: Vec<ChannelLayout> =
+            (0..=8).map(ChannelLayout::from_count_canonical).collect();
         layouts.extend((0..=8).map(ChannelLayout::Discrete));
         for src in &layouts {
             for dst in &layouts {

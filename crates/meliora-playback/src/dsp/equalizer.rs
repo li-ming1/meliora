@@ -128,7 +128,11 @@ impl Biquad {
         // 按构造极点就在单位圆内。用裸 `assert!` 而不是 `debug_assert!`：本仓只有
         // release 构建，后者永不触发（同 managed_image.rs:698 的教训）；构造只在
         // 配置变更时发生，两次浮点比较的成本可忽略。
-        assert!(coeffs.a2.abs() < 1.0, "biquad a2 落在单位圆外: {}", coeffs.a2);
+        assert!(
+            coeffs.a2.abs() < 1.0,
+            "biquad a2 落在单位圆外: {}",
+            coeffs.a2
+        );
         assert!(
             coeffs.a1.abs() < 1.0 + coeffs.a2,
             "biquad 极点不在单位圆内: a1={} a2={}",
@@ -1393,7 +1397,9 @@ mod tests {
             10.0, 20.0, 22.0, 24.0, 1_000.0, 8_000.0, 11_025.0, 22_050.0, 44_100.0, 48_000.0,
             96_000.0, 192_000.0,
         ];
-        let freqs = [10.0, 20.0, 100.0, 1_000.0, 10_000.0, 20_000.0, 30_000.0, 44_100.0];
+        let freqs = [
+            10.0, 20.0, 100.0, 1_000.0, 10_000.0, 20_000.0, 30_000.0, 44_100.0,
+        ];
         let qs = [MIN_Q, 0.5, 1.0, 4.0, MAX_Q];
         let gains = [-MAX_GAIN_DB, -12.0, 0.0, 12.0, MAX_GAIN_DB];
         for kind in kinds {
@@ -1415,7 +1421,10 @@ mod tests {
                             );
                             for step in 0..32 {
                                 let w = 0.01 + (PI - 0.02) * f64::from(step) / 31.0;
-                                assert!(bq.magnitude_db(w).is_finite(), "{at}: omega={w} 响应非有限");
+                                assert!(
+                                    bq.magnitude_db(w).is_finite(),
+                                    "{at}: omega={w} 响应非有限"
+                                );
                             }
                         }
                     }

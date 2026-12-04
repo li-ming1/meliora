@@ -174,11 +174,7 @@ fn dynamic_to_rgba_scaled(image: image::DynamicImage, bound: u32) -> image::Rgba
 /// 之上）。省掉第二份全尺寸缓冲，把 JPEG 封面的解码瞬态减半。
 fn expand_rgb8_to_rgba8_in_place(buf: &mut Vec<u8>, w: u32, h: u32) {
     let pixels = (w as usize) * (h as usize);
-    assert_eq!(
-        buf.len(),
-        pixels * 3,
-        "RGB8 缓冲长度必须恰好是像素数的三倍"
-    );
+    assert_eq!(buf.len(), pixels * 3, "RGB8 缓冲长度必须恰好是像素数的三倍");
     buf.resize(pixels * 4, 255);
     // 反向填充只在 i ≥ 3 时才无覆盖：当 `i + k == j` 时写 `4i+k` 会命中读 `3i+j`，
     // 而这在 `i + 2 ≤ 2` 时可能发生。先把前三个像素存起来，之后用副本写回。每个像素的

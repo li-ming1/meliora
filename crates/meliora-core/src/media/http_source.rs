@@ -276,10 +276,7 @@ fn prune_image_cache_in(dir: &Path, max_bytes: u64, max_age: Duration, now: Syst
             continue;
         }
         let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-        if now
-            .duration_since(modified)
-            .is_ok_and(|age| age > max_age)
-        {
+        if now.duration_since(modified).is_ok_and(|age| age > max_age) {
             let _ = std::fs::remove_file(&path);
             continue;
         }
@@ -930,12 +927,7 @@ mod tests {
         }
 
         // max_bytes=250 → 低水位 225；四份 100B 共 400B，必须删到 ≤225B。
-        prune_image_cache_in(
-            dir.path(),
-            250,
-            IMAGE_CACHE_MAX_AGE,
-            SystemTime::now(),
-        );
+        prune_image_cache_in(dir.path(), 250, IMAGE_CACHE_MAX_AGE, SystemTime::now());
 
         let mut survivors: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()

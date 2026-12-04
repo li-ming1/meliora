@@ -195,10 +195,7 @@ fn open_file_make_writer(log_path: &Path) -> Option<FileMakeWriter> {
                 log_path.display(),
                 fallback.display()
             );
-            Some(FileMakeWriter::new(
-                new_log_rotate(&fallback)?,
-                fallback,
-            ))
+            Some(FileMakeWriter::new(new_log_rotate(&fallback)?, fallback))
         }
     }
 }

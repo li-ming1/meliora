@@ -268,7 +268,11 @@ mod tests {
                 let key = next() % 8;
                 if cached.contains(&key) {
                     order.hit(key);
-                    assert_eq!(order.front(), Some(key), "cap={cap} step={step} 命中后键必须在最前");
+                    assert_eq!(
+                        order.front(),
+                        Some(key),
+                        "cap={cap} step={step} 命中后键必须在最前"
+                    );
                 } else {
                     if let Some(evicted) = order.admit(key) {
                         assert!(
