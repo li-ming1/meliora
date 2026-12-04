@@ -70,6 +70,7 @@ use crate::ui::{
     theme::Theme,
     util::{CachedTimeText, reduced_motion_enabled, sample_rate_badge_text, seek_to_fraction},
 };
+use meliora_core::duration::format as format_clock;
 use meliora_core::sync::RecoveredRwLock;
 use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
 
@@ -1294,8 +1295,8 @@ impl Render for ImmersiveView {
             duration_ms / 1000,
             |position_secs, duration_secs| {
                 (
-                    SharedString::from(format!("{}:{:02}", position_secs / 60, position_secs % 60)),
-                    SharedString::from(format!("{}:{:02}", duration_secs / 60, duration_secs % 60)),
+                    SharedString::from(format_clock(position_secs as i64, false)),
+                    SharedString::from(format_clock(duration_secs as i64, false)),
                 )
             },
         );
@@ -2573,8 +2574,8 @@ mod tests {
         let mut bar_buffer: Vec<u8> = Vec::with_capacity(40);
         labels.resolve(position_ms / 1000, duration_ms / 1000, |pos, dur| {
             (
-                SharedString::from(format!("{}:{:02}", pos / 60, pos % 60)),
-                SharedString::from(format!("{}:{:02}", dur / 60, dur % 60)),
+                SharedString::from(format_clock(pos as i64, false)),
+                SharedString::from(format_clock(dur as i64, false)),
             )
         });
         bar_buffer.extend(0..40_u8);
@@ -2584,8 +2585,8 @@ mod tests {
                 let (current, total) =
                     labels.resolve(position_ms / 1000, duration_ms / 1000, |pos, dur| {
                         (
-                            SharedString::from(format!("{}:{:02}", pos / 60, pos % 60)),
-                            SharedString::from(format!("{}:{:02}", dur / 60, dur % 60)),
+                            SharedString::from(format_clock(pos as i64, false)),
+                            SharedString::from(format_clock(dur as i64, false)),
                         )
                     });
                 let pct = (volume * 100.0).round() as i64;

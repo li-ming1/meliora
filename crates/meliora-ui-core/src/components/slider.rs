@@ -102,16 +102,9 @@ impl Slider {
         if duration_ms > 0 {
             self.preview_formatter(move |ratio: f32| {
                 let ms = (ratio as f64 * duration_ms as f64) as u64;
-                let secs = ms / 1000;
-                let minutes = secs / 60;
-                let seconds = secs % 60;
-                if minutes >= 60 {
-                    let hours = minutes / 60;
-                    let mins = minutes % 60;
-                    format!("{hours}:{mins:02}:{seconds:02}").into()
-                } else {
-                    format!("{minutes:02}:{seconds:02}").into()
-                }
+                // 格式规则归 `meliora_core::duration` 唯一所有（同一规则在沉浸页、
+                // 播放栏、队列面板都用它）；这里只要补零版的 mm:ss / h:mm:ss。
+                meliora_core::duration::format((ms / 1000) as i64, true).into()
             })
         } else {
             self

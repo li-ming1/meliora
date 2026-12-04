@@ -148,6 +148,15 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **`stats.rs:120 fmt_duration` 第三份时长格式化**：输出形态与
   `meliora_core::duration` 不同（`1.5 h` / `12 min`，走 `tr!`），只共享 h/m/s
   拆分算术；合并会把两种产品口径塞进一个函数，故保留。
+- **时间轴文本已收收到唯一实现**（2026-12-05）：`meliora_core::duration::format`
+  是 mm:ss / h:mm:ss 的权威来源。沉浸页 6 处（`src/ui/immersive.rs` 底标与
+  `CachedTimeText` 闭包）与滑块悬停气泡（`crates/meliora-ui-core/src/components/slider.rs`
+  的 `time_preview`）此前各自内联 `{}:{:02}` / hours 分支，现已全部改为调用它
+  ——**顺带修了沉浸页的 >1h 显示**（原本 3600s 显示 "60:00"，现在 "1:00:00"）。
+  `src/ui/immersive.rs:2546-2564` 里还有三处 `{}:{:02}`，那是
+  `stage_labels_and_spectrum_buffer_paired_allocation_bench` 的**旧形状基线**，
+  故意保留——不要当重复实现清掉（新形状那两处已改成调用权威实现，分配计数
+  断言仍为 0 的对照结果不变）。
 - **「孤儿 pub」清单里有一半是真接口**：`ClearOutcome`、`EdgeScrollConfig`、
   `DragDropState`、`KnobPrepaint`、`ImageReady` 分别出现在 `pub fn` 返回类型
   与 `pub` 结构体字段里，bin 经字段路径消费（`manager.state.is_dragging`），
