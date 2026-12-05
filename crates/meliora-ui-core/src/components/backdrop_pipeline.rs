@@ -399,15 +399,8 @@ mod tests {
     //! 钉"并行==顺序"、金标准哈希钉顺序路径本身（见各测试文档）。
 
     use super::*;
+    use meliora_test_support::Lcg;
     use xxhash_rust::xxh3::xxh3_64;
-
-    /// 固定种子 LCG（Knuth MMIX 常数，与 bench 模块同式；禁止运行时随机）。
-    fn lcg_next(state: &mut u64) -> u64 {
-        *state = state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        *state
-    }
 
     /// bit-exact 契约的对照面：全排序取第 5 序统计量。
     fn median9_reference(win: [u8; 9]) -> u8 {
@@ -463,13 +456,13 @@ mod tests {
         for win in extreme_windows.iter() {
             assert_eq!(median9(*win), median9_reference(*win), "极值窗 {win:?}");
         }
-        let mut state = 0x5EED_2026_1108_C0DEu64;
+        let mut rng = Lcg::new(0x5EED_2026_1108_C0DE);
         for _ in 0..8192 {
-            let win: [u8; 9] = std::array::from_fn(|_| (lcg_next(&mut state) >> 33) as u8);
+            let win: [u8; 9] = std::array::from_fn(|_| rng.next_u8());
             assert_eq!(median9(win), median9_reference(win), "全值域随机窗 {win:?}");
         }
         for _ in 0..8192 {
-            let win: [u8; 9] = std::array::from_fn(|_| (lcg_next(&mut state) >> 33) as u8 % 4);
+            let win: [u8; 9] = std::array::from_fn(|_| rng.next_u8() % 4);
             assert_eq!(
                 median9(win),
                 median9_reference(win),
@@ -547,14 +540,10 @@ mod tests {
             (16, 12),
         ] {
             let len = w as usize * h as usize * 4;
-            let mut state = 0xC0FF_EE12_3456_789Au64;
-            let bytes: Vec<u8> = (0..len)
-                .map(|_| (lcg_next(&mut state) >> 33) as u8)
-                .collect();
+            let mut rng = Lcg::new(0xC0FF_EE12_3456_789A);
+            let bytes: Vec<u8> = (0..len).map(|_| rng.next_u8()).collect();
             assert_full_image(w, h, bytes, "全值域噪声");
-            let bytes: Vec<u8> = (0..len)
-                .map(|_| (lcg_next(&mut state) >> 33) as u8 % 4)
-                .collect();
+            let bytes: Vec<u8> = (0..len).map(|_| rng.next_u8() % 4).collect();
             assert_full_image(w, h, bytes, "重复密集噪声");
             assert_full_image(w, h, vec![77u8; len], "常数图");
             // 8px 分块明暗 + 稀疏椒盐点：JPEG 块伤类相关结构（非独立同分布）。
@@ -592,10 +581,7 @@ mod tests {
             (31, 17),
         ] {
             let len = w as usize * h as usize * 4;
-            let mut state = 0x0BAD_5EED_1234_5678u64;
-            let bytes: Vec<u8> = (0..len)
-                .map(|_| (lcg_next(&mut state) >> 33) as u8)
-                .collect();
+            let bytes = Lcg::new(0x0BAD_5EED_1234_5678).bytes(len);
             let reference =
                 denoise_reference(&image::RgbaImage::from_raw(w, h, bytes.clone()).unwrap());
             for threads in [1usize, 2, 3, 8, 64] {
@@ -624,10 +610,10 @@ mod tests {
     /// （极值点确保 horizontal 阶段出口的 clamp/round 边界分支被踩到；
     /// 非均匀 alpha 确保四通道各自独立累加而非常数捷径）。
     fn resize_test_source(w: u32, h: u32, seed: u64) -> image::RgbaImage {
-        let mut state = seed;
+        let mut rng = Lcg::new(seed);
         let mut img = image::RgbaImage::new(w, h);
         for (x, y, p) in img.enumerate_pixels_mut() {
-            let noise = (lcg_next(&mut state) >> 33) as u8;
+            let noise = rng.next_u8();
             let gradient = (x.wrapping_mul(255) + y.wrapping_mul(64)) as u8;
             let v = match (x + y) % 16 {
                 0 => 0u8,
@@ -834,6 +820,7 @@ mod bench {
     use std::hint::black_box;
 
     use super::*;
+    use meliora_test_support::Lcg;
 
     /// 端到端目标：1920×1080 全屏设备像素（"对齐 1920 宽全屏"的代表档）。
     const TARGET_W: u32 = 1920;
@@ -854,17 +841,9 @@ mod bench {
     /// 固定种子（任意常数，只求跨运行逐字节一致；禁止运行时随机）。
     const SEED: u64 = 0x4D45_4C49_4F52_4100;
 
-    /// 固定种子 LCG（Knuth MMIX 常数）填充的 RGBA 噪声图。
+    /// 固定种子 LCG 填充的 RGBA 噪声图。
     fn synthetic_rgba(w: u32, h: u32, seed: u64) -> image::RgbaImage {
-        let mut state = seed;
-        let bytes: Vec<u8> = (0..w as usize * h as usize * 4)
-            .map(|_| {
-                state = state
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                (state >> 33) as u8
-            })
-            .collect();
+        let bytes = Lcg::new(seed).bytes(w as usize * h as usize * 4);
         image::RgbaImage::from_raw(w, h, bytes).unwrap()
     }
 

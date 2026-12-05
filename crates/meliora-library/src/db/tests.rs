@@ -729,13 +729,8 @@ async fn mixed_playlist_mutations_keep_positions_a_contiguous_run() {
     }
 
     // 确定性 LCG：失败可复现，且不引入测试依赖。
-    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-    let mut next = move |bound: usize| -> usize {
-        seed = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        ((seed >> 33) as usize) % bound
-    };
+    let mut rng = meliora_test_support::Lcg::new(0x9E37_79B9_7F4A_7C15);
+    let mut next = move |bound: usize| rng.next_below(bound as u64) as usize;
 
     // 期望顺序：(playlist_item.id, track_id)
     let mut model: Vec<(i64, i64)> = Vec::new();

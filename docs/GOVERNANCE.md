@@ -218,6 +218,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | P3 | 内联在 Rust 字符串里的生产 SQL 不在 `sql-schema` 检查面内 | `crates/meliora-library/src/db.rs` 的歌单位置维护语句（`SELECT COALESCE(MAX(position), 0) …`、`UPDATE playlist_item SET position …`）、`crates/meliora-library/src/playlist.rs` 的按路径取 id、`src/ui/library_table.rs` 的三个行查询常量、`crates/meliora-ui-core/src/models.rs` 的 `reload_liked_ids` 歌单成员查询——共 11 条（2026-12-05 按生产行上的字符串字面量清点；`library_table.rs` 那三个是与 `IN (…)` 拼接的语句前缀），语句本体住在 Rust 里，迁移改列名时同样静默失配 | **todo（待评估）**：逐个读过后决定「迁入 `queries/`」还是「记为已知残余」。迁入是纯机械改动（建文件 + 换成 `include_str!`），但要占一次编译验证，与本轮其它 Rust 改动同批做 |
 | — | `keybinds.json` 里同一个绑定写了两遍 | macOS 行 `cmd-right`/`cmd-left`（限 macos）与 `secondary-right`/`secondary-left` 逐字段等价——gpui 的 `Keystroke::parse` 把 `secondary` 在 macOS 解析为 platform 修饰键、其余目标解析为 ctrl。另有一处风格分叉：文本输入的 `cmd-a/v/c/x`（macos）+ `ctrl-a/v/c/x`（`!macos`）四对各写两行，而同文件的应用级绑定早已用 `secondary-*` 单行写法 | **done（2026-12-05）**：删两行冗余，四对合并为 `secondary-a/v/c/x`（76 → 70 行）。行为基线：按 gpui 的解析口径把改前/改后在 macos / linux / windows 上展开成有效绑定集合，「只在旧版」「只在新版」均为空集（macOS 另少 2 条同一绑定的重复登记）。`json-actions` 加重复绑定检查防回归 |
 | — | 「缺键回落英文」在复数词条上有个洞 | `tr_load!` 只丢弃**整条全空**的词条；部分空的复数词条是活的，运行时复数分支把它解析成空串后直接返回、不走回落 → 该计数档是空标签。九门语言当前零例，但任何一次补翻译（本表「七语言词条缺口」）都可能手滑写出 | **done（2026-12-05）**：门禁规则 25 `i18n-plurals`，反证见 §1；比对结论见 §3 |
+| — | 固定种子 LCG 有 6 份手抄 | 同一段 Knuth MMIX 常数出现在 6 个测试模块里，取法四种（整个状态 / 高 32 位 / 再截成字节 / 带取模），常数还分带下划线与不带下划线两种写法——按常数 grep 会漏掉一份 | **done（2026-12-05）**：`meliora_test_support::Lcg`（`next_u64` / `next_u32` / `next_u8` / `next_below` / `chance` / `bytes`）是唯一一份，6 处改引用。序列用金标准钉死（§6），各处既有的金标准哈希与基准字节流逐位不变、一个都没改。xorshift 族（播放 harness、去噪噪声）是造噪声不是造操作流，用途不同不合并 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -732,9 +733,11 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 专辑展示名同步不撞唯一索引：撞键即跳过、不冲突照旧生效 | `crates/meliora-library/src/scan/database/tests.rs`（`update_album_display_skips_override_owned_by_split_row`） | 去掉 `NOT EXISTS` 守卫 ⇒ `UNIQUE constraint failed` 经 `insert_album` 的 `?` 冒出 ⇒ 那首曲目每次扫描都写入失败（旧 SQL 的报错用 Python `sqlite3` 种库反证过） |
 | 拖动推送合并闸的三条规则：到点且值变才推、这次拖动推过且尾值不同才补、reset 清账——4000 步随机操作流下与按书面规则推演的模型逐条一致 | `crates/meliora-ui-core/src/components/drag_push_gate.rs`（`randomized_operations_match_the_written_rules`） | 改坏其一（flush 忘了要求「推过」、admit 忘了去重）⇒ 旋钮/频段图/滑条同时多推或少推一拍：多推 = 白跑 DSP 链与多余的播放命令，少推 = 松手后的最终值永远到不了配置 |
 | 专辑展示歌手只认明确的 album-artist tag：曲目歌手回退值不改写已有展示名、只填空；带 tag 的曲目照旧同步 | `crates/meliora-library/src/scan/database/tests.rs`（`fallback_display_only_fills_an_empty_album_artist`、`update_metadata_untagged_track_keeps_explicit_album_artist`） | 去掉 SQL 里「非明确则保留」的分支 ⇒ 混编专辑的展示歌手取决于扫描顺序：后写的不带 tag 那首把整张专辑改成自己的曲目歌手（旧 SQL 用 Python `sqlite3` 复现过：`X` 被改成 `Y`） |
+| `meliora_test_support::Lcg` 的序列与被收编的 6 份手抄逐位相同 | `crates/meliora-test-support/src/lib.rs`（`sequence_is_pinned_to_the_replaced_copies`） | 改常数或输出映射 ⇒ 依赖金标准哈希的既有测试与基准字节流全体漂移，先在这里翻，不用去猜是采样路径还是随机源动了 |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
-随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
+随机操作用固定种子 LCG：`meliora_test_support::Lcg` 是唯一一份（不引新依赖、不碰 `rand`），
+失败可复现；不要在测试模块里再抄一份。
 
 ## 7. 业务概念的权威实现索引（Locality of Change）
 
@@ -822,6 +825,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 架构门禁 | `tools/check_architecture.py`（规则清单见本文件 §1） | 新规则：先做注入反证再登记 |
 | i18n 生成与合并 | `build.rs`（+ 各含 `tr!` 键的 member 的 `build.rs`） | 新增 member 的三步机制 |
 | 系统托盘 | `src/tray.rs`（平台壳 `src/tray/{windows,macos}.rs`） | 菜单项与关闭拦截（壳只拥有图标/菜单/tooltip） |
+| 测试基座（临时目录 `TestDir` / 固定种子随机流 `Lcg` / 分配计数守卫 / 内存合成音频夹具） | `crates/meliora-test-support/src/lib.rs` | 测试里需要这几样一律从这里取；它是分层底部的 dev-only 依赖，不能依赖任何 `meliora-*` member |
 
 **维护口径**：插入新行前先 `git grep` 确认那个概念真的只有一个实现位置；
 发现第二份就先合再登记——本表的价值全在「唯一」二字。

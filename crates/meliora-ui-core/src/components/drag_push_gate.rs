@@ -87,22 +87,10 @@ impl<T: Clone + PartialEq> DragPushGate<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meliora_test_support::Lcg;
 
     fn ms(millis: u64) -> Duration {
         Duration::from_millis(millis)
-    }
-
-    /// 固定种子的 LCG（不引新依赖）：失败可复现。
-    struct Lcg(u64);
-
-    impl Lcg {
-        fn next_u32(&mut self) -> u32 {
-            self.0 = self
-                .0
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (self.0 >> 33) as u32
-        }
     }
 
     const INTERVAL: Duration = Duration::from_millis(33);
@@ -202,7 +190,7 @@ mod tests {
         let mut gate = DragPushGate::<f64>::new();
         // (时刻, 值) 的整段推送历史；reset 即清空。
         let mut history: Vec<(Instant, f64)> = Vec::new();
-        let mut rng = Lcg(0x5EED_1234_ABCD_0001);
+        let mut rng = Lcg::new(0x5EED_1234_ABCD_0001);
         let mut clock = Duration::ZERO;
         let mut pushes = 0usize;
 

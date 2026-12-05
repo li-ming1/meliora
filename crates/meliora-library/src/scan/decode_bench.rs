@@ -34,6 +34,7 @@ use std::{
 
 use async_compression::tokio::bufread::ZlibDecoder;
 use flate2::{Compression, write::ZlibEncoder};
+use meliora_test_support::Lcg;
 use tokio::io::{AsyncReadExt, BufReader};
 use xxhash_rust::xxh3::xxh3_64;
 
@@ -69,17 +70,9 @@ const XXH3_RUNS: usize = 1000;
 const SEED_PAYLOAD: u64 = 0x9E37_79B9_7F4A_7C15;
 const SEED_ART: u64 = 0xBF58_476D_1CE4_E5B9;
 
-/// 固定种子 LCG（Knuth MMIX 常数）生成的确定性字节序列。
+/// 固定种子 LCG 生成的确定性字节序列。
 fn synthetic_bytes(len: usize, seed: u64) -> Vec<u8> {
-    let mut state = seed;
-    (0..len)
-        .map(|_| {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (state >> 33) as u8
-        })
-        .collect()
+    Lcg::new(seed).bytes(len)
 }
 
 #[test]

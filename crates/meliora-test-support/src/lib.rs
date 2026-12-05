@@ -1,7 +1,7 @@
-//! 测试支撑件（bin 与 meliora-core 共用的 dev-dependency）：
-//! 临时目录、分配计数守卫、内存合成音频夹具、Windows verbatim 路径剥离。
-//! 与库扫描/播放管线耦合的测试助手仍住在根 crate 的 `test_support` 模块，
-//! 经 re-export 保持既有调用路径不变。
+//! 测试支撑件（bin 与各 member 共用的 dev-dependency）：
+//! 临时目录、分配计数守卫、固定种子 LCG、内存合成音频夹具、Windows verbatim
+//! 路径剥离。与库扫描/播放管线耦合的测试助手仍住在根 crate 的 `test_support`
+//! 模块，经 re-export 保持既有调用路径不变。
 
 use std::{
     fs,
@@ -110,6 +110,57 @@ impl TestDir {
 impl Drop for TestDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// 固定种子的 LCG（Knuth MMIX 常数）：测试与基准里「形状各异但可复现」的输入
+/// 都从这里取。不碰运行时随机（失败按种子复现），也不为此引第三方依赖。
+///
+/// 2026-12-05 之前同一段常数有 6 份手抄，取法还不统一（整个状态、高 32 位、再截
+/// 成字节、带取模）。这里是唯一一份，各输出映射与被收编的副本逐位相同——那些
+/// 测试里的金标准哈希与基准字节流因此一个都不用改。
+pub struct Lcg(u64);
+
+impl Lcg {
+    pub const fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    /// 推进一步，返回整个 64 位状态。
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0
+    }
+
+    /// 状态右移 33 位后的低 32 位。
+    pub fn next_u32(&mut self) -> u32 {
+        (self.next_u64() >> 33) as u32
+    }
+
+    /// 状态右移 33 位后的低 8 位。
+    pub fn next_u8(&mut self) -> u8 {
+        (self.next_u64() >> 33) as u8
+    }
+
+    /// `[0, bound)` 内的整数；`bound` 为 0 时恒为 0（不推进状态）。
+    pub fn next_below(&mut self, bound: u64) -> u64 {
+        if bound == 0 {
+            return 0;
+        }
+        u64::from(self.next_u32()) % bound
+    }
+
+    /// 以 `percent`% 的概率为真（`percent` ≥ 100 恒真，为 0 恒假）。
+    pub fn chance(&mut self, percent: u8) -> bool {
+        self.next_u32() % 100 < u32::from(percent)
+    }
+
+    /// `len` 字节的确定性序列，每字节一次 [`Self::next_u8`]。
+    pub fn bytes(&mut self, len: usize) -> Vec<u8> {
+        (0..len).map(|_| self.next_u8()).collect()
     }
 }
 
@@ -517,5 +568,66 @@ pub mod audio_fixtures {
         let mut out = ftyp;
         out.extend_from_slice(&moov);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Lcg;
+
+    /// 序列钉死：收编进来的各处测试带着金标准哈希与基准字节流，常数或输出映射
+    /// 一旦被动，先在这里翻。
+    #[test]
+    fn sequence_is_pinned_to_the_replaced_copies() {
+        let mut rng = Lcg::new(1);
+        assert_eq!(
+            [
+                rng.next_u64(),
+                rng.next_u64(),
+                rng.next_u64(),
+                rng.next_u64(),
+            ],
+            [
+                7_806_831_264_735_756_412,
+                9_396_908_728_118_811_419,
+                11_960_119_808_228_829_710,
+                7_062_582_979_898_595_269,
+            ]
+        );
+        // 三种输出映射读的是同一步状态
+        assert_eq!(Lcg::new(1).next_u32(), 908_834_774);
+        assert_eq!(Lcg::new(1).next_u8(), 214);
+        assert_eq!(
+            Lcg::new(0x5eed_2026).bytes(6),
+            [114, 23, 191, 129, 187, 241]
+        );
+    }
+
+    /// 不变量：有界取值永远落在界内。反例形态：`bound` 直接拿去取模而没处理 0
+    /// （除零 panic），或者映射写成了 `<= bound`（越界一格）。
+    #[test]
+    fn bounded_values_stay_in_range_for_every_bound() {
+        let mut rng = Lcg::new(0x5eed_2026);
+        for bound in 1..=64u64 {
+            for _ in 0..64 {
+                assert!(rng.next_below(bound) < bound);
+            }
+        }
+        assert_eq!(rng.next_below(0), 0);
+    }
+
+    #[test]
+    fn chance_is_never_at_zero_and_always_at_hundred() {
+        let mut rng = Lcg::new(7);
+        assert!(!(0..200).any(|_| rng.chance(0)));
+        assert!((0..200).all(|_| rng.chance(100)));
+        assert!((0..64).any(|_| rng.chance(50)));
+        assert!((0..64).any(|_| !rng.chance(50)));
+    }
+
+    #[test]
+    fn same_seed_replays_and_different_seeds_diverge() {
+        assert_eq!(Lcg::new(42).bytes(32), Lcg::new(42).bytes(32));
+        assert_ne!(Lcg::new(42).bytes(32), Lcg::new(43).bytes(32));
     }
 }
