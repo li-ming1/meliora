@@ -230,9 +230,9 @@ fn shrink_thumb(data: &[u8]) -> Option<Vec<u8>> {
     if width <= THUMB_MAX_PX && height <= THUMB_MAX_PX {
         return Some(data.to_vec());
     }
-    // 走带上限的解码入口：两条直通分支都只看头尺寸 ≤128，一个声称 20000² 的
-    // 畸形 thumb 会在这里才真正分配像素——裸 `load_from_memory` 按头尺寸一次
-    // 分配（或直接 abort），正是 `decode_image_limited` 文档里要封的那条路。
+    // 走带上限的解码入口：两条直通分支都只看头尺寸 ≤128，超长边的源会在这里
+    // 才解码——裸 `load_from_memory` 只有库默认的 512MiB 分配上限、没有维度上限，
+    // 20000×100 这类头能照常解码，正是 `decode_image_limited` 要封的那条路。
     let image = meliora_core::media::decode_image_limited(data).ok()?;
     // 若像素解码后的尺寸仍不大于上限（兜底），同样原样返回，不再重编码。
     //

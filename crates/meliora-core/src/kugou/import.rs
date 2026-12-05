@@ -639,7 +639,7 @@ pub fn render_import_default_name_for_i18n_guard() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::bare_id_value;
+    use super::{bare_id_value, hosted};
 
     #[test]
     fn bare_id_matches_exact_keys_and_skips_longer_key_tails() {
@@ -650,8 +650,8 @@ mod tests {
             Some("456")
         );
         assert_eq!(
-            bare_id_value("…/playlist?id=7217666066&userid=123"),
-            Some("7217666066")
+            bare_id_value("…/playlist?id=721766606&userid=123"),
+            Some("721766606")
         );
         assert_eq!(bare_id_value("id=1"), Some("1"));
         assert_eq!(bare_id_value("…#id=456"), Some("456"));
@@ -663,5 +663,42 @@ mod tests {
         assert_eq!(bare_id_value("…?mid=1&id=2"), Some("2"));
         // 空值以 None 结束
         assert_eq!(bare_id_value("…?id=&tid=5"), None);
+    }
+
+    /// 主机匹配只认精确主机名或点分隔的真子域。`hosted` 决定一条粘贴链接交给哪个来源
+    /// 解析，也是短链重定向后的落点校验——判松了，别的站点就被当成网易云链接去跟随
+    /// 和解析。旧实现是 `url.contains(针)`：针出现在主机名前缀、无点粘连、userinfo、
+    /// 路径或查询串里都算命中。
+    #[test]
+    fn hosted_requires_the_exact_host_or_a_true_subdomain() {
+        const NETEASE: &[&str] = &["music.163.com", "163cn.tv"];
+
+        for url in [
+            "https://music.163.com/playlist?id=1",
+            // 主机名大小写不敏感
+            "https://MUSIC.163.COM/playlist?id=1",
+            // 点分隔的真子域
+            "https://y.music.163.com/m/playlist?id=1",
+            "https://163cn.tv/c/1",
+            "https://a.163cn.tv/c/1",
+        ] {
+            assert!(hosted(url, NETEASE), "{url} 应识别为落在网易主机上");
+        }
+        for url in [
+            // 针只是主机名的前缀
+            "https://music.163.com.evil.com/playlist?id=1",
+            "https://163cn.tv.evil.com/c/1",
+            // 无点粘连
+            "https://evilmusic.163.com/playlist?id=1",
+            "https://x163cn.tv/c/1",
+            // 针出现在 userinfo
+            "https://music.163.com@evil.com/playlist?id=1",
+            // 针出现在路径、查询串、片段
+            "https://evil.com/music.163.com/playlist?id=1",
+            "https://evil.com/redirect?to=music.163.com",
+            "https://evil.com/#163cn.tv",
+        ] {
+            assert!(!hosted(url, NETEASE), "{url} 不该被识别为落在网易主机上");
+        }
     }
 }

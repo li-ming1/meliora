@@ -648,18 +648,17 @@ pub async fn add_playlist_items(
     target_position: Option<i64>,
 ) -> sqlx::Result<Vec<i64>> {
     let insert_query = include_str!("../../../queries/playlist/add_track.sql");
+    let max_position_query = include_str!("../../../queries/playlist/playlist_max_position.sql");
 
     let mut tx = pool.begin().await?;
 
     // 追加块的起始 position：add_track.sql 恒取 MAX+1，块内逐条 +1 连续排布
     let first_position: Option<i64> = match target_position {
         Some(_) => {
-            let max: i64 = sqlx::query_scalar(
-                "SELECT COALESCE(MAX(position), 0) FROM playlist_item WHERE playlist_id = ?",
-            )
-            .bind(playlist_id)
-            .fetch_one(&mut *tx)
-            .await?;
+            let max: i64 = sqlx::query_scalar(max_position_query)
+                .bind(playlist_id)
+                .fetch_one(&mut *tx)
+                .await?;
             Some(max + 1)
         }
         None => None,
@@ -686,21 +685,22 @@ pub async fn add_playlist_items(
     if let (Some(new_position), Some(first_position)) = (target_position, first_position)
         && new_position < first_position
     {
-        sqlx::query(
-            "UPDATE playlist_item SET position = position + ? \
-                 WHERE playlist_id = ? AND position >= ?",
-        )
+        sqlx::query(include_str!(
+            "../../../queries/playlist/shift_positions_up.sql"
+        ))
         .bind(item_ids.len() as i64)
         .bind(playlist_id)
         .bind(new_position)
         .execute(&mut *tx)
         .await?;
         for (offset, &item_id) in item_ids.iter().enumerate() {
-            sqlx::query("UPDATE playlist_item SET position = ? WHERE id = ?")
-                .bind(new_position + offset as i64)
-                .bind(item_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(include_str!(
+                "../../../queries/playlist/set_item_position.sql"
+            ))
+            .bind(new_position + offset as i64)
+            .bind(item_id)
+            .execute(&mut *tx)
+            .await?;
         }
     }
 
@@ -961,11 +961,11 @@ pub async fn playlist_ids_for_track(
     pool: &SqlitePool,
     track_id: i64,
 ) -> sqlx::Result<FxHashSet<i64>> {
-    let ids: Vec<i64> =
-        sqlx::query_scalar("SELECT playlist_id FROM playlist_item WHERE track_id = ?")
-            .bind(track_id)
-            .fetch_all(pool)
-            .await?;
+    let query = include_str!("../../../queries/playlist/playlist_ids_for_track.sql");
+    let ids: Vec<i64> = sqlx::query_scalar(query)
+        .bind(track_id)
+        .fetch_all(pool)
+        .await?;
 
     Ok(ids.into_iter().collect())
 }
@@ -1003,8 +1003,7 @@ pub async fn playlist_contains_all_tracks(
     // 等价于对整批做一次 COUNT（各块互不相交）
     for chunk in track_ids.chunks(SQL_BIND_CHUNK) {
         let sql = format!(
-            "SELECT COUNT(DISTINCT track_id) FROM playlist_item \
-             WHERE playlist_id = ? AND track_id IN ({})",
+            include_str!("../../../queries/playlist/count_playlist_tracks_in_chunk.sql"),
             in_placeholders(chunk.len())
         );
 
@@ -1030,7 +1029,7 @@ pub async fn add_tracks_to_playlist_if_missing(
     // 一次整歌单 SELECT 取代逐曲目的「先查再插」那一对（对上千家曲的专辑就是 3000 次
     // 往返）；唯一 (playlist_id, track_id) 索引仍作最后防线，且每次插入都跑同一条
     // add_track.sql 位置查询，位置语义因此不变。整批共用单个事务，而不是每曲目一次
-    // autocommit 往返（形态与 import_playlist 相同）
+    // autocommit 往返（形态与 `playlist::replace_playlist_tracks` 相同）
     let query = include_str!("../../../queries/playlist/playlist_track_ids.sql");
     let existing: HashSet<i64> = sqlx::query_scalar(query)
         .bind(playlist_id)
@@ -1076,7 +1075,7 @@ pub async fn remove_tracks_from_playlist(
 
     for chunk in track_ids.chunks(SQL_BIND_CHUNK) {
         let sql = format!(
-            "DELETE FROM playlist_item WHERE playlist_id = ? AND track_id IN ({})",
+            include_str!("../../../queries/playlist/delete_playlist_tracks_in_chunk.sql"),
             in_placeholders(chunk.len())
         );
 

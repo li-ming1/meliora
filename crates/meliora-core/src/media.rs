@@ -100,10 +100,11 @@ pub const SUPPORTED_EXTENSIONS: &[&str] = &[
 /// 图像解码的维度上限（最长边）。4 倍于 4096 源档的余量，正常封面/背景/artwork
 /// 远达不到。
 const IMAGE_MAX_DIMENSION: u32 = 16384;
-/// 图像解码的分配上限。盖住 4096² RGBA（67MB）的 3.8 倍余量；`ImageReader` 默认
-/// 是 `no_limits`（vendor/image-trim/src/io/image_reader_type.rs:133），几十 KB
-/// 畸形 PNG 声称 65535² 会触发 ~17GB 分配直接 abort（panic=abort 下内存看门狗/
-/// 硬上限阀门全部失效）。
+/// 图像解码的分配上限。盖住 4096² RGBA（67MB）的 3.8 倍余量。`ImageReader` 的
+/// 默认上限是 512MiB 且没有维度上限（`Limits::default`，库文档注明后续大版本可能
+/// 变），本仓不依赖它：上限写在这里，由 `decode_image_limited` 显式下发。
+/// 256–512MiB 之间的分配与「维度极大但字节数很小」的头（65535×1）默认上限都放行
+/// （2026-12-05 探针实测）。
 const IMAGE_MAX_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 
 /// 不可信字节（CDN 封面、外挂 artwork、内嵌封面）的统一解码上限。
@@ -176,7 +177,9 @@ pub fn redact_media_path(path: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::redact_media_path;
+    use image::GenericImageView;
+
+    use super::{decode_image_limited, redact_media_path};
 
     #[test]
     fn local_paths_pass_through_unchanged() {
@@ -235,5 +238,79 @@ mod tests {
         let local = r"D:\music\a b.flac";
         let err = anyhow::anyhow!("invalid track URL '{}': x", redact_media_path(local));
         assert!(format!("{err}").contains(local));
+    }
+
+    /// 一张合法的 16×16 PNG（8 位 RGBA：4 字节/像素，像素总量那条断言按它算）。
+    fn tiny_png() -> Vec<u8> {
+        let image = image::RgbaImage::from_pixel(16, 16, image::Rgba([20, 120, 200, 255]));
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .unwrap();
+        encoded.into_inner()
+    }
+
+    /// 合法 PNG 把 IHDR 里的宽高改成 `width × height` 并重算 CRC：容器结构完整
+    /// （IDAT/IEND 俱全）、只有头在撒谎——正是「几十 KB 的文件声称 65535²」的形态。
+    /// 只有文件头的残缺输入走不到像素总量那道检查：解码器构造时要读到 IDAT，先以
+    /// 别的错误失败。
+    fn png_declaring(width: u32, height: u32) -> Vec<u8> {
+        // 签名（8）+ 长度（4）+ 类型（4）之后是 IHDR 数据，宽、高各 4 字节
+        const IHDR_DATA_AT: usize = 16;
+
+        fn crc32(bytes: &[u8]) -> u32 {
+            let mut crc = 0xFFFF_FFFFu32;
+            for &byte in bytes {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+                }
+            }
+            !crc
+        }
+
+        let mut out = tiny_png();
+        out[IHDR_DATA_AT..IHDR_DATA_AT + 4].copy_from_slice(&width.to_be_bytes());
+        out[IHDR_DATA_AT + 4..IHDR_DATA_AT + 8].copy_from_slice(&height.to_be_bytes());
+        // CRC 覆盖类型与 13 字节数据
+        let crc_at = IHDR_DATA_AT + 13;
+        let crc = crc32(&out[IHDR_DATA_AT - 4..crc_at]);
+        out[crc_at..crc_at + 4].copy_from_slice(&crc.to_be_bytes());
+        out
+    }
+
+    /// 不可信图像字节的解码上限：超限的头必须在**分配之前**被上限挡下。退回裸
+    /// `load_from_memory`（库默认上限：512MiB、无维度上限）时，16385×1 与
+    /// 16384 × 4097 RGBA 这两种头都能通过上限检查进入分配（2026-12-05 探针实测）。
+    /// 只有上限路径会给出 `ImageError::Limits`（数据截断、CRC 之类的错误是别的变体）。
+    ///
+    /// 两道上限各查一处，缺一都过不了对应的用例：最长边在解码器构造时查
+    /// （`PngDecoder::with_limits`），像素总量在输出缓冲分配之前查
+    /// （`ImageReader::decode`）。像素总量按夹具的 4 字节/像素算——RGB 夹具的
+    /// 16384 × 4097 只有 201MB，够不着 256MiB。
+    #[test]
+    fn oversized_image_headers_are_rejected_by_limits() {
+        for (width, height) in [(65_535u32, 65_535u32), (16_385, 1), (1, 16_385)] {
+            let outcome = decode_image_limited(&png_declaring(width, height));
+            assert!(
+                matches!(outcome, Err(image::ImageError::Limits(_))),
+                "{width}×{height} 超过最长边上限，应被上限挡下，实际：{outcome:?}"
+            );
+        }
+        // 两边都不超过 16384，但像素总量超出分配上限
+        // （16384 × 4097 × 4 字节 = 268,500,992 > 256MiB = 268,435,456）
+        let outcome = decode_image_limited(&png_declaring(16_384, 4_097));
+        assert!(
+            matches!(outcome, Err(image::ImageError::Limits(_))),
+            "像素总量超过分配上限，应被上限挡下，实际：{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn images_within_the_limits_decode_normally() {
+        let decoded = decode_image_limited(&tiny_png()).unwrap();
+
+        assert_eq!((decoded.width(), decoded.height()), (16, 16));
+        assert_eq!(decoded.get_pixel(0, 0).0, [20, 120, 200, 255]);
     }
 }

@@ -705,6 +705,126 @@ async fn move_and_remove_playlist_items_keep_positions_contiguous() {
     assert_eq!(positions, vec![0, 1, 2]);
 }
 
+/// 位移语句只许动本歌单的行。两条位移 SQL（`move_track_up` / `move_track_down`）按
+/// `playlist_id` 过滤是修过的缺陷：过滤缺失时，别的歌单里落在同一位置区间的行被一起
+/// 平移——重号或空洞，无 panic 无日志，歌单顺序静默错乱。上面的顺序测试与下面的密度
+/// 不变量都只用一张歌单，看不到这一类；这里放两张位置区间完全重叠的歌单。
+#[tokio::test]
+async fn moving_an_item_leaves_other_playlists_untouched() {
+    async fn order(pool: &SqlitePool, playlist_id: i64) -> Vec<i64> {
+        sqlx::query_scalar(
+            "SELECT track_id FROM playlist_item WHERE playlist_id = ? ORDER BY position",
+        )
+        .bind(playlist_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    let (_dir, pool) = crate::testing::create_test_pool("playlist-move-isolation-test").await;
+    let mut track_ids = Vec::new();
+    for n in 0..6i64 {
+        let (id,): (i64,) = sqlx::query_as(
+            "INSERT INTO track (title, title_sortable, duration, location) \
+             VALUES ('t', 't', 0, ?) RETURNING id",
+        )
+        .bind(format!("t{n}.flac"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        track_ids.push(id);
+    }
+    let first = create_playlist(&pool, "first").await.unwrap();
+    let second = create_playlist(&pool, "second").await.unwrap();
+    let first_items = add_playlist_items(&pool, first, &track_ids[..3], None)
+        .await
+        .unwrap();
+    add_playlist_items(&pool, second, &track_ids[3..], None)
+        .await
+        .unwrap();
+
+    // 甲歌单：末尾一首挪到队头——平移区间与乙歌单的位置区间完全重叠
+    move_playlist_item(&pool, first_items[2], 0).await.unwrap();
+
+    assert_eq!(
+        order(&pool, first).await,
+        vec![track_ids[2], track_ids[0], track_ids[1]]
+    );
+    assert_eq!(order(&pool, second).await, track_ids[3..]);
+}
+
+/// 分块绑定必须真的跨过 SQLite 的变量上限（`297cf63`）：现代构建的上限是 32766，一条
+/// 语句绑定 33,000 个 id 会以 "too many SQL variables" 整批失败。几十上百个 id 的用例在
+/// 没有分块的实现上照样通过，测不出这一类——所以这里的规模必须越过 32766；缺席的那
+/// 个 id 特意放在最后一块，验证逐块计数一路数到尾才下结论。
+#[tokio::test]
+async fn chunked_playlist_queries_exceed_the_bind_variable_cap() {
+    const COUNT: usize = 33_000;
+    const ROWS_PER_INSERT: usize = 500;
+
+    let (_dir, pool) = crate::testing::create_test_pool("playlist-chunk-cap-test").await;
+    let playlist_id = create_playlist(&pool, "test").await.unwrap();
+    let track_values = "(?, ?, ?, ?)".to_string() + &", (?, ?, ?, ?)".repeat(ROWS_PER_INSERT - 1);
+    let item_values = "(?, ?, ?)".to_string() + &", (?, ?, ?)".repeat(ROWS_PER_INSERT - 1);
+
+    // 500 行一条多值 INSERT：33k 行只要 66 条语句，每条也远低于变量上限
+    let mut tx = pool.begin().await.unwrap();
+    for start in (0..COUNT).step_by(ROWS_PER_INSERT) {
+        let mut insert = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO track (title, title_sortable, duration, location) VALUES {track_values}"
+        )));
+        for n in start..start + ROWS_PER_INSERT {
+            insert = insert
+                .bind("t")
+                .bind("t")
+                .bind(0i64)
+                .bind(format!("t{n}.flac"));
+        }
+        insert.execute(&mut *tx).await.unwrap();
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM track ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), COUNT);
+    for (batch_index, batch) in ids.chunks(ROWS_PER_INSERT).enumerate() {
+        let mut insert = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO playlist_item (playlist_id, track_id, position) VALUES {item_values}"
+        )));
+        for (index, &track_id) in batch.iter().enumerate() {
+            insert = insert
+                .bind(playlist_id)
+                .bind(track_id)
+                .bind((batch_index * ROWS_PER_INSERT + index + 1) as i64);
+        }
+        insert.execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // 全部在场：900 一块，37 块逐块通过
+    assert!(
+        playlist_contains_all_tracks(&pool, playlist_id, &ids)
+            .await
+            .unwrap()
+    );
+
+    // 拿掉倒数第二个（它落在最后一块里）：逐块计数必须数到尾才下结论
+    remove_tracks_from_playlist(&pool, playlist_id, &ids[COUNT - 2..COUNT - 1])
+        .await
+        .unwrap();
+    assert!(
+        !playlist_contains_all_tracks(&pool, playlist_id, &ids)
+            .await
+            .unwrap()
+    );
+
+    // 整批删除同样跨过上限：33,000 个 id 分 37 块删完，重排后歌单为空
+    remove_tracks_from_playlist(&pool, playlist_id, &ids)
+        .await
+        .unwrap();
+    assert_eq!(crate::testing::count_rows(&pool, "playlist_item").await, 0);
+}
+
 /// 位置密度不变量（跨路径）：无论单条/批量追加（含目标位）、单条改位、单条删除、
 /// 批量删除怎样交错，每个歌单的 position 始终是一段**无洞无重号的连续整数区间**，
 /// 行序与模型序一致。数据库层没有 UNIQUE(position) 兜底（批量平移的中间态瞬时
@@ -728,7 +848,7 @@ async fn mixed_playlist_mutations_keep_positions_a_contiguous_run() {
         .unwrap();
     }
 
-    // 确定性 LCG：失败可复现，且不引入测试依赖。
+    // 确定性 LCG：失败可复现。
     let mut rng = meliora_test_support::Lcg::new(0x9E37_79B9_7F4A_7C15);
     let mut next = move |bound: usize| rng.next_below(bound as u64) as usize;
 

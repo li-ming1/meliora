@@ -7,6 +7,7 @@
 //! 播放栏顶到任务栏下方、按钮点不到。
 use std::{
     cell::OnceCell,
+    ffi::OsString,
     fs,
     path::PathBuf,
     rc::Rc,
@@ -1296,6 +1297,43 @@ fn apply_settings_side_effects(
     }
 }
 
+/// 命令行参数的解析结果。特殊参数在扫描中先遇到谁就是谁。
+#[derive(Debug, PartialEq)]
+enum CliOutcome {
+    /// 没有特殊参数：文件按出现顺序收下。`-` 与非 UTF-8 参数都按路径算。
+    Files(Vec<PathBuf>),
+    Help,
+    Version,
+    Unrecognized(String),
+}
+
+/// 解析跳过程序名之后的参数。纯函数：不读环境、不退出进程，语义由测试钉住。
+fn parse_cli<I: IntoIterator<Item = OsString>>(args: I) -> CliOutcome {
+    let mut files = Vec::new();
+    let mut options_ended = false;
+    for arg in args {
+        if !options_ended {
+            match arg.to_str() {
+                // 短旗标可连写，第一个字母就决定了打印什么（clap 认 `-hV`、`-hx`、`-h=x`）
+                Some(s) if s == "--help" || s.starts_with("-h") => return CliOutcome::Help,
+                Some(s) if s == "--version" || s.starts_with("-V") => return CliOutcome::Version,
+                // `--` 是选项终止符：其后一律按路径收，哪怕以 `-` 开头
+                Some("--") => {
+                    options_ended = true;
+                    continue;
+                }
+                // 空串与未知参数同样报错（clap 不接受空的路径值）
+                Some(s) if s.is_empty() || (s.starts_with('-') && s != "-") => {
+                    return CliOutcome::Unrecognized(s.to_string());
+                }
+                _ => {}
+            }
+        }
+        files.push(PathBuf::from(arg));
+    }
+    CliOutcome::Files(files)
+}
+
 /// 解析用户给出的命令行参数并处理它们。如果命令行里提供了用于播放的文件，
 /// 返回 true。
 ///
@@ -1303,28 +1341,26 @@ fn apply_settings_side_effects(
 /// -h/--help 与 -V/--version。手写解析取代 clap：map 实测 clap 全家
 /// 129,277B 代码段只为解析这一个参数（2026-11-28 体积解剖）。语义对齐
 /// 旧 clap：-h/--help 与 -V/--version 打印后以退出码 0 终止（clap 的
-/// parse() 在此直接 exit 进程，GUI 不启动）；未知 `-` 开头参数报错并以
-/// 退出码 2 终止；`-` 视为路径值；非 UTF-8 参数原样进 PathBuf
-/// （args_os，不做 lossy 转换）。
+/// parse() 在此直接 exit 进程，GUI 不启动），短旗标可连写；未知 `-` 开头
+/// 参数与空串报错并以退出码 2 终止；`-` 视为路径值；非 UTF-8 参数原样进
+/// PathBuf（args_os，不做 lossy 转换）；`--` 是选项终止符，其后的参数一律
+/// 按路径收。判定在 `parse_cli`，这里只管打印与退出。
 fn parse_args_and_prepare(interface: &PlaybackInterface) -> bool {
-    let mut files: Vec<PathBuf> = Vec::new();
-    for arg in std::env::args_os().skip(1) {
-        match arg.to_str() {
-            Some("-h" | "--help") => {
-                println!("Usage: meliora [FILES]...  Queue the given audio files.");
-                std::process::exit(0);
-            }
-            Some("-V" | "--version") => {
-                println!("meliora {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0);
-            }
-            Some(s) if s.starts_with('-') && s != "-" => {
-                eprintln!("error: unrecognized argument '{s}'");
-                std::process::exit(2);
-            }
-            _ => files.push(PathBuf::from(arg)),
+    let files = match parse_cli(std::env::args_os().skip(1)) {
+        CliOutcome::Help => {
+            println!("Usage: meliora [FILES]...  Queue the given audio files.");
+            std::process::exit(0);
         }
-    }
+        CliOutcome::Version => {
+            println!("meliora {}", env!("CARGO_PKG_VERSION"));
+            std::process::exit(0);
+        }
+        CliOutcome::Unrecognized(s) => {
+            eprintln!("error: unrecognized argument '{s}'");
+            std::process::exit(2);
+        }
+        CliOutcome::Files(files) => files,
+    };
 
     if !files.is_empty() {
         info!("Queueing files found in arguments: {:?}", files);
@@ -1343,11 +1379,13 @@ fn parse_args_and_prepare(interface: &PlaybackInterface) -> bool {
 #[cfg(test)]
 mod tests {
     use std::{
+        ffi::OsString,
+        path::PathBuf,
         sync::atomic::Ordering,
         time::{Duration, Instant},
     };
 
-    use super::{EXIT_FLUSH_ARMED, EXIT_FLUSH_DONE, wait_for_exit_flush};
+    use super::{CliOutcome, EXIT_FLUSH_ARMED, EXIT_FLUSH_DONE, parse_cli, wait_for_exit_flush};
 
     /// 退出尾笔交接的三种情形：没安排尾笔 → 立即返回（非干净退出不白等）；已安排且
     /// 尾笔落地 → 落地的第一时间返回，不等满上限；已安排但尾笔迟迟不落 → 到上限
@@ -1393,5 +1431,82 @@ mod tests {
         );
 
         EXIT_FLUSH_ARMED.store(false, Ordering::Release);
+    }
+
+    /// 命令行语义与旧 clap 对齐（用同一份 clap 定义逐组实测过）：特殊参数先遇到谁就是
+    /// 谁；短旗标可连写，第一个字母决定打印什么；`-` 是路径值；非 UTF-8 参数原样进
+    /// `PathBuf`（不做 lossy 转换）；`--` 之后的参数一律按路径收；空串以未知参数报错。
+    ///
+    /// `--` 与连写短旗标是修过的缺陷：手写解析刚取代 clap 时把 `--` 当成了未知参数
+    /// （退出码 2），而旧 clap 把它当选项终止符——文件名以 `-` 开头时只有借它才能传
+    /// 进来；`-hV` 这类连写同样被拒。
+    #[test]
+    fn cli_parsing_keeps_the_clap_semantics() {
+        fn parse(list: &[&str]) -> CliOutcome {
+            parse_cli(list.iter().map(|arg| OsString::from(*arg)))
+        }
+        fn files(list: &[&str]) -> CliOutcome {
+            CliOutcome::Files(list.iter().map(|arg| PathBuf::from(*arg)).collect())
+        }
+
+        assert_eq!(parse(&[]), files(&[]));
+        assert_eq!(parse(&["a.flac", "b.flac"]), files(&["a.flac", "b.flac"]));
+        // 单个 `-` 是路径值；其余 `-` 开头的参数都是未知参数，立即终止扫描
+        assert_eq!(parse(&["-"]), files(&["-"]));
+        assert_eq!(
+            parse(&["-", "-x.flac"]),
+            CliOutcome::Unrecognized("-x.flac".to_string())
+        );
+        assert_eq!(parse(&["-h"]), CliOutcome::Help);
+        assert_eq!(parse(&["a.flac", "--help"]), CliOutcome::Help);
+        assert_eq!(parse(&["-V"]), CliOutcome::Version);
+        assert_eq!(parse(&["--version"]), CliOutcome::Version);
+        assert_eq!(
+            parse(&["--version", "--help", "--bogus"]),
+            CliOutcome::Version
+        );
+
+        // `--` 之后不再认选项：以 `-` 开头的路径、帮助与版本旗标都按路径收
+        assert_eq!(
+            parse(&["--", "-x.flac", "--help"]),
+            files(&["-x.flac", "--help"])
+        );
+        assert_eq!(parse(&["a.flac", "--", "-h"]), files(&["a.flac", "-h"]));
+        assert_eq!(parse(&["--"]), files(&[]));
+
+        // 短旗标可连写，第一个字母就决定了打印什么
+        assert_eq!(parse(&["-hV"]), CliOutcome::Help);
+        assert_eq!(parse(&["-hx"]), CliOutcome::Help);
+        assert_eq!(parse(&["-Vh", "--bogus"]), CliOutcome::Version);
+        // `--help=x`、`--he`、空串都不是合法输入，以未知参数报错
+        assert_eq!(
+            parse(&["--help=x"]),
+            CliOutcome::Unrecognized("--help=x".to_string())
+        );
+        assert_eq!(
+            parse(&["--he"]),
+            CliOutcome::Unrecognized("--he".to_string())
+        );
+        assert_eq!(
+            parse(&["a.flac", ""]),
+            CliOutcome::Unrecognized(String::new())
+        );
+
+        // 非 UTF-8 参数不可能是特殊参数，原样进 PathBuf
+        #[cfg(windows)]
+        let lone = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xD800])
+        };
+        #[cfg(unix)]
+        let lone = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xFF, b'a'])
+        };
+        assert!(lone.to_str().is_none(), "夹具本身必须是非法 UTF-8/UTF-16");
+        assert_eq!(
+            parse_cli(vec![lone.clone()]),
+            CliOutcome::Files(vec![PathBuf::from(lone)])
+        );
     }
 }

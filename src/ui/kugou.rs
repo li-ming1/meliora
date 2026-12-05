@@ -1220,4 +1220,50 @@ mod parse_fixtures {
         assert_eq!(playlists[1].global_collection_id, "456");
         assert_eq!(playlists[2].global_collection_id, "sp789");
     }
+
+    /// 端点变形容错（架构契约 5）：每个字段认它在各端点出现过的全部拼写与形态，认不出
+    /// 时给「未知」（空串 / 0），而不是把载荷里别的字段当成它。少认一个候选的后果是
+    /// 那个端点的曲目静默缺字段（榜单条目专辑落空、全小写端点艺人为空），无报错。
+    #[test]
+    fn field_extractors_accept_every_documented_shape() {
+        // 艺人：纯字符串 / 对象数组（三种 name 拼写）/ 全小写的 singername / 兜底键
+        assert_eq!(artist_field(&json!({"Singer": "甲"})), "甲");
+        assert_eq!(artist_field(&json!({"singer": "甲"})), "甲");
+        assert_eq!(
+            artist_field(
+                &json!({"singerinfo": [{"name": "甲"}, {"Name": "乙"}, {"ArtistName": "丙"}]})
+            ),
+            "甲, 乙, 丙"
+        );
+        assert_eq!(artist_field(&json!({"singername": "甲"})), "甲");
+        assert_eq!(artist_field(&json!({"SingerName": "甲"})), "甲");
+        // 数组里一个名字都取不到：不把数组里的别的字段当成艺人
+        assert_eq!(artist_field(&json!({"singer": [{"nope": 1}]})), "");
+
+        // 专辑：搜索端点的顶层字符串 / 歌单端点的 albuminfo / 榜单端点的 album_info
+        assert_eq!(album_field(&json!({"AlbumName": "专辑"})), "专辑");
+        assert_eq!(album_field(&json!({"albuminfo": {"name": "专辑"}})), "专辑");
+        assert_eq!(
+            album_field(&json!({"album_info": {"name": "专辑"}})),
+            "专辑"
+        );
+        // 空名字不算命中，继续往后找
+        assert_eq!(
+            album_field(&json!({"album_info": {"name": ""}, "AlbumName": "专辑"})),
+            "专辑"
+        );
+        assert_eq!(album_field(&json!({"album_info": "不是对象"})), "");
+
+        // 时长：秒优先；秒缺省时按毫秒换算
+        assert_eq!(duration_field(&json!({"Duration": 245})), 245);
+        assert_eq!(duration_field(&json!({"Timelength": 245_000})), 245);
+        assert_eq!(
+            duration_field(&json!({"Duration": 245, "Timelength": 9_000})),
+            245
+        );
+
+        // 标题：文件名兜底时去掉 .mp3 后缀
+        assert_eq!(title_field(&json!({"songname": "歌"})), "歌");
+        assert_eq!(title_field(&json!({"FileName": "歌.mp3"})), "歌");
+    }
 }

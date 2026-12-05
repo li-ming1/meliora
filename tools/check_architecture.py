@@ -1611,7 +1611,12 @@ def check_sql_schema() -> None:
 
     缘由：见本小节顶部。孤儿检查是同一枚硬币的另一面——没人 `include_str!` 的 SQL
     文件是死数据，读的人却会以为它在服役（2026-12-04 人工查过一次是零，这里把那次
-    结论钉住）。两条断言当前都全绿：157 个文件 / 175 条语句。
+    结论钉住）。两条断言当前都全绿。
+
+    第三条断言只管模板文件（语句里有 `{}`、调用点用 `format!` 填 IN 的绑定槽）：
+    注释里不得再出现 `{}`。`format!` 数的是整个字符串里的花括号对，注释里那一对会
+    让占位符个数多出一个——实参对不上，运行到那条查询才 panic，编译期与预编译都看不出来
+    （2026-12-05 迁入内联 SQL 时差点写进去）。
     """
     connection = _migrated_schema()
     referenced: set[str] = set()
@@ -1619,7 +1624,9 @@ def check_sql_schema() -> None:
         referenced.update(_SQL_INCLUDE_REF.findall(text))
     for path in sorted(QUERIES.rglob("*.sql")):
         rel = path.relative_to(ROOT).as_posix()
-        statements = _sql_split_statements(_sql_strip_comments(path.read_text(encoding="utf-8")))
+        raw = path.read_text(encoding="utf-8")
+        code = _sql_strip_comments(raw)
+        statements = _sql_split_statements(code)
         if not statements:
             fail("sql-schema", rel, "空文件（没有可执行的语句）")
         for index, statement in enumerate(statements, 1):
@@ -1635,6 +1642,14 @@ def check_sql_schema() -> None:
                 )
         if rel not in referenced:
             fail("sql-schema", rel, "没有任何 `include_str!` 引用（孤儿 SQL 文件）")
+        hidden = raw.count("{}") - code.count("{}")
+        if "{}" in code and hidden:
+            fail(
+                "sql-schema",
+                rel,
+                f"模板文件的注释里出现了 {hidden} 处 `{{}}`：调用点的 `format!` 会把它算成"
+                "占位符，实参个数对不上——运行到这条查询才 panic（注释里改写成文字描述）",
+            )
 
 
 # ---------------------------------------------------------------- 规则 25：复数词条的空形态

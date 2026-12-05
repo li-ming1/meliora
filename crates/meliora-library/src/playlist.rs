@@ -272,6 +272,62 @@ async fn lookup_m3u_track(pool: &SqlitePool, result: anyhow::Result<M3UEntry>) -
     }
 }
 
+/// 用 `track_ids` 整体替换歌单内容（保序；同一曲目重复出现只留第一处）。
+///
+/// 返回歌单是否真的被改了。空列表是「什么都没解析出来」而不是「清空歌单」：返回
+/// `false` 且一行不动——M3U 导入取消、一条都对不上时，用户已有的歌单必须原样保留
+/// （旧实现在查询跑完后无条件清空再插入，一次失败的导入等于把歌单抹掉）。
+/// 清空与插入在同一个事务里：任何一条写入失败，旧内容整体保留。
+pub async fn replace_playlist_tracks(
+    pool: &SqlitePool,
+    playlist_id: i64,
+    track_ids: &[i64],
+) -> anyhow::Result<bool> {
+    // 保序去重：同一曲目在 M3U 里出现两次很常见（列两遍，或相对/绝对路径解析到
+    // 同一 track），而 `playlist_item(playlist_id, track_id)` 是唯一索引、插入用
+    // 的是普通 INSERT——重复项会让整批导入在**所有查询都跑完之后**因约束冲突
+    // 回滚，用户看到的就是"导入失败"。
+    let mut seen = rustc_hash::FxHashSet::default();
+    let unique: Vec<i64> = track_ids
+        .iter()
+        .copied()
+        .filter(|id| seen.insert(*id))
+        .collect();
+    if unique.is_empty() {
+        return Ok(false);
+    }
+
+    let span = debug_span!(
+        "replace_playlist_tracks",
+        playlist_id,
+        tracks = unique.len()
+    );
+    async move {
+        let mut tx = pool.begin().await?;
+
+        let reset_query = include_str!("../../../queries/playlist/empty_playlist.sql");
+        sqlx::query(reset_query)
+            .bind(playlist_id)
+            .execute(&mut *tx)
+            .await?;
+
+        let insert_query = include_str!("../../../queries/playlist/add_track.sql");
+        for track_id in unique {
+            sqlx::query(insert_query)
+                .bind(playlist_id)
+                .bind(track_id)
+                .execute(&mut *tx)
+                .instrument(debug_span!("insert_track", track_id))
+                .await?;
+        }
+
+        tx.commit().await?;
+        anyhow::Ok(true)
+    }
+    .instrument(span)
+    .await
+}
+
 /// 从用户选中的 M3U 文件把曲目导入 `playlist_id`。歌单 tracker 由 UI 调用方传入
 /// （在紧邻调用之前的那条语句里从全局 `Models` 读出，正是本函数过去自己去取它的同一个
 /// 执行点），因此本模块不引入任何 `crate::ui` 依赖。
@@ -293,7 +349,7 @@ pub fn import_playlist(cx: &App, playlist_id: i64, playlist_tracker: Entity<Play
             };
 
             let span = tracing::debug_span!("import_playlist", playlist_id, path = %path.display());
-            let mut ids: Vec<i64> = parse_m3u(File::open(path).await?)
+            let ids: Vec<i64> = parse_m3u(File::open(path).await?)
                 .map(|result| {
                     let pool = pool.clone();
                     async move { lookup_m3u_track(&pool, result).await }
@@ -304,39 +360,13 @@ pub fn import_playlist(cx: &App, playlist_id: i64, playlist_tracker: Entity<Play
                 .instrument(debug_span!(parent: &span, "lookup_tracks"))
                 .await;
 
-            if ids.is_empty() {
-                warn!("M3U import for playlist {playlist_id} resolved to no tracks; leaving playlist untouched");
-                return anyhow::Ok(false);
-            }
-
-            // 保序去重：同一曲目在 M3U 里出现两次很常见（列两遍，或相对/绝对路径解析到
-            // 同一 track），而 `playlist_item(playlist_id, track_id)` 是唯一索引、插入用
-            // 的是普通 INSERT——重复项会让整批导入在**所有查询都跑完之后**因约束冲突
-            // 回滚，用户看到的就是"导入失败"。
-            let mut seen = rustc_hash::FxHashSet::default();
-            ids.retain(|id| seen.insert(*id));
-
-            let mut tx = pool.begin().await?;
-
-            let reset_query = include_str!("../../../queries/playlist/empty_playlist.sql");
-            sqlx::query(reset_query)
-                .bind(playlist_id)
-                .execute(&mut *tx)
+            let updated = replace_playlist_tracks(&pool, playlist_id, &ids)
+                .instrument(span)
                 .await?;
-
-            let insert_query = include_str!("../../../queries/playlist/add_track.sql");
-            for track_id in ids {
-                sqlx::query(insert_query)
-                    .bind(playlist_id)
-                    .bind(track_id)
-                    .execute(&mut *tx)
-                    .instrument(debug_span!(parent: &span, "insert_track", track_id))
-                    .await?;
+            if !updated {
+                warn!("M3U import for playlist {playlist_id} resolved to no tracks; leaving playlist untouched");
             }
-
-            tx.commit().await?;
-
-            anyhow::Ok(true)
+            anyhow::Ok(updated)
         });
 
         let updated = match task.err_into().await.flatten() {
@@ -359,6 +389,7 @@ pub fn import_playlist(cx: &App, playlist_id: i64, playlist_tracker: Entity<Play
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::{add_tracks_to_playlist_if_missing, create_playlist};
     use crate::testing::{create_test_pool, insert_metadata, track_metadata};
     use sqlx::Row as _;
 
@@ -392,6 +423,97 @@ mod tests {
             .fetch_one(pool)
             .await
             .unwrap()
+    }
+
+    /// 歌单当前的 (曲目 id, 位置) 序列，按位置排序。
+    async fn playlist_rows(pool: &SqlitePool, playlist_id: i64) -> Vec<(i64, i64)> {
+        sqlx::query_as(
+            "SELECT track_id, position FROM playlist_item WHERE playlist_id = ? ORDER BY position",
+        )
+        .bind(playlist_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn seed_track(pool: &SqlitePool, name: &str) -> i64 {
+        seed_one(pool, camino::Utf8Path::new(&format!("/music/{name}.flac"))).await
+    }
+
+    /// 空列表不是「清空歌单」：导入取消、或 M3U 一条都对不上时，用户已有的歌单必须原样
+    /// 保留。旧实现在查询跑完后无条件清空再插入——一次失败的导入等于把歌单抹掉，
+    /// 没有错误也没有提示。
+    #[tokio::test]
+    async fn replacing_with_no_tracks_leaves_the_playlist_untouched() {
+        let (_dir, pool) = create_test_pool("playlist-replace-empty-test").await;
+        let a = seed_track(&pool, "a").await;
+        let playlist_id = create_playlist(&pool, "test").await.unwrap();
+        add_tracks_to_playlist_if_missing(&pool, playlist_id, &[a])
+            .await
+            .unwrap();
+
+        let updated = replace_playlist_tracks(&pool, playlist_id, &[])
+            .await
+            .unwrap();
+
+        assert!(!updated);
+        assert_eq!(playlist_rows(&pool, playlist_id).await, vec![(a, 1)]);
+    }
+
+    #[tokio::test]
+    async fn replacing_swaps_the_whole_content_in_order_and_dedupes() {
+        let (_dir, pool) = create_test_pool("playlist-replace-swap-test").await;
+        let a = seed_track(&pool, "a").await;
+        let b = seed_track(&pool, "b").await;
+        let c = seed_track(&pool, "c").await;
+        let playlist_id = create_playlist(&pool, "test").await.unwrap();
+        add_tracks_to_playlist_if_missing(&pool, playlist_id, &[a, b])
+            .await
+            .unwrap();
+
+        // 旧内容里的 b 不在新列表中；c 出现两次只留第一处
+        let updated = replace_playlist_tracks(&pool, playlist_id, &[c, a, c])
+            .await
+            .unwrap();
+
+        assert!(updated);
+        assert_eq!(
+            playlist_rows(&pool, playlist_id).await,
+            vec![(c, 1), (a, 2)]
+        );
+    }
+
+    /// 替换是全成或全废：清空之后任何一条插入失败，旧内容整体保留——既不留下空歌单，
+    /// 也不留下半份新内容。
+    #[tokio::test]
+    async fn a_failing_replacement_keeps_the_old_content() {
+        let (_dir, pool) = create_test_pool("playlist-replace-fail-test").await;
+        let a = seed_track(&pool, "a").await;
+        let b = seed_track(&pool, "b").await;
+        let c = seed_track(&pool, "c").await;
+        let playlist_id = create_playlist(&pool, "test").await.unwrap();
+        add_tracks_to_playlist_if_missing(&pool, playlist_id, &[a, b])
+            .await
+            .unwrap();
+        // 触发器定义带不了绑定参数；曲目 id 是本库自增的整数，拼进语句没有注入口
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TRIGGER reject_track BEFORE INSERT ON playlist_item
+             WHEN NEW.track_id = {c}
+             BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let err = replace_playlist_tracks(&pool, playlist_id, &[c])
+            .await
+            .unwrap_err();
+
+        assert!(err.to_string().contains("injected"), "{err}");
+        assert_eq!(
+            playlist_rows(&pool, playlist_id).await,
+            vec![(a, 1), (b, 2)]
+        );
     }
 
     /// 非 UTF-8 行只丢自身：GBK/Latin-1 歌单里的中文路径不能让其后条目被截断，

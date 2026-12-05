@@ -349,61 +349,61 @@
   },
   "COLUMN_ALBUM": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:651",
+    "definedIn": "src/ui/library_table.rs:630",
     "plural": false,
     "description": null
   },
   "COLUMN_ALBUMS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:902",
+    "definedIn": "src/ui/library_table.rs:881",
     "plural": false,
     "description": null
   },
   "COLUMN_ARTIST": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:411",
+    "definedIn": "src/ui/library_table.rs:390",
     "plural": false,
     "description": null
   },
   "COLUMN_CATALOG_NUMBER": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:414",
+    "definedIn": "src/ui/library_table.rs:393",
     "plural": false,
     "description": null
   },
   "COLUMN_DATE": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:412",
+    "definedIn": "src/ui/library_table.rs:391",
     "plural": false,
     "description": null
   },
   "COLUMN_LABEL": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:413",
+    "definedIn": "src/ui/library_table.rs:392",
     "plural": false,
     "description": null
   },
   "COLUMN_LENGTH": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:653",
+    "definedIn": "src/ui/library_table.rs:632",
     "plural": false,
     "description": null
   },
   "COLUMN_NAME": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:901",
+    "definedIn": "src/ui/library_table.rs:880",
     "plural": false,
     "description": null
   },
   "COLUMN_TITLE": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:410",
+    "definedIn": "src/ui/library_table.rs:389",
     "plural": false,
     "description": null
   },
   "COLUMN_TRACKS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:903",
+    "definedIn": "src/ui/library_table.rs:882",
     "plural": false,
     "description": null
   },
@@ -2191,19 +2191,19 @@
   },
   "TABLE_ALBUMS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:448",
+    "definedIn": "src/ui/library_table.rs:427",
     "plural": false,
     "description": null
   },
   "TABLE_ARTISTS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:933",
+    "definedIn": "src/ui/library_table.rs:912",
     "plural": false,
     "description": null
   },
   "TABLE_TRACKS": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:687",
+    "definedIn": "src/ui/library_table.rs:666",
     "plural": false,
     "description": null
   },
@@ -2269,7 +2269,7 @@
   },
   "TRACK_NUMBER": {
     "context": "library_table.rs",
-    "definedIn": "src/ui/library_table.rs:649",
+    "definedIn": "src/ui/library_table.rs:628",
     "plural": false,
     "description": null
   },
@@ -2515,13 +2515,13 @@
   },
   "KUGOU_IMPORT_NETEASE_BAD_RESPONSE": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:245",
+    "definedIn": "src/kugou/import.rs:244",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_NETEASE_FETCH_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:285",
+    "definedIn": "src/kugou/import.rs:284",
     "plural": false,
     "description": null
   },
@@ -2533,19 +2533,19 @@
   },
   "KUGOU_IMPORT_NETEASE_NO_SONGS": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:303",
+    "definedIn": "src/kugou/import.rs:302",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_NETEASE_PARSE_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:236",
+    "definedIn": "src/kugou/import.rs:235",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_NETEASE_REQUEST_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:220",
+    "definedIn": "src/kugou/import.rs:219",
     "plural": false,
     "description": null
   },
@@ -2557,31 +2557,31 @@
   },
   "KUGOU_IMPORT_QQ_FETCH_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:542",
+    "definedIn": "src/kugou/import.rs:541",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_QQ_NO_ID": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:452",
+    "definedIn": "src/kugou/import.rs:451",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_QQ_NO_SONGS": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:486",
+    "definedIn": "src/kugou/import.rs:485",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_RESPONSE_READ_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:228",
+    "definedIn": "src/kugou/import.rs:227",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_SHORTLINK_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:158",
+    "definedIn": "src/kugou/import.rs:157",
     "plural": false,
     "description": null
   },
@@ -2629,7 +2629,7 @@
   },
   "SELECT_M3U": {
     "context": "playlist.rs",
-    "definedIn": "src/playlist.rs:283",
+    "definedIn": "src/playlist.rs:339",
     "plural": false,
     "description": null
   },

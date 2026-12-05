@@ -63,6 +63,26 @@ fn resolve_lyrics_absent_hint_skips_the_sidecar_probe() {
     assert_eq!(result.as_deref(), Some("[00:00.00] embedded lyrics"));
 }
 
+/// 非 UTF-8 的 `.lrc` 侧车必须照常入词。旧实现 `read_to_string(..).ok()` 遇到 GBK 编码
+/// 就整文件拒读——歌词静默不入库、无日志、每次重扫重复失败（中文曲库里 GBK 很常见）。
+#[test]
+fn resolve_lyrics_reads_non_utf8_sidecar() {
+    let dir = TestDir::new("decode-lyrics-gbk-test");
+    let track = dir.utf8_join("track.flac");
+    fs::write(&track, b"").unwrap();
+    // 「你好」的 GBK 编码——不是合法 UTF-8
+    let sidecar: &[u8] = b"[00:01.00]\xC4\xE3\xBA\xC3";
+    fs::write(dir.join("track.lrc"), sidecar).unwrap();
+
+    let result = resolve_lyrics(
+        &track,
+        SidecarLyrics::Present,
+        Some("[00:00.00] embedded lyrics".to_string()),
+    );
+
+    assert_eq!(result.as_deref(), Some("[00:01.00]你好"));
+}
+
 #[test]
 fn metadata_duration_skips_the_decoder_fallback() {
     let mut fallback_called = false;

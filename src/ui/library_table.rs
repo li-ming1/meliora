@@ -247,14 +247,11 @@ fn artist_row_cache() -> &'static Mutex<RowCache<i64, ArtistWithCounts>> {
     CACHE.get_or_init(|| Mutex::new(RowCache::empty()))
 }
 
-/// 分块预取的行契约：SELECT 前缀与主键读取由各类型自带，与 queries/ 下
-/// 对应单行查询互引防漂移。
+/// 分块预取的行契约：整行查询语句住在 `queries/`，与同表的单行查询取回同一组列
+/// （对齐由 `chunk_queries_match_their_single_row_queries` 钉住）。
 trait PrefetchRow: for<'r> sqlx::FromRow<'r, sqlx::sqlite::SqliteRow> {
-    /// `SELECT … FROM <table>`（不含 WHERE），列集逐列对齐 queries/ 下对应
-    /// 单行查询的 SELECT，单侧改动即漂移。
-    const CHUNK_SQL_PREFIX: &'static str;
-    /// WHERE 子句里的 id 列（带表别名时含限定）。
-    const ID_COLUMN: &'static str;
+    /// `… WHERE id IN ({})` 模板，`{}` 处填绑定槽。
+    const CHUNK_SQL: &'static str;
     /// 分块查询失败日志用的表标签。
     const LOG_LABEL: &'static str;
 
@@ -263,11 +260,7 @@ trait PrefetchRow: for<'r> sqlx::FromRow<'r, sqlx::sqlite::SqliteRow> {
 }
 
 impl PrefetchRow for Album {
-    // 列集逐列对齐 queries/library/find_album_metadata_by_id.sql 的 SELECT
-    const CHUNK_SQL_PREFIX: &'static str = "SELECT id, title, title_sortable, \
-        NULLIF(artist_display_override, '') AS artist_display_override, release_date, \
-        date_precision, created_at, label, catalog_number, isrc, vinyl_numbering FROM album";
-    const ID_COLUMN: &'static str = "id";
+    const CHUNK_SQL: &'static str = include_str!("../../queries/library/find_albums_by_ids.sql");
     const LOG_LABEL: &'static str = "album";
 
     fn row_id(&self) -> i64 {
@@ -276,10 +269,7 @@ impl PrefetchRow for Album {
 }
 
 impl PrefetchRow for Track {
-    // 列集逐列对齐 queries/library/find_track_by_id.sql 的 SELECT
-    const CHUNK_SQL_PREFIX: &'static str = "SELECT id, title, album_id, track_number, \
-        disc_number, duration, location, artist_names, disc_subtitle FROM track";
-    const ID_COLUMN: &'static str = "id";
+    const CHUNK_SQL: &'static str = include_str!("../../queries/library/find_tracks_by_ids.sql");
     const LOG_LABEL: &'static str = "track";
 
     fn row_id(&self) -> i64 {
@@ -288,15 +278,8 @@ impl PrefetchRow for Track {
 }
 
 impl PrefetchRow for ArtistWithCounts {
-    // 列集逐列对齐 queries/library/find_artist_with_counts_by_id.sql 的 SELECT
-    const CHUNK_SQL_PREFIX: &'static str = "SELECT a.id, a.name, \
-        (SELECT COUNT(*) FROM album_artist aa WHERE aa.artist_id = a.id) AS album_count, \
-        (SELECT COUNT(*) FROM track t \
-        JOIN album_artist aa ON t.album_id = aa.album_id \
-        WHERE aa.artist_id = a.id) \
-        + (SELECT COUNT(*) FROM track_artist ta WHERE ta.artist_id = a.id) AS track_count \
-        FROM artist a";
-    const ID_COLUMN: &'static str = "a.id";
+    const CHUNK_SQL: &'static str =
+        include_str!("../../queries/library/find_artists_with_counts_by_ids.sql");
     const LOG_LABEL: &'static str = "artist";
 
     fn row_id(&self) -> i64 {
@@ -332,13 +315,9 @@ async fn prefetch_rows_chunked<Row: PrefetchRow + Send + Unpin>(
             return;
         }
 
-        // 内联动态 SQL 先例：db.rs playlist_contains_all_tracks
-        let sql = format!(
-            "{} WHERE {} IN ({})",
-            Row::CHUNK_SQL_PREFIX,
-            Row::ID_COLUMN,
-            db::in_placeholders(chunk.len())
-        );
+        // 模板里的 `{}` 只有 IN 的绑定槽这一处（门禁不让模板文件的注释里再出现）。
+        // `format!` 只吃字面量，模板是按类型取的关联常量，所以用 replacen 填洞
+        let sql = Row::CHUNK_SQL.replacen("{}", &db::in_placeholders(chunk.len()), 1);
         let mut query = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql));
         for &id in chunk {
             query = query.bind(id);
@@ -1038,6 +1017,58 @@ mod tests {
     use meliora_library::types::{
         DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH, DBString,
     };
+
+    /// 分块预取与逐行读取必须取回同一组列：两张查询的 SELECT 清单各写一份，单侧改动
+    /// （给单行查询加一列、漏给分块查询）会让同一行在滚动预取后与逐行读取后形状
+    /// 不同——缺列在预取路径上只留一条 debug 日志，那一行永远显示占位。
+    /// 断言方式：两份语句各去掉自己的 WHERE 尾巴后，剩余文本（忽略空白与注释）相等。
+    #[test]
+    fn chunk_queries_match_their_single_row_queries() {
+        fn normalize(sql: &str) -> String {
+            sql.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with("--"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+        fn head(label: &str, sql: &str, tail: &str) -> String {
+            normalize(sql)
+                .strip_suffix(&normalize(tail))
+                .unwrap_or_else(|| panic!("{label}: 查询不再以 `{tail}` 收尾"))
+                .to_owned()
+        }
+
+        let cases = [
+            (
+                "album",
+                include_str!("../../queries/library/find_albums_by_ids.sql"),
+                include_str!("../../queries/library/find_album_metadata_by_id.sql"),
+                "WHERE id IN ({})",
+                "WHERE id = $1;",
+            ),
+            (
+                "track",
+                include_str!("../../queries/library/find_tracks_by_ids.sql"),
+                include_str!("../../queries/library/find_track_by_id.sql"),
+                "WHERE id IN ({})",
+                "WHERE id = $1;",
+            ),
+            (
+                "artist",
+                include_str!("../../queries/library/find_artists_with_counts_by_ids.sql"),
+                include_str!("../../queries/library/find_artist_with_counts_by_id.sql"),
+                "WHERE a.id IN ({})",
+                "WHERE a.id = $1;",
+            ),
+        ];
+        for (label, chunk, single, chunk_tail, single_tail) in cases {
+            assert_eq!(
+                head(label, chunk, chunk_tail),
+                head(label, single, single_tail),
+                "{label}: 分块查询与单行查询的列集漂移"
+            );
+        }
+    }
 
     #[test]
     fn selects_release_date_formats_for_each_precision() {

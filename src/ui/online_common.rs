@@ -343,6 +343,7 @@ pub(crate) fn page_scroll_container(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn empty_dedup() -> PlayFetchDedup {
         PlayFetchDedup {
@@ -390,5 +391,28 @@ mod tests {
             !dedup.in_flight.contains(&1),
             "a finished fetch must not stay tagged in-flight"
         );
+    }
+
+    /// 整数字段面对变形载荷：整数与整数字符串直接取；其余（非整数数字、非数字字符串、
+    /// 空串、别的类型）一律继续试下一个键。0 是「端点省略 id」的身份哨兵（架构契约 2）
+    /// ——把不可解析的值当成 0 返回，等于用一个合法身份去匹配别的曲目。
+    #[test]
+    fn i64_field_falls_through_unparseable_candidates() {
+        assert_eq!(i64_field(&json!({"a": 42}), &["a"]), 42);
+        assert_eq!(i64_field(&json!({"a": "42"}), &["a"]), 42);
+        assert_eq!(i64_field(&json!({"a": 2.5, "b": 7}), &["a", "b"]), 7);
+        assert_eq!(i64_field(&json!({"a": "x", "b": 7}), &["a", "b"]), 7);
+        assert_eq!(i64_field(&json!({"a": "", "b": 7}), &["a", "b"]), 7);
+        assert_eq!(i64_field(&json!({"a": null, "b": 7}), &["a", "b"]), 7);
+        assert_eq!(i64_field(&json!({"a": [7]}), &["a"]), 0);
+        assert_eq!(i64_field(&json!({}), &["a"]), 0);
+    }
+
+    #[test]
+    fn string_field_skips_empty_and_non_string_values() {
+        assert_eq!(string_field(&json!({"a": "x"}), &["a"]), "x");
+        assert_eq!(string_field(&json!({"a": "", "b": "y"}), &["a", "b"]), "y");
+        assert_eq!(string_field(&json!({"a": 7, "b": "y"}), &["a", "b"]), "y");
+        assert_eq!(string_field(&json!({}), &["a"]), "");
     }
 }

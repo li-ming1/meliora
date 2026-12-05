@@ -617,7 +617,8 @@ pub fn reload_liked_ids(cx: &mut App) {
     cx.spawn(async move |cx| {
         let result = meliora_core::RUNTIME
             .spawn(async move {
-                const QUERY: &str = "SELECT track_id FROM playlist_item WHERE playlist_id = ?";
+                const QUERY: &str =
+                    include_str!("../../../queries/playlist/playlist_track_ids.sql");
                 sqlx::query_as::<_, (i64,)>(QUERY)
                     .bind(LIKED_SONGS_PLAYLIST_ID)
                     .fetch_all(&pool)
