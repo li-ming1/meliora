@@ -137,6 +137,10 @@ fn live_offline_flow() {
 
 /// 端到端播放路径测试：搜索 -> 播放 URL -> 经 HTTP 媒体源打开流 -> 启动 symphonia 解码
 /// -> 读元数据。
+// 根 feature `kugou` 隐含 `online_sources`，但 member 级构建面（`-p meliora-core
+// --features kugou`）不带它：此时 `media::http_source` 只是保住类型名的占位模块
+// （见 `media.rs`），没有 `open_http_media`，本条测试引用它会编不过。
+#[cfg(feature = "online_sources")]
 #[test]
 #[ignore = "live network call against KuGou servers"]
 fn live_http_source_decodes_kugou_stream() {
