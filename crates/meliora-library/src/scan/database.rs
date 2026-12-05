@@ -18,7 +18,7 @@ use crate::scan::{
 use meliora_core::media::metadata::Metadata;
 
 pub use albums::AlbumCacheKey;
-use albums::insert_album;
+use albums::{album_display, insert_album};
 pub(crate) use artist_links::recompute_album_artists;
 pub use artist_links::{flush_album_artists, flush_track_artists, sweep_orphan_artists};
 pub use relocate::relocate_track;
@@ -90,13 +90,6 @@ pub async fn update_metadata(
         metadata.artist, metadata.name
     );
 
-    let album_artist = metadata
-        .album_artist
-        .as_deref()
-        .filter(|s| !s.trim().is_empty());
-    let artist = metadata.artist.as_deref().filter(|s| !s.trim().is_empty());
-    let display_override = album_artist.or(artist);
-
     // 曲目当前所在专辑先行锚定：display_override 属可变展示元数据，retag 改变
     // 它时 get_album_id 的等值匹配会失配、UPSERT 会分裂出第二张同 title+mbid
     // 的幽灵专辑——用旧专辑 id 作锚定分支就地复用并更新原行（上游 bde230c）。
@@ -112,7 +105,7 @@ pub async fn update_metadata(
     let album_id = insert_album(
         conn,
         metadata,
-        display_override,
+        album_display(metadata),
         previous_album_id,
         is_force,
         &mut caches.force_encountered,

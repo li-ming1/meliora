@@ -114,9 +114,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
 - **健基线**（1.100.1）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
-  = **878 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 实测；Idle + 2 核下编译 16–22 分钟）。
-  较 864 的 +14：`meliora_core::env` 非 UTF-8 口径 1、`strip_verbatim_prefix_path` 三条、
-  专辑展示名守卫 1、拖动推送合并闸 9（`meliora-ui-core` 111 → 120）。
+  = **880 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 实测；Idle + 2 核下编译 16–22 分钟）。
+  较 864 的 +16：`meliora_core::env` 非 UTF-8 口径 1、`strip_verbatim_prefix_path` 三条、
+  专辑展示名守卫 1、拖动推送合并闸 9（`meliora-ui-core` 111 → 120）、专辑展示名写入
+  规则 2（`meliora-library` 230 → 232）。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-05 现状）：
   `font-subset-check`（字形子集完整）/ `architecture-gate`（21 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面，
@@ -176,8 +177,8 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 重复副本拒绝也写扫描记录 | `SkippedDuplicateFolder` 是「旧副本仍在」的临时判定，写记录等于固化——旧副本日后消失时没有任何路径失效这条记录，新副本被后续扫描全部跳过 | **done** `32115d7`：只对真正写库的文件记记录（代价：每次扫描重读被拒文件） |
 | — | 单文件搬迁改指整个旧文件夹的专辑认领 | `queries/scan/relocate_album_folder.sql` 按**文件夹**重指，而同专辑其余曲目下次重读时命中 `album_path_still_populated`（认领指向的新文件夹里正好有刚搬走那首）→ 整张专辑被判重复副本 | **done** `32115d7`：`AND NOT EXISTS (SELECT 1 FROM track WHERE folder = $2)`——该文件夹搬空（整目录改名）才跟着走 |
 | — | `create_album` 重建专辑时清空发行日期/厂牌/目录号/ISRC | 冲突更新直接写 `EXCLUDED`，与 `update_album_display.sql` 头部「无 tag 不清空」契约矛盾，每次扫描重复（稳态全 NULL） | **done** `5855076`：五列 `COALESCE(EXCLUDED.x, album.x)` |
-| P2 | `get_album_id` 的 `mbid != 'none'` 分支让锚定/override 两个分支同时失去约束力 | `queries/scan/get_album_id.sql`：带真 MBID 时后两个条件恒真，`fetch_one` 只取第一行（不报错），`update_album_display` 把展示歌手改成最后扫描到的那条 → 两次扫描之间来回翻 | **部分 done `337a18a`**：选行改为确定性优先级（锚定行 > 本曲 tag 精确一致的 override 行 > 最小 id），测试反证过（去掉 ORDER BY 则 `left:1 right:2` 红），展转已止住。**仍 blocked：产品裁决**——`update_album_display` 是否允许覆盖已有的非空 override、两行是否合并 |
-| P2 | `''` 与 `'X'` 的 `artist_display_override` 把同一专辑劈成两行 | 无 album artist tag 的曲目落 `''`，与 `'X'` 不冲突 → 同专辑两行（一行回退 `Unknown Artist`），专辑级操作被劈开；迁移只合了旧库、写侧仍在产生 | **blocked：产品裁决**（同上，一起改）。读侧选行已确定性（上一行），所以游标不会再跳，但两行仍分别存在。**它引发的一处硬故障已修 `ca2099d`**：本曲 tag 为 `X` 而锚定落在 `''` 行时，展示名同步成了「把 `''` 行改成 `X`」→ 撞 `album_title_override_mbid` → 该曲目每次扫描都写入失败；`update_album_display.sql` 加 `NOT EXISTS` 守卫（撞键即跳过），反证见提交说明 |
+| P2 | `get_album_id` 的 `mbid != 'none'` 分支让锚定/override 两个分支同时失去约束力 | `queries/scan/get_album_id.sql`：带真 MBID 时后两个条件恒真，`fetch_one` 只取第一行（不报错），`update_album_display` 把展示歌手改成最后扫描到的那条 → 两次扫描之间来回翻 | **done `337a18a` + 展示名写入规则（2026-12-05，按推荐，§8 #16）**：选行改为确定性优先级（锚定行 > 本曲 tag 精确一致的 override 行 > 最小 id），测试反证过（去掉 ORDER BY 则 `left:1 right:2` 红），展转已止住。`update_album_display` 此前「谁的展示值最后写谁」，混编专辑的展示歌手仍随扫描顺序翻；现在只认明确的 album-artist tag（可改写），曲目歌手回退值只填空——与 `artist_sort_tag` 同一条规则。两行不合并 |
+| P2 | `''` 与 `'X'` 的 `artist_display_override` 把同一专辑劈成两行 | 无 album artist tag 的曲目落 `''`，与 `'X'` 不冲突 → 同专辑两行（一行回退 `Unknown Artist`），专辑级操作被劈开；迁移只合了旧库、写侧仍在产生 | **按推荐不合并，销项（2026-12-05，§8 #16）**：专辑身份含展示名是有意设计（不同的 album-artist tag 就是不同的专辑），合并要改归组语义、动用户库里的行。写侧的分裂来源是强制重扫——`create_album.sql` 按展示值 upsert，混编专辑（明确 tag `X` / 回退值 `Y`）会落成两行（SQL 层用 `sqlite3` 复现过）；普通重扫里带真 MBID 的专辑会把不带 tag 的曲目并进已有行，无 MBID 的仍各行其是。它引发过的硬故障已修 `ca2099d`（`NOT EXISTS` 守卫，撞键即跳过，反证见提交说明） |
 | P3 | `get_or_create_artwork` 把 DB 错误抑成 `None` 并记忆化 | `crates/meliora-library/src/scan/artwork/repository.rs` 的 `logged()` 把 `sqlx::Error` 降 `warn!` 返回 `None`，`stage_artwork` 把 `None` 写进 `caches.art_ids` → 一次瞬时错误让该哈希在本次扫描内永久解析为 `None`（同哈希曲目全部无封面，不进 `ScanFailures`） | **done** `d990ee9`：只缓存成功解析出的行（不缓存只多一条哈希查询，同哈希后续曲目重试自愈）。**不改签名**——`Result<Option<i64>>` 要跨四个调用点、收益只是让 DB 错误进 `ScanFailures` 计数，而 log 已具备 |
 | P3 | 写路径上的同步文件系统 IO | `crates/meliora-library/src/scan/database/tracks.rs` 的 `claimed_folder_holds_audio` 在 async 写入路径直接 `std::fs::metadata` + `read_dir`；挂死的 SMB 会让扫描卡在「正在扫描」（`WORKER_JOIN_TIMEOUT` 只覆盖 `spawn_blocking` 的 join） | **done** `7e5bb37`：改 `tokio::fs` + `tokio::time::timeout`（`FOLDER_PROBE_TIMEOUT` = 5s），超时按「文件夹仍在」保守处理。五条分支测试钉住语义 |
 | P4 | 单专辑 finalize 失败后仍提交 | `crates/meliora-library/src/scan/artwork/finalize.rs:172` 的 `Err` 只 `error!`，循环结束照常 `tx.commit()`——可能已改部分曲目的 `artwork_id` 而专辑行未同步（下次扫描自愈） | **done** `37eaff6`：`finalize_scan_art` 逐专辑 `SAVEPOINT album_finalize`（成功 RELEASE；失败 ROLLBACK TO + RELEASE 后记 error），孤儿 artwork 清理仍在提交前统一跑 |
@@ -654,6 +655,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 资源管理器定位不毁掉非 UTF-8 文件名 | `crates/meliora-core/src/paths.rs`（`strip_verbatim_prefix_path_preserves_non_utf8_units`） | 退回 `to_string_lossy` 再转 `PathBuf` ⇒ 解不出的单元变 U+FFFD，资源管理器去开一个不存在的文件（测试里对旧路做了反证断言） |
 | 专辑展示名同步不撞唯一索引：撞键即跳过、不冲突照旧生效 | `crates/meliora-library/src/scan/database/tests.rs`（`update_album_display_skips_override_owned_by_split_row`） | 去掉 `NOT EXISTS` 守卫 ⇒ `UNIQUE constraint failed` 经 `insert_album` 的 `?` 冒出 ⇒ 那首曲目每次扫描都写入失败（旧 SQL 的报错用 Python `sqlite3` 种库反证过） |
 | 拖动推送合并闸的三条规则：到点且值变才推、这次拖动推过且尾值不同才补、reset 清账——4000 步随机操作流下与按书面规则推演的模型逐条一致 | `crates/meliora-ui-core/src/components/drag_push_gate.rs`（`randomized_operations_match_the_written_rules`） | 改坏其一（flush 忘了要求「推过」、admit 忘了去重）⇒ 旋钮/频段图/滑条同时多推或少推一拍：多推 = 白跑 DSP 链与多余的播放命令，少推 = 松手后的最终值永远到不了配置 |
+| 专辑展示歌手只认明确的 album-artist tag：曲目歌手回退值不改写已有展示名、只填空；带 tag 的曲目照旧同步 | `crates/meliora-library/src/scan/database/tests.rs`（`fallback_display_only_fills_an_empty_album_artist`、`update_metadata_untagged_track_keeps_explicit_album_artist`） | 去掉 SQL 里「非明确则保留」的分支 ⇒ 混编专辑的展示歌手取决于扫描顺序：后写的不带 tag 那首把整张专辑改成自己的曲目歌手（旧 SQL 用 Python `sqlite3` 复现过：`X` 被改成 `Y`） |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
@@ -796,6 +798,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 13 | `RefreshContext` 加 `#[non_exhaustive]` + `new()`/`with_*` 构造；判据由门禁 `cfg-field-guard` 固化（只管「未门控字段全是 `pub`」的 `pub struct`） | 字段按 feature 门控的结构体被跨 member struct literal 构造时，只在单个 feature 组合下打穿（已发生）；类型级守卫比注释可靠。被否「所有带门控字段的 `pub struct` 一律加」——全部字段私有的（`QueueItemData`、`PlaybackThread`）外部写不出 literal，加了只是噪声 | enum 的结构体变体也出现 feature 门控字段时（评估是否把规则扩到 enum） |
 | 14 | `no-future-dates` 判「晚于今天 + 1 天」而不是「晚于今天」 | CI 按 UTC 计日，UTC+8 的作者在 0–8 点提交的「当天」比 CI 的日期大一天，零容差会让这个时段的提交在 CI 上假红。代价：只超前一天的误标（2026-12-05 那次有 20 处）机器分不出来，靠 §3「先看系统时钟」的纪律 | 需要更严的日期纪律时（改成拿 `git log` 的提交日期比对，就不依赖墙上时钟） |
 | 15 | `no-lock-unwrap` 只拦裸 `unwrap`，不拦带参的 `_or_else` 毒化恢复 | 带参恢复是非致命的；要拦它就得按文件豁免 `crates/meliora-core/src/sync.rs` 的助手本体——违反「规则不得需要 allowlist」。代价：别处若冒出第二份手工恢复实现，规则不报（那是 SSOT 漂移，不是崩溃） | 出现第二个手工恢复点时（那时改成「`lock().unwrap_or_else(` 只许出现在 sync.rs」并接受单文件豁免） |
+| 16 | 专辑展示歌手的写入规则与 sort tag 对齐：明确的 album-artist tag 可改写，曲目歌手回退值只填空；因 tag 不同分裂出的专辑行不合并 | 旧规则「谁的展示值最后写谁」让混编专辑（部分曲目缺 album-artist tag）的展示歌手随扫描顺序翻，而 `artist_sort_tag` 早已只认明确 tag。合并分裂行要改专辑归组语义（身份键含展示名是有意设计）、动用户库里的行，收益只是少数专辑的观感；tag 改一致后一次强制重扫就会并回一行（upsert 按展示值落行，空出的旧行由 `update_track_album_cleanup` 触发器清掉） | 有用户反馈混编专辑在强制重扫后被劈成两张且无法接受时，再议「回退值并入同 (title, mbid) 的已有行」 |
 
 
 ## 9. 运行时拓扑（执行上下文所有权）

@@ -33,14 +33,36 @@ pub(super) fn bind_release_date(metadata: &Metadata) -> (Option<String>, Option<
 pub(super) const GET_ALBUM_ID_SQL: &str =
     include_str!("../../../../../queries/scan/get_album_id.sql");
 
-/// 命中已有专辑后同步展示名；`NOT EXISTS` 守卫防撞唯一索引（见查询文件头部）。
+/// 命中已有专辑后同步展示名；回退值只填空、`NOT EXISTS` 守卫防撞唯一索引
+/// （规则与缘由见查询文件头部）。
 pub(super) const UPDATE_ALBUM_DISPLAY_SQL: &str =
     include_str!("../../../../../queries/scan/update_album_display.sql");
+
+/// 专辑展示歌手的候选值与它的来路。没有 album-artist tag 时回退到曲目歌手——
+/// 回退值只能给空展示名填空，不能改写专辑已有的展示名。
+#[derive(Clone, Copy)]
+pub(super) struct AlbumDisplay<'a> {
+    pub value: Option<&'a str>,
+    /// `value` 来自明确的 album-artist tag（空白串视同没有）。
+    pub is_explicit: bool,
+}
+
+pub(super) fn album_display(metadata: &Metadata) -> AlbumDisplay<'_> {
+    let album_artist = metadata
+        .album_artist
+        .as_deref()
+        .filter(|s| !s.trim().is_empty());
+    let artist = metadata.artist.as_deref().filter(|s| !s.trim().is_empty());
+    AlbumDisplay {
+        value: album_artist.or(artist),
+        is_explicit: album_artist.is_some(),
+    }
+}
 
 pub(super) async fn insert_album(
     conn: &mut SqliteConnection,
     metadata: &Metadata,
-    display_override: Option<&str>,
+    display: AlbumDisplay<'_>,
     previous_album_id: Option<i64>,
     is_force: bool,
     force_encountered_albums: &mut FxHashSet<i64>,
@@ -58,7 +80,7 @@ pub(super) async fn insert_album(
     let cache_key: AlbumCacheKey = (
         album.clone(),
         mbid.clone(),
-        display_override.map(str::to_string),
+        display.value.map(str::to_string),
     );
 
     if !is_force && let Some(&cached_id) = album_cache.get(&cache_key) {
@@ -68,7 +90,7 @@ pub(super) async fn insert_album(
     let result: Result<(i64,), sqlx::Error> = sqlx::query_as(GET_ALBUM_ID_SQL)
         .bind(album)
         .bind(&mbid)
-        .bind(display_override)
+        .bind(display.value)
         .bind(previous_album_id)
         .fetch_one(&mut *conn)
         .await;
@@ -85,10 +107,12 @@ pub(super) async fn insert_album(
         Ok((id,)) if !should_force => {
             // 非 force 重扫命中已有专辑时也要应用改动的 tag：锚定/mbid 分支
             // 命中的行其 display_override 可能已过时（上游 bde230c）；无 tag
-            // 的文件保持专辑现有值不清空（COALESCE 见查询）
+            // 的文件保持专辑现有值不清空（COALESCE 见查询），回退值（本曲没有
+            // album-artist tag）只填空
             sqlx::query(UPDATE_ALBUM_DISPLAY_SQL)
                 .bind(id)
-                .bind(display_override)
+                .bind(display.value)
+                .bind(display.is_explicit)
                 .execute(&mut *conn)
                 .await?;
             if let Some(sort_tag) = metadata
@@ -115,7 +139,7 @@ pub(super) async fn insert_album(
                 sqlx::query_as(include_str!("../../../../../queries/scan/create_album.sql"))
                     .bind(album)
                     .bind(metadata.sort_album.as_ref().unwrap_or(album))
-                    .bind(display_override)
+                    .bind(display.value)
                     .bind(
                         metadata
                             .album_artist_sort

@@ -2121,6 +2121,48 @@ async fn get_album_id_prefers_anchor_then_matching_override() {
     assert_eq!(pick(&mut conn, Some("X"), Some(999)).await, tagged);
 }
 
+/// 插一行专辑（`title` 同时作排序名），返回 id。
+async fn insert_display_row(
+    conn: &mut sqlx::SqliteConnection,
+    title: &str,
+    override_tag: &str,
+) -> i64 {
+    sqlx::query_as::<_, (i64,)>(
+        "INSERT INTO album (title, title_sortable, artist_display_override, mbid) \
+         VALUES (?1, ?1, ?2, 'mbid-1') RETURNING id",
+    )
+    .bind(title)
+    .bind(override_tag)
+    .fetch_one(conn)
+    .await
+    .unwrap()
+    .0
+}
+
+async fn display_override_of(conn: &mut sqlx::SqliteConnection, id: i64) -> String {
+    sqlx::query_as::<_, (String,)>("SELECT artist_display_override FROM album WHERE id = ?1")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+        .unwrap()
+        .0
+}
+
+/// 以一首曲目的身份写展示名：`explicit` = 这首曲目带明确的 album-artist tag。
+async fn write_display_override(
+    conn: &mut sqlx::SqliteConnection,
+    id: i64,
+    override_tag: Option<&str>,
+    explicit: bool,
+) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
+    sqlx::query(super::albums::UPDATE_ALBUM_DISPLAY_SQL)
+        .bind(id)
+        .bind(override_tag)
+        .bind(explicit)
+        .execute(conn)
+        .await
+}
+
 /// 分裂的两行（`''` 与 `'X'`）并存时，把展示名写到已锚定那行不能撞唯一索引。
 /// 旧查询直接写会报 `UNIQUE constraint failed`，错误经 `insert_album` 调用点的 `?`
 /// 冒出去，等于那首曲目整条扫描写入失败。触发形态：本曲带 album-artist tag `X`，
@@ -2130,49 +2172,80 @@ async fn update_album_display_skips_override_owned_by_split_row() {
     let (_dir, pool) = create_test_pool("album-display-guard").await;
     let mut conn = pool.acquire().await.unwrap();
 
-    async fn insert_split_row(conn: &mut sqlx::SqliteConnection, override_tag: &str) -> i64 {
-        sqlx::query_as::<_, (i64,)>(
-            "INSERT INTO album (title, title_sortable, artist_display_override, mbid) \
-             VALUES ('Shared Album', 'Shared Album', ?1, 'mbid-1') RETURNING id",
-        )
-        .bind(override_tag)
-        .fetch_one(conn)
-        .await
-        .unwrap()
-        .0
-    }
-    async fn display_override_of(conn: &mut sqlx::SqliteConnection, id: i64) -> String {
-        sqlx::query_as::<_, (String,)>("SELECT artist_display_override FROM album WHERE id = ?1")
-            .bind(id)
-            .fetch_one(conn)
-            .await
-            .unwrap()
-            .0
-    }
-    async fn write_display_override(
-        conn: &mut sqlx::SqliteConnection,
-        id: i64,
-        override_tag: Option<&str>,
-    ) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
-        sqlx::query(super::albums::UPDATE_ALBUM_DISPLAY_SQL)
-            .bind(id)
-            .bind(override_tag)
-            .execute(conn)
-            .await
-    }
-
-    let untagged = insert_split_row(&mut conn, "").await;
-    insert_split_row(&mut conn, "X").await;
+    let untagged = insert_display_row(&mut conn, "Shared Album", "").await;
+    insert_display_row(&mut conn, "Shared Album", "X").await;
 
     // 向已存 `''` 的行写 `'X'`：另一行已占着这个 override，跳过而不是报错
-    write_display_override(&mut conn, untagged, Some("X"))
+    write_display_override(&mut conn, untagged, Some("X"), true)
         .await
         .expect("撞唯一索引会让这首曲目整条扫描写入失败");
     assert_eq!(display_override_of(&mut conn, untagged).await, "");
 
     // 不冲突的写入照旧生效（守卫不能把这条路径整个堵死）
-    write_display_override(&mut conn, untagged, Some("Y"))
+    write_display_override(&mut conn, untagged, Some("Y"), true)
         .await
         .unwrap();
     assert_eq!(display_override_of(&mut conn, untagged).await, "Y");
+}
+
+/// 展示歌手只认明确的 album-artist tag：没有 tag 的曲目的回退值（track artist）
+/// 只填空、不覆盖。旧查询不区分来路，回退值照写——去掉 SQL 里「非明确则保留」的
+/// 分支，第一条断言会翻成 `Y`（用 Python `sqlite3` 对旧 SQL 复现过）。
+#[tokio::test]
+async fn fallback_display_only_fills_an_empty_album_artist() {
+    let (_dir, pool) = create_test_pool("album-display-fallback").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let explicit = insert_display_row(&mut conn, "Tagged Album", "X").await;
+    // 不带 album-artist tag 的曲目：回退值不改写已有的展示名
+    write_display_override(&mut conn, explicit, Some("Y"), false)
+        .await
+        .unwrap();
+    assert_eq!(display_override_of(&mut conn, explicit).await, "X");
+    // 带明确 tag 的曲目照旧同步（retag 之后展示名跟着走）
+    write_display_override(&mut conn, explicit, Some("Z"), true)
+        .await
+        .unwrap();
+    assert_eq!(display_override_of(&mut conn, explicit).await, "Z");
+    // 连 artist tag 都没有（`NULL`）：保留
+    write_display_override(&mut conn, explicit, None, false)
+        .await
+        .unwrap();
+    assert_eq!(display_override_of(&mut conn, explicit).await, "Z");
+
+    // 空展示名仍由回退值填上：没有任何 album-artist tag 的专辑得有个可显示的歌手
+    let empty = insert_display_row(&mut conn, "Untagged Album", "").await;
+    write_display_override(&mut conn, empty, Some("Y"), false)
+        .await
+        .unwrap();
+    assert_eq!(display_override_of(&mut conn, empty).await, "Y");
+}
+
+/// 端到端回归：一张专辑（真 MBID）里一部分曲目带 album-artist tag、一部分不带。
+/// 旧规则「谁的展示值最后写谁」让展示歌手取决于扫描顺序——后写的不带 tag 那首
+/// 会把整张专辑改成自己的曲目歌手。
+#[tokio::test]
+async fn update_metadata_untagged_track_keeps_explicit_album_artist() {
+    let (dir, pool) = create_test_pool("db-display-fallback-test").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let mut tagged = track_metadata("Album", "X", "Track 1", 1);
+    tagged.mbid_album = Some("mbid-1".to_string());
+    let mut untagged = track_metadata("Album", "Y", "Track 2", 2);
+    untagged.album_artist = None;
+    untagged.mbid_album = tagged.mbid_album.clone();
+    insert_metadata(&mut conn, &tagged, &dir.utf8_join("track1.flac"))
+        .await
+        .unwrap();
+    insert_metadata(&mut conn, &untagged, &dir.utf8_join("track2.flac"))
+        .await
+        .unwrap();
+
+    // 同一张专辑只有一行，展示歌手是带 tag 那首给出的专辑歌手
+    assert_eq!(count_rows(&pool, "album").await, 1);
+    let (display,): (String,) = sqlx::query_as("SELECT artist_display_override FROM album")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(display, "X");
 }
