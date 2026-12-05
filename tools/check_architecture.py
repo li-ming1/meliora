@@ -1322,6 +1322,55 @@ def check_tests_gated() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 23：台账不记源码行号
+
+# 反引号里的「路径:行号」：完整路径、裸文件名，或省略路径的 `:768/774` 简写。
+_LEDGER_LINE_REF = re.compile(
+    r"`(?::\d+|[\w.\-/…]+\.(?:rs|sql|yml|yaml|toml|py|md|json|txt|cmd|sh):\d+)[^`\n]*`"
+)
+_LEDGER_REF_EXISTS: dict[str, bool] = {}
+
+
+def _ledger_ref_points_at_repo(path: str) -> bool:
+    """行号引用的路径是否指向仓库里的真实文件。
+
+    裸文件名按 `src/`、`crates/`、`tools/`、`assets/` 下有没有同名文件算；省略前缀的
+    写法（`…/x.rs`）无法核对，按指向仓库处理。反证表里引用的探针文件不在仓库里，
+    所以不拦——它们的位置本来就写成 `N:`。
+    """
+    if path not in _LEDGER_REF_EXISTS:
+        if path.startswith(("…", "...")):
+            _LEDGER_REF_EXISTS[path] = True
+        elif "/" not in path:
+            _LEDGER_REF_EXISTS[path] = any(
+                any(directory.rglob(path))
+                for directory in (SRC, CRATES, ROOT / "tools", ROOT / "assets")
+            )
+        else:
+            _LEDGER_REF_EXISTS[path] = (ROOT / path).exists()
+    return _LEDGER_REF_EXISTS[path]
+
+
+def check_no_source_line_refs() -> None:
+    """台账里不得用「路径:行号」指向源码——写「文件 + 符号」。
+
+    本文件的写法约束是「每行必须可验证」，而行号在代码挪动后静默指空。2026-12-05
+    清理时 80 处行号引用（108 个行号）里大多数已经指错（同一条记录里的符号早已下移
+    几十行），还有 3 条「扫过」记录连内容都跟着失实（路径写错、把测试函数里的线程
+    算成生产线程）。
+    """
+    text = GOVERNANCE.read_text(encoding="utf-8")
+    for lineno, line in enumerate(text.split("\n"), 1):
+        for match in _LEDGER_LINE_REF.finditer(line):
+            path = re.split(r":\d", match.group(0), 1)[0].lstrip("`")
+            if not path or _ledger_ref_points_at_repo(path):
+                fail(
+                    "no-source-line-refs",
+                    f"docs/GOVERNANCE.md:{lineno}",
+                    f"{match.group(0)}（行号会静默指空，改写成「文件 + 符号」）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1345,6 +1394,7 @@ RULES = (
     check_no_lock_unwrap,
     check_no_future_dates,
     check_tests_gated,
+    check_no_source_line_refs,
 )
 
 
