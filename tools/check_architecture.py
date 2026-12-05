@@ -568,9 +568,9 @@ def check_profile_parity() -> None:
 # 模块的类型；把它算进生产依赖图会永久制造一个假环。它是测试域的入口，不是生产依赖。
 _CYCLE_EXEMPT_NODES = {"testing"}
 
-_COMMENT_OR_STRING = re.compile(
-    r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.DOTALL
-)
+# 原始字符串的起始（`r"` / `r#"` / `br"` / `cr##"` …）；结束标记是同个数的 `#`。
+_RAW_STRING_HEAD = re.compile(r'(?:br|cr|r)(#*)"')
+_IDENT_CHAR = re.compile(r"[A-Za-z0-9_]")
 _CRATE_REF = re.compile(r"\bcrate::([A-Za-z_][A-Za-z0-9_]*)(?:::([A-Za-z_][A-Za-z0-9_]*))?")
 _MOD_HEAD = re.compile(
     r"^\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*(\{|;)"
@@ -650,9 +650,69 @@ def _cfg_implies_test(line: str) -> bool:
 
 
 def _strip_comments_and_strings(src: str) -> str:
-    return _COMMENT_OR_STRING.sub(
-        lambda m: "\n" * m.group().count("\n") or " ", src
-    )
+    """把注释、字符串与字符字面量替换成空白；换行数不变，结果与原文逐行对齐。
+
+    必须按词法走，不能用一条正则：`'"'` 会被当成字符串开头，`r"C:\\"` 里紧贴收尾
+    引号的反斜杠会被当成转义——两种情形都会一路吞到下一个引号，把中间的代码连
+    同花括号一起抹掉，测试模块的边界随之算错（2026-12-05 实测：测试区判定受影响
+    的 7 个文件里，测试行被当成生产行的有之，反之亦有之）。
+    """
+    out: list[str] = []
+    length = len(src)
+
+    def blank(start: int, end: int) -> None:
+        out.append("\n" * src.count("\n", start, end) or " ")
+
+    i = 0
+    while i < length:
+        ch = src[i]
+        raw = (
+            _RAW_STRING_HEAD.match(src, i)
+            if ch in "bcr" and (i == 0 or not _IDENT_CHAR.match(src[i - 1]))
+            else None
+        )
+        if src.startswith("//", i):
+            end = src.find("\n", i)
+            end = length if end < 0 else end
+            blank(i, end)
+            i = end
+        elif src.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < length and depth:
+                if src.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif src.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            blank(i, j)
+            i = j
+        elif raw is not None:
+            closing = '"' + raw.group(1)
+            end = src.find(closing, raw.end())
+            end = length if end < 0 else end + len(closing)
+            blank(i, end)
+            i = end
+        elif ch == '"':
+            j = i + 1
+            while j < length and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            end = min(j + 1, length)
+            blank(i, end)
+            i = end
+        elif ch == "'" and i + 1 < length and (src[i + 1] == "\\" or (i + 2 < length and src[i + 2] == "'")):
+            # 字符字面量（`'x'` / `'\\n'` / `'\\u{…}'`）；`'a` 这种后面不是 `'` 的是生命周期，原样保留
+            j = i + 2
+            if src[j - 1] == "\\" and j < length and src[j] == "u" and src[j + 1 : j + 2] == "{":
+                j = src.find("}", j)
+                j = length if j < 0 else j + 1
+            end = min(j + 1, length)
+            blank(i, end)
+            i = end
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 def _after_attributes(lines: list[str], index: int) -> int:
@@ -1233,6 +1293,35 @@ def check_no_future_dates() -> None:
             scan(path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8", errors="ignore"))
 
 
+# ---------------------------------------------------------------- 规则 22：测试函数必须在测试门控内
+
+# `#[test]` / `#[tokio::test]` / `#[gpui::test(…)]`；`test_case` 之类不算（`\b` 后不得接标识符字符）。
+TEST_ATTRIBUTE = re.compile(r"^\s*#\[\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*test\b")
+
+
+def check_tests_gated() -> None:
+    """带测试属性的函数只能出现在测试门控内（`#[cfg(test)]` 模块、测试专用条目、模块级测试文件）。
+
+    门控外的测试照样能跑——非测试构建里编译器会丢弃带 `#[test]` 的函数——但它对所有
+    「剥掉 `#[cfg(test)]` 再检查」的规则和扫描来说都是生产代码。2026-12-05 实测：5 个
+    文件里 8 个测试被追加在 `mod tests { … }` 的右花括号之后（往文件末尾追加时落到了
+    模块外面），其中 3 个文件的正则扫描统计因此失真。
+    """
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if _is_test_file(rel):
+            continue
+        lines = text.split("\n")
+        for index in _production_line_numbers(lines):
+            line = lines[index]
+            if not line.lstrip().startswith("//") and TEST_ATTRIBUTE.match(line):
+                fail(
+                    "tests-gated",
+                    f"{rel}:{index + 1}",
+                    f"{line.strip()[:80]}（测试函数在 `#[cfg(test)]` 门控之外，移进 `mod tests`）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1255,6 +1344,7 @@ RULES = (
     check_cfg_field_guard,
     check_no_lock_unwrap,
     check_no_future_dates,
+    check_tests_gated,
 )
 
 

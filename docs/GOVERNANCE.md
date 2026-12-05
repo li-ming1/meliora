@@ -41,6 +41,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `cfg-field-guard` | 字段按 feature 门控、未门控字段全是 `pub` 的 `pub struct` 没加 `#[non_exhaustive]`——某个 feature 组合下别的 crate 能用 struct literal 构造它，换个组合就编不过，而常用组合与当时的 CI 全绿（`RefreshContext` 事故同型） | 本节「结构守卫」（`RefreshContext::new` 先例） |
 | `no-lock-unwrap` | 生产代码里裸 `.lock()/.read()/.write().unwrap()`——release 是 panic=abort，一次毒化就是一次进程死亡，而毒化只说明「持锁线程 panic 过」，数据通常仍可用 | 本文件 §3「锁毒化策略全仓唯一」（`*_recovered` 助手） |
 | `no-future-dates` | 文档/注释里出现还没到的日期标注（容差一天）——本文件的写法约束是「每行必须可验证」，AGENTS.md 里多条契约又靠日期先后判定谁取代谁；两轮治理曾把日期整体写超前 1~2 天（27 处，`c2de898`） | 本文件开头「每行必须可验证」 |
+| `tests-gated` | `#[test]` 函数落在 `#[cfg(test)]` 门控之外——非测试构建里编译器会丢弃它，照样能编能跑，但对所有「剥掉测试区再检查」的规则和扫描它都是生产代码；往文件末尾追加测试时最容易落到 `mod tests { … }` 的右花括号后面（2026-12-05 实测 5 个文件 8 个） | 本节「反证纪律」依赖的测试区判定（§3「审计方法陷阱」同源） |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
@@ -50,10 +51,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 反证（2026-12-03 首批 8/8；2026-12-04 追加四条后 12/12，同日再追加 `module-cycles`
 后 13/13、`doc-paths` 后 14/14、`bundled-assets`/`font-families` 后 16/16、
 `module-docs` 后 18/18；2026-12-05 追加 `cfg-field-guard`、`no-lock-unwrap`、
-`no-future-dates` 后 21/21。`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+`no-future-dates` 后 21/21，同日再追加 `tests-gated` 后 22/22。`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 台账幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
-### 二十一条规则的注入反证（每条都实测能红，不是纸面规则）
+### 二十二条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
 「注入一处真违规 → 必须报红 → 删掉注入行复原 → 必须转绿」验过（2026-12-03 全量 8/8）：
@@ -82,8 +83,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `cfg-field-guard` | 在 `crates/meliora-core/src/` 下新建一个没有被任何 `mod` 引用的探针文件（`pub struct` 含一个 `pub` 字段 + 一个 `#[cfg(feature = "kugou")]` 字段，无 `#[non_exhaustive]`） | `[cfg-field-guard] crates/meliora-core/src/__gate_probe_cfg_field.rs:2: \`pub struct __GateProbeCfgField\` 的字段按 feature 门控（第 5 行）却没有 \`#[non_exhaustive]\`` |
 | `cfg-field-guard`（放行方向） | 同法再放三个探针：带一个未门控私有字段的 / 加了 `#[non_exhaustive]` 的 / `pub(crate)` 的 | 三次全绿。`QueueItemData`、`PlaybackThread` 属第一类（全部字段私有，外部写不出 literal）——规则首版曾把它们判红，收紧判据后放行 |
 | `no-lock-unwrap` | 新建探针文件：开头一个 `#[cfg(test)] mod tests`（里面就有 `lock().unwrap()`），其后的生产函数里再写一处 `shared.lock().unwrap()` | 只报 1 条：`[no-lock-unwrap] …/__gate_probe_lock.rs:12: let _g = shared.lock().unwrap();`——行号指向生产那行，测试块里的不报；`tests/` 目录下的探针文件也全绿 |
-| 测试区判定（规则 13/18/20/21 共用的 `_production_line_numbers` / `_is_test_file`） | 探针文件三件（均不被任何 `mod` 引用）：① 测试专用 `fn`（内含 `lock().unwrap()`）在前、生产函数里的 `lock().unwrap()` 居中、`#[cfg(test)] mod tests`（内含 `lock().unwrap()`）收尾；② 一真一假两个模块级声明（`#[cfg(not(test))] pub mod` 与 `#[cfg(test)] pub mod`）各带一个含 `lock().unwrap()` 的子模块文件；③ 未来日期分别写进测试专用 `fn` 与其后的生产注释 | 共 3 条：`[no-lock-unwrap]` 两条（①的居中生产行 + ②里 `not(test)` 子模块的生产行），`[no-future-dates]` 一条（③的生产注释）。测试专用 `fn`、`mod tests` 块、`cfg(test)` 子模块里的都不报 |
+| 测试区判定（规则 13/18/20/21/22 共用的 `_production_line_numbers` / `_is_test_file`） | 探针文件三件（均不被任何 `mod` 引用）：① 测试专用 `fn`（内含 `lock().unwrap()`）在前、生产函数里的 `lock().unwrap()` 居中、`#[cfg(test)] mod tests`（内含 `lock().unwrap()`）收尾；② 一真一假两个模块级声明（`#[cfg(not(test))] pub mod` 与 `#[cfg(test)] pub mod`）各带一个含 `lock().unwrap()` 的子模块文件；③ 未来日期分别写进测试专用 `fn` 与其后的生产注释 | 共 3 条：`[no-lock-unwrap]` 两条（①的居中生产行 + ②里 `not(test)` 子模块的生产行），`[no-future-dates]` 一条（③的生产注释）。测试专用 `fn`、`mod tests` 块、`cfg(test)` 子模块里的都不报 |
 | `no-future-dates` | 在 `docs/GOVERNANCE.md` 末尾追加一行含未来日期的探测行；另在探针 `.rs` 的生产注释里写一个未来日期、在其 `cfg(test)` 块里放一个远期的到期时间字符串 | 两处各报红（`docs/GOVERNANCE.md:716`、`…/__gate_probe_date.rs:1`，输出即 `日期标注 <注入值> 还没到`）；测试夹具里的远期日期不报。**本行不能照抄注入的日期**——那会让规则对自己的反证行永久报红 |
+| `tests-gated` | 在 `crates/meliora-core/src/` 下新建没被任何 `mod` 引用的探针文件：一个 `#[cfg(test)] fn`（合法）之后跟一个门控外的 `#[test] fn` | 只报 1 条：`[tests-gated] crates/meliora-core/src/__gate_probe_stray_test.rs: N: #[test]（测试函数在 \`#[cfg(test)]\` 门控之外…）`，带门控的那个不报 |
+| 去注释与字符串（测试区判定与模块图共用的 `_strip_comments_and_strings`） | 探针文件：生产函数里有 `'"'` 字符字面量与 `r"C:\"` 常量，其后的 `#[cfg(test)] mod tests` 依次是带字符串字面量的测试、普通测试、含裸锁 `unwrap` 的测试 | 修复前误报 1 条 `[no-lock-unwrap] …/__gate_probe_strip.rs: N: let _g = shared.lock().unwrap();`，指向的是测试模块里的行——旧实现是一条正则，把 `'"'` 当字符串开头、把 `r"C:\"` 的收尾当成转义，一路吞到下一个引号，`mod tests {` 连同花括号被抹掉，块尾落在第一个测试函数上；换成词法级剥离后零报告。全仓新旧对比：3 个文件 365 行测试此前被当成生产面，反向（生产被当成测试）0 行 |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
 注入前先把工作区清干净（`git status` 无非本次提交的改动）：2026-12-04 的
@@ -119,7 +122,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   专辑展示名守卫 1、拖动推送合并闸 9（`meliora-ui-core` 111 → 120）、专辑展示名写入
   规则 2（`meliora-library` 230 → 232）。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-05 现状）：
-  `font-subset-check`（字形子集完整）/ `architecture-gate`（21 条规则）/ `fmt`
+  `font-subset-check`（字形子集完整）/ `architecture-gate`（22 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面，
   另加两个不阻塞的 clippy 面）。
   **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
@@ -149,7 +152,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | 优先级 | 事项 | 证据 | 状态 |
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
-| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 21 条规则（§1） |
+| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 22 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
 | P2 | **「交付」一词同时指本机 fat 构建与 CI thin 发布件** | AGENTS.md 把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）称作「交付产物」，而 `release.yml` 发布的是 `cargo build --release --locked`（thin LTO）——§8 #12 的重议条件之一被字面触发 | **done（2026-12-05，按推荐取零成本方案）**：两个构建都不动，只改叫法——AGENTS.md 改称「本机交付件」，CI 产物沿用 #12 的「线上发布二进制」。CI 改 fat 不值当（每个目标多花 ~10-12 分钟换 ~2% 体积），仍只等预算批准（#12） |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs` 的内置命令表（带默认串的 `tr!`，正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs` 的库设置页（两处无默认串）；生成器只报后者 | **todo，本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
@@ -198,6 +201,8 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 拖动推送合并有三份实现，且已经互相漂移 | `knob.rs`、`equalizer/graph.rs`、`slider.rs` 各写一套「合并到约 30 Hz + 去重 + 松手补尾」：常量两份同名同值（`DRAG_PUSH_INTERVAL`），滑条另有一份 `SLIDER_CHANGE_INTERVAL`；规则三样——旋钮是「到点且值变才推、推过且尾值不同才补」，频段图是「松手先清账再无条件补发」（每次拖动结束白跑一遍 DSP 链），滑条是「只按时间节流、不按值去重，松手无条件补发」（同像素内抖动照发播放命令） | **done**：抽 `crates/meliora-ui-core/src/components/drag_push_gate.rs` 的 `DragPushGate<T>`（闸只持状态，时间与间隔由调用方每次传入；9 条单测含 LCG 模型对照与非 `Copy` 载荷），三处改走它，常量归一为 `DRAG_PUSH_INTERVAL`。旋钮语义逐位不变；频段图与滑条获得值去重与尾值去重。滑条的 `change_interval` 仍是逐帧属性——间隔没有存进按 `id` 键控的拖动状态（那会把首帧取值冻住）。按 §3「同族重复出现第三份即真组件」的既有边界立项 |
 | — | 门禁脚本的「测试区」判定有洞，模块级测试文件只靠文件名认 | `#[cfg(test)]` 后面不是 `mod` 的条目会让脚本向前扫到下一个 `mod` 行，把中间的生产代码当测试吞掉——20 个文件 4,768 行对剥测试块的规则不可见；`live_tests`、`*_bench`、`discover/helpers` 这类按声明门控的测试文件此前不享受测试文件待遇 | **done**：测试专用条目按 `;`/花括号界定边界 + 按声明识别模块级测试文件（cfg 条件三值求值；首版用「含 `test`」正则把 `not(test)` 声明也算了进去，提交前抓到）；受影响的四条规则全部重证；顺带更正台账「模块依赖图」表的两处转写错误，并加 `--graph` 让该表一条命令可复算 |
 | — | 两个跨文件孪生类型各持一份平行实现 | ≥3 字段的 struct 按字段名集合分组（268 个里 7 组同形），其中两组逐字段同型：`src/ui/library/kugou_playlists.rs` 的 `SelectedPlaylist` 与 `src/ui/kugou.rs` 的 `KugouPlaylistInfo`（唯一构造点是 `open_playlist` 的逐字段 clone）；`src/ui/library/playlist_view.rs` 的 `PrefetchedRows` 与三个助手函数 ↔ `src/ui/library_table.rs` 的 `RowCache` 与同名操作（1024 容量 FIFO、代纪不符即拒写，逐行同逻辑） | **done**：`selected` 直接持有 `KugouPlaylistInfo`；歌单视图改用 `RowCache<i64, Track>`（表格侧类型与四个助手放宽为 `pub(crate)`），本地平行实现删除，实例仍按视图各持一份（歌单 `reload` 必须清空并让在途预取失效，不能与表格的静态实例混用）。预取调度（`schedule_row_prefetch` ↔ `prefetch_rows_chunked`）刻意不合并：取行 SQL、窗口参数与生命周期都不同。其余 5 组不是孪生，见 §3 |
+| — | 门禁的「去注释与字符串」是一条正则，被 `'"'` 与 `r"C:\"` 带偏 | `tools/check_architecture.py` 的 `_strip_comments_and_strings`：字符字面量 `'"'` 被当成字符串开头、原始字符串里紧贴收尾引号的反斜杠被当成转义，于是一路吞到下一个引号，中间的代码连同花括号被抹掉——测试区判定靠花括号配对找块尾，边界随之算错。触发点在生产代码里就有（`crates/meliora-core/src/media/download.rs` 的文件名清洗、`crates/meliora-core/src/paths.rs` 的 verbatim 前缀、`crates/meliora-library/src/scan/disk.rs` 的挂载点路径） | **done**：改成词法级剥离（行注释、可嵌套块注释、普通/字节/C 字符串、带任意个 `#` 的原始字符串、字符字面量；生命周期不误伤）。全仓新旧对比：3 个文件 365 行测试此前被当成生产面，反向 0 行——没有生产代码因此漏检过。反证见 §1 |
+| — | 8 个测试函数落在 `#[cfg(test)]` 门控之外 | 5 个文件（`src/tray/windows.rs`、`crates/meliora-core/src/kugou/client.rs`、`crates/meliora-core/src/media/download.rs`、`crates/meliora-core/src/online_sources/cover_art.rs`、`crates/meliora-library/src/scan/watch.rs`）的测试被追加在 `mod tests { … }` 的右花括号之后——往文件末尾追加时落到了模块外面。非测试构建里编译器丢弃 `#[test]` 函数，所以一切正常；但按门控剥测试区的规则与扫描把它们当生产代码（本次就是因为一条「生产面 `panic!`」计数对不上才追出来） | **done**：移回各自模块（纯搬移，去缩进后逐行一致；搬进模块后缩进变深，rustfmt 把两处调用展开），门禁 `tests-gated` 锁死 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 

@@ -756,77 +756,102 @@ mod tests {
         let client = KugouClient::new(dir.path());
         assert!(!client.has_active_vip());
     }
-}
 
-#[test]
-fn assemble_params_injects_defaults_and_respects_clear() {
-    // 默认注入：dfid/mid/uuid/appid/clientver/clientver/token/userid 全在
-    let p = KugouClient::assemble_params(
-        false,
-        "test-dfid",
-        "test-mid",
-        Some("tok"),
-        Some(42),
-        1700000000,
-        &BTreeMap::new(),
-        false,
-    );
-    assert_eq!(p.get("dfid").map(String::as_str), Some("test-dfid"));
-    assert_eq!(p.get("mid").map(String::as_str), Some("test-mid"));
-    assert_eq!(p.get("uuid").map(String::as_str), Some("-"));
-    assert_eq!(p.get("token").map(String::as_str), Some("tok"));
-    assert_eq!(p.get("userid").map(String::as_str), Some("42"));
-    assert_eq!(p.get("clienttime").map(String::as_str), Some("1700000000"));
-    assert!(p.contains_key("appid"));
-    assert!(p.contains_key("clientver"));
-    assert!(!p.contains_key("key"), "need_key=false 不得有签名键");
+    #[test]
+    fn assemble_params_injects_defaults_and_respects_clear() {
+        // 默认注入：dfid/mid/uuid/appid/clientver/clientver/token/userid 全在
+        let p = KugouClient::assemble_params(
+            false,
+            "test-dfid",
+            "test-mid",
+            Some("tok"),
+            Some(42),
+            1700000000,
+            &BTreeMap::new(),
+            false,
+        );
+        assert_eq!(p.get("dfid").map(String::as_str), Some("test-dfid"));
+        assert_eq!(p.get("mid").map(String::as_str), Some("test-mid"));
+        assert_eq!(p.get("uuid").map(String::as_str), Some("-"));
+        assert_eq!(p.get("token").map(String::as_str), Some("tok"));
+        assert_eq!(p.get("userid").map(String::as_str), Some("42"));
+        assert_eq!(p.get("clienttime").map(String::as_str), Some("1700000000"));
+        assert!(p.contains_key("appid"));
+        assert!(p.contains_key("clientver"));
+        assert!(!p.contains_key("key"), "need_key=false 不得有签名键");
 
-    // clear_default_params=true：全部默认参数消失，只剩 spec.query
-    let query = BTreeMap::from([("hash".to_string(), "abc".to_string())]);
-    let p = KugouClient::assemble_params(true, "dfid", "mid", None, None, 0, &query, false);
-    assert!(!p.contains_key("dfid"));
-    assert!(!p.contains_key("mid"));
-    assert!(!p.contains_key("token"));
-    assert_eq!(p.get("hash").map(String::as_str), Some("abc"));
-}
+        // clear_default_params=true：全部默认参数消失，只剩 spec.query
+        let query = BTreeMap::from([("hash".to_string(), "abc".to_string())]);
+        let p = KugouClient::assemble_params(true, "dfid", "mid", None, None, 0, &query, false);
+        assert!(!p.contains_key("dfid"));
+        assert!(!p.contains_key("mid"));
+        assert!(!p.contains_key("token"));
+        assert_eq!(p.get("hash").map(String::as_str), Some("abc"));
+    }
 
-#[test]
-fn assemble_params_excludes_userid_zero_and_includes_nonzero() {
-    // userid=0 是端点省略 id 的哨兵——不得出现在参数里
-    let p =
-        KugouClient::assemble_params(false, "d", "m", None, Some(0), 0, &BTreeMap::new(), false);
-    assert!(!p.contains_key("userid"));
-    // 非 0 正常注入
-    let p =
-        KugouClient::assemble_params(false, "d", "m", None, Some(42), 0, &BTreeMap::new(), false);
-    assert_eq!(p.get("userid").map(String::as_str), Some("42"));
-}
+    #[test]
+    fn assemble_params_excludes_userid_zero_and_includes_nonzero() {
+        // userid=0 是端点省略 id 的哨兵——不得出现在参数里
+        let p = KugouClient::assemble_params(
+            false,
+            "d",
+            "m",
+            None,
+            Some(0),
+            0,
+            &BTreeMap::new(),
+            false,
+        );
+        assert!(!p.contains_key("userid"));
+        // 非 0 正常注入
+        let p = KugouClient::assemble_params(
+            false,
+            "d",
+            "m",
+            None,
+            Some(42),
+            0,
+            &BTreeMap::new(),
+            false,
+        );
+        assert_eq!(p.get("userid").map(String::as_str), Some("42"));
+    }
 
-#[test]
-fn assemble_params_query_overrides_defaults() {
-    // spec.query 的同名键覆盖默认值（mid 被覆盖为 custom-mid）
-    let query = BTreeMap::from([("mid".to_string(), "custom-mid".to_string())]);
-    let p = KugouClient::assemble_params(false, "d", "default-mid", None, None, 0, &query, false);
-    assert_eq!(p.get("mid").map(String::as_str), Some("custom-mid"));
-}
+    #[test]
+    fn assemble_params_query_overrides_defaults() {
+        // spec.query 的同名键覆盖默认值（mid 被覆盖为 custom-mid）
+        let query = BTreeMap::from([("mid".to_string(), "custom-mid".to_string())]);
+        let p =
+            KugouClient::assemble_params(false, "d", "default-mid", None, None, 0, &query, false);
+        assert_eq!(p.get("mid").map(String::as_str), Some("custom-mid"));
+    }
 
-#[test]
-fn assemble_params_need_key_adds_signature() {
-    // need_key=true：加了非空 key 且 key 来自 sign_key
-    let query = BTreeMap::from([
-        ("hash".to_string(), "testhash".to_string()),
-        ("appid".to_string(), "1005".to_string()),
-    ]);
-    let p = KugouClient::assemble_params(false, "d", "m", None, Some(42), 0, &query, true);
-    let key = p
-        .get("key")
-        .unwrap_or_else(|| panic!("need_key 必须有 key"));
-    assert!(!key.is_empty());
-    // key 可复现：同输入同输出
-    let p2 = KugouClient::assemble_params(false, "d", "m", None, Some(42), 0, &query, true);
-    assert_eq!(p.get("key"), p2.get("key"), "同输入签名必须一致");
-    // 缺 hash 时 key 仍生成（空 hash 传给 sign_key）
-    let p =
-        KugouClient::assemble_params(false, "d", "m", None, Some(42), 0, &BTreeMap::new(), true);
-    assert!(p.contains_key("key"));
+    #[test]
+    fn assemble_params_need_key_adds_signature() {
+        // need_key=true：加了非空 key 且 key 来自 sign_key
+        let query = BTreeMap::from([
+            ("hash".to_string(), "testhash".to_string()),
+            ("appid".to_string(), "1005".to_string()),
+        ]);
+        let p = KugouClient::assemble_params(false, "d", "m", None, Some(42), 0, &query, true);
+        let key = p
+            .get("key")
+            .unwrap_or_else(|| panic!("need_key 必须有 key"));
+        assert!(!key.is_empty());
+        // key 可复现：同输入同输出
+        let p2 = KugouClient::assemble_params(false, "d", "m", None, Some(42), 0, &query, true);
+        assert_eq!(p.get("key"), p2.get("key"), "同输入签名必须一致");
+        // 缺 hash 时 key 仍生成（空 hash 传给 sign_key）
+        let p = KugouClient::assemble_params(
+            false,
+            "d",
+            "m",
+            None,
+            Some(42),
+            0,
+            &BTreeMap::new(),
+            true,
+        );
+        assert!(p.contains_key("key"));
+    }
 }
