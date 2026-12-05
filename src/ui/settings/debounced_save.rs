@@ -22,6 +22,11 @@ use meliora_settings::{Settings, save_settings};
 /// drop（切换分区 / 关闭设置窗口）会取消存着的 Task，从而静默丢掉最后那次保存——
 /// 滑块的实时值在设置模型里，却永远到不了 `save_settings`。保存改走应用生命周期的
 /// 设置实体，因此能活过页面。每个页各持一个实例，两个页面独立防抖。
+///
+/// 与「持有 `Task` 并 `drop` 取消」的旧写法相比，这里**不取消**旧定时器：每个
+/// tick 都 spawn 一个 300ms 后醒来的任务，醒来看代号已变就立即退出。spawn 次数
+/// 不变（旧写法也是每 tick 一个新 Task），区别只是旧任务活到 300ms 才发现自己被
+/// 取代；两者都在 UI 事件处理里，不在热路径。
 pub struct DebouncedSave {
     generation: Arc<AtomicU64>,
 }
