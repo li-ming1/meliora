@@ -92,7 +92,8 @@ jobs:
           - { os: ubuntu-24.04-arm,  target: aarch64-unknown-linux-gnu }
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # 2026-12-05 加了两个 clippy 面后留出余量：各多一遍 workspace crate 的检查。
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -106,6 +107,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+          components: clippy
 
       # opusic-sys（bundled）构建期用 cmake 编译 libopus（check 也跑 build script）。
       - name: Install cmake
@@ -145,3 +147,16 @@ jobs:
       - name: cargo check (online_sources without kugou)
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: cargo check --locked --target ${{ matrix.target }} --features online_sources
+
+      # clippy 面（2026-12-05）：Linux/macOS 的 cfg 分支代码此前只被 check 看过，
+      # 只在特定目标出现的未使用导入、不可达表达式这类告警无人拦截（Windows 侧
+      # 两面 clippy -D warnings 全绿，本机没有交叉 C 工具链，预演不了）。依赖的
+      # 检查产物与上面的 cargo check 共用，多出的只是 workspace 各 crate 的一遍
+      # 检查。先不阻塞：首轮可能红（红的全是真告警），修完再摘掉 continue-on-error。
+      - name: cargo clippy (kugou)
+        continue-on-error: true
+        run: cargo clippy --locked --target ${{ matrix.target }} --features kugou -- -D warnings
+
+      - name: cargo clippy (default)
+        continue-on-error: true
+        run: cargo clippy --locked --target ${{ matrix.target }} -- -D warnings
