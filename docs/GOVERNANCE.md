@@ -146,8 +146,8 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 21 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
 | P2 | **发布产物的 profile 与「交付产物」声明不一致** | `.github/workflows/release.yml` 的构建步是 `cargo build --release --locked`（thin LTO），而 AGENTS.md 与 `build-release.cmd.example` 都把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）定为交付产物 | **blocked：用户裁决（二选一，§8 #12 已记两种形态与代价）**：① CI 改 `--profile release-fat`（每个目标多花 ~10-12 分钟构建，timeout 60min 容得下，换来 ~2% 体积）；② 文档改口——AGENTS.md 不再把 `release-fat` 称为「交付产物」，交付 = CI 发布的 thin。现状是两头都叫交付（AGENTS.md 指 fat、release.yml 产 thin），#12 的重议条件已经满足，只差用户选 |
-| P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
-| P4 | `finish_drag_move` 队列/歌单两份逐字节等价实现 | `src/ui/queue.rs:1769` ↔ `src/ui/library/playlist_view.rs:674`，19 行完全一致（差异只有 `Self` 与 `cx.notify` 的上下文类型） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
+| P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs` 的内置命令表（带默认串的 `tr!`，正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs` 的库设置页（两处无默认串）；生成器只报后者 | **todo，本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
+| P4 | `finish_drag_move` 队列/歌单两份等价实现 | `src/ui/queue.rs` ↔ `src/ui/library/playlist_view.rs` 的同名函数，文本只差一行注释（`Self` 与 `cx.notify` 的上下文类型不同） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
 | P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |
 | P4 | B6+ UI 视图下沉（bin 43k 行） | AGENTS.md §B6+ 已定顺序与红线（immersive/queue 最后碰） | **todo，等真实痛点**——不属于本轮 |
 | P3 | 七语言词条缺口 56-60% | en/zh-CN 450/450，cs/de/es/fi/ja/sk/vi 仅 181-238 键（AGENTS.md 已量化） | **blocked：产品裁决**（人工翻译 250 键×7 / 裁掉不完整语言 / 维持现状）。运行时回退链已验证安全（缺键回落 en，不裸键名），不做机器翻译 |
@@ -158,7 +158,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 退出尾笔被 `detach` 后无人等待 | `on_app_quit` 把 storage.save + 统计 + 日志 flush 丢进后台执行器，`main` 以 `app::run()` 收尾即返回 | **done** `a229f93`：双原子量 + `wait_for_exit_flush`（5ms 步进，上限 500ms） |
 | — | 新设备流上音量/ReplayGain 恢复失败无声 | `device_controller.rs` 的 `.ok()`：换设备后音量可能停满幅而日志无痕迹 | **done** `2abbbff`：改 `warn!` |
 | P4 | 托盘动作 `let _ = handle.update(...)` 四处 | `src/tray.rs:161/349/367/373`：闭包只有 `note_window`/显隐标记，失败退化为菜单标签不准，无数据损失 | **todo，不值得改**：加日志反而在壳事件热路径上多一次格式化 |
-| P4 | 扫描事件送不出时仍无限等用户决定 | `crates/meliora-library/src/scan/control.rs:226`：等待本身是 UI 驱动的手动确认流程，改它要重设计交互 | **todo，需交互裁决**（非纯技术债） |
+| P4 | 扫描事件送不出时仍无限等用户决定 | `crates/meliora-library/src/scan/control.rs` 的 `resolve_missing_folder_action`：发出 `WaitingForMissingFolderDecision` 后在 `command_rx.recv().await` 上无超时地等——等待本身是 UI 驱动的手动确认流程，改它要重设计交互 | **todo，需交互裁决**（非纯技术债） |
 | — | 四道恒不触发的 `debug_assert` | `mix.rs:67/133/134`、`cpal.rs:625`、`managed_image.rs:177`、`slider.rs:350/356`（本仓只有 release 构建） | **done** `3dbd859`，并由门禁规则 7 锁死 |
 | — | LRU 序与缓存条目会失步且零测试 | `caching.rs` 195 行、`expect` 两处、无 gpui 测试基座 | **done** `8604847`：序与容量记账抽成纯代数 `LruOrder`，xorshift64 随机流×四容量×500 步压不变量 |
 | P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
