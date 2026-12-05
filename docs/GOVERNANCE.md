@@ -29,7 +29,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-dead-asserts` | `debug_assert*!` 进生产代码——本仓只有 release 构建，它永不触发，却把不变量伪装成已校验（EQ 极点、slider 缺 `.id()` 都靠这种死断言「守着」） | AGENTS.md「编译规则」（release-only） |
 | `env-doc` | env 名字偏离 `MELIORA_` 命名空间；代码里的开关未登记台账（名字打错一位就静默不生效）；台账里的开关已不存在（排障时追已不存在的杠杆） | 本文件 §4 |
 | `single-runtime` | 除 `crates/meliora-core/src/lib.rs` 的 `RUNTIME` 外再建多线程运行时——多一套线程池/定时器/阻塞池，「阻塞活跑在哪个池」的核算与零分配声明的线程归属全部变假 | AGENTS.md「`RUNTIME` 是全仓 spawn/spawn_blocking 锚点」 |
-| `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort）；`name_key` 只在 JSON 里声明则界面显示裸键名 | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`）+ i18n 生成器只扫 Rust |
+| `json-actions` | `assets/commands.json`/`keybinds.json` 里的 action 名拼错——键位静默失效，命令面板直接 panic（release 是 panic=abort）；`name_key` 只在 JSON 里声明则界面显示裸键名；同一个绑定声明两次（按目标归一化按键后 `目标 + 按键 + action + context` 全同——`cmd-x` 限 macos 与 `secondary-x` 在 macOS 上是同一个按键），第二行是死配置 | AGENTS.md「编译期红线」（两块 JSON 都被 `include_str!`）+ i18n 生成器只扫 Rust |
 | `gate-doc` | 新规则只写了实现却没写反证行——「没被触发过红的规则」可能只是正则写错、永远命中零处，而没人会发现 | 本文件 §1 的「反证」表 |
 | `profile-parity` | `release-fat` 的两张 package 表与 `release` 跑偏——cargo 不继承 package overrides，漏同步就静默回到 opt-level 3（2026-11-06 实测的 −377KB 白丢），而构建/测试/运行全部正常 | Cargo.toml [profile.release-fat] 注释 + AGENTS.md「改 opt 档两处同步」 |
 | `module-cycles` | member 内部模块级互相引用成环——Rust 编译器不管这件事，同一子系统内两个模块互指后既不能单独理解也不能单独测试，而每次构建都正常 | 本文件 §3「模块依赖图」实测记录（唯一真生产环已修） |
@@ -55,7 +55,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 `module-docs` 后 18/18；2026-12-05 追加 `cfg-field-guard`、`no-lock-unwrap`、
 `no-future-dates` 后 21/21，同日再追加 `tests-gated` 后 22/22、`no-source-line-refs` 后 23/23。`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 台账有幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
-2026-12-05 再追加 `sql-schema` 后 24/24（五个方向 + 放行基线各注入一次，见下表末行）。
+2026-12-05 再追加 `sql-schema` 后 24/24（五个方向 + 放行基线各注入一次，见下表末行）；同日给 `json-actions` 补了重复绑定方向的反证。
 
 ### 二十四条规则的注入反证（每条都实测能红，不是纸面规则）
 
@@ -91,6 +91,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `tests-gated` | 在 `crates/meliora-core/src/` 下新建没被任何 `mod` 引用的探针文件：一个 `#[cfg(test)] fn`（合法）之后跟一个门控外的 `#[test] fn` | 只报 1 条：`[tests-gated] crates/meliora-core/src/__gate_probe_stray_test.rs: N: #[test]（测试函数在 \`#[cfg(test)]\` 门控之外…）`，带门控的那个不报 |
 | 去注释与字符串（测试区判定与模块图共用的 `_strip_comments_and_strings`） | 探针文件：生产函数里有 `'"'` 字符字面量与 `r"C:\"` 常量，其后的 `#[cfg(test)] mod tests` 依次是带字符串字面量的测试、普通测试、含裸锁 `unwrap` 的测试 | 修复前误报 1 条 `[no-lock-unwrap] …/__gate_probe_strip.rs: N: let _g = shared.lock().unwrap();`，指向的是测试模块里的行——旧实现是一条正则，把 `'"'` 当字符串开头、把 `r"C:\"` 的收尾当成转义，一路吞到下一个引号，`mod tests {` 连同花括号被抹掉，块尾落在第一个测试函数上；换成词法级剥离后零报告。全仓新旧对比：3 个文件 365 行测试此前被当成生产面，反向（生产被当成测试）0 行 |
 | `no-source-line-refs` | 在 `docs/GOVERNANCE.md` 末尾追加一行探针，含三种形态：仓库内的真实路径、省略路径的简写、裸文件名，外加一个不存在的探针路径 | 恰报 3 条 `[no-source-line-refs] docs/GOVERNANCE.md: 第 <行号> 行: …（行号会静默指空…）`，三种形态各一；不存在的路径不报。**本行不能照抄真实路径加行号**——那会让规则对自己的反证行永久报红 |
+| `json-actions`（重复绑定方向） | 把已删除的 `cmd-right`（限 macos、`player::Next`）加回 `assets/keybinds.json` 末尾 | 恰 1 条：`第 71 条绑定与第 6 条在 macos 上完全等价`。放行方向：`cmd-j`（macos）与 `ctrl-j`（`!macos`）同 action 同 context——平台不相交，0 条；把合并前的 `cmd-a`（macos、`TextInput`）加回来同样恰 1 条 |
 | `sql-schema` | 五个方向各注入一次（进程内只调本规则，每方向不到 1 秒；完整门禁一轮 17 秒，不适合逐方向起进程）：① 给 `queries/scan/get_artist_id.sql` 的 `WHERE` 加一个不存在的列；② 新建一条把 `artist` 表改名的迁移；③ 给两语句文件 `queries/playlist/move_playlist_down.sql` 的**第 2 条**加一个不存在的列；④ 在 `queries/scan/` 下新建一个合法但无人引用的 SQL 文件；⑤ 新建一条语法坏掉的迁移 | ① 恰 1 条：`预编译失败：no such column: artist.nope_col`；② 20 条 `no such table: artist`（旧查询对上新 schema 的真实失配面）；③ 恰 1 条，定位写明 `（第 2/2 条语句）`；④ 恰 1 条孤儿；⑤ 恰 1 条 `迁移无法回放`。放行方向：注入前的干净树 0 条（`{}` 模板、块注释里的 `?`、`$N` 与 `?` 混排、14 条语句的维护脚本全部预编译通过）；已跟踪文件按字节复原后 0 条。**这条规则首次运行时「全红」过一次**（157 个文件全被报成孤儿）——不是数据问题，是门禁自己的文件枚举器漏掉了引用方 `targeted.rs`，见 §2 末行 |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
@@ -212,6 +213,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 门禁把一个生产文件当成构建产物跳过 | `tools/check_architecture.py` 的 `rust_files` 用子串 `"/target" in rel` 判构建目录，`crates/meliora-library/src/scan/discover/targeted.rs`（文件名以 `target` 开头，825 行）被一起排除——直接走它的 13 条规则（`feature-forwarding`/`no-placeholders`/`no-dead-asserts`/`env-doc`/`single-runtime`/`json-actions`/`bundled-assets`/`font-families`/`module-docs`/`cfg-field-guard`/`no-lock-unwrap`/`no-future-dates`/`tests-gated`）对这个文件全部静默。由 `sql-schema` 的引用对账首先暴露：它引用的两个 SQL 文件被报成孤儿，顺藤摸到文件本身不在枚举结果里 | **done（2026-12-05）**：判据抽成 `_is_build_artifact`，只按目录名（名为 `target` / `target-*` 的目录，或顶层 `tmp`）判断；10 个构造路径两个方向验过。修好后 13 条规则重新覆盖该文件：只有 `module-docs` 报红（真漏项，已补），其余 12 条干净。**教训**：共享的基础设施函数错了，依赖它的规则一起静默，而且表现为「绿」；新规则首次运行若是意外的全红，先怀疑枚举器再怀疑数据 |
 | — | SQL 与 schema 的一致性没有任何提交期检查 | 本仓 sqlx 只走运行时接口（无编译期 `query!` 宏），`queries/` 的 157 个文件 / 175 条语句引用了迁移已改名/删掉的列时，编译、测试、其余门禁全绿，冷路径要到运行期首次执行才报 `ColumnNotFound`；迁移自身坏掉也是应用启动才炸 | **done（2026-12-05）**：门禁规则 24 `sql-schema`——Python 标准库的 SQLite 回放 43 个迁移得到现形 schema，逐条语句预编译（解析全部名字但不执行），外加孤儿文件检查。五方向反证见 §1。依赖面：CI 的 `setup-python` 自带 `_sqlite3` |
 | P3 | 内联在 Rust 字符串里的生产 SQL 不在 `sql-schema` 检查面内 | `crates/meliora-library/src/db.rs` 的歌单位置维护语句（`SELECT COALESCE(MAX(position), 0) …`、`UPDATE playlist_item SET position …`）、`crates/meliora-library/src/playlist.rs` 的按路径取 id、`src/ui/library_table.rs` 的三个行查询常量、`crates/meliora-ui-core/src/models.rs` 的 `reload_liked_ids` 歌单成员查询——共 11 条（2026-12-05 按生产行上的字符串字面量清点；`library_table.rs` 那三个是与 `IN (…)` 拼接的语句前缀），语句本体住在 Rust 里，迁移改列名时同样静默失配 | **todo（待评估）**：逐个读过后决定「迁入 `queries/`」还是「记为已知残余」。迁入是纯机械改动（建文件 + 换成 `include_str!`），但要占一次编译验证，与本轮其它 Rust 改动同批做 |
+| — | `keybinds.json` 里同一个绑定写了两遍 | macOS 行 `cmd-right`/`cmd-left`（限 macos）与 `secondary-right`/`secondary-left` 逐字段等价——gpui 的 `Keystroke::parse` 把 `secondary` 在 macOS 解析为 platform 修饰键、其余目标解析为 ctrl。另有一处风格分叉：文本输入的 `cmd-a/v/c/x`（macos）+ `ctrl-a/v/c/x`（`!macos`）四对各写两行，而同文件的应用级绑定早已用 `secondary-*` 单行写法 | **done（2026-12-05）**：删两行冗余，四对合并为 `secondary-a/v/c/x`（76 → 70 行）。行为基线：按 gpui 的解析口径把改前/改后在 macos / linux / windows 上展开成有效绑定集合，「只在旧版」「只在新版」均为空集（macOS 另少 2 条同一绑定的重复登记）。`json-actions` 加重复绑定检查防回归 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 

@@ -457,6 +457,45 @@ def iter_name_keys(node) -> list[str]:
     return found
 
 
+# 支持的三个桌面目标（与 CI 的非 Windows 矩阵 + 本机一致）。
+DESKTOP_PLATFORMS = ("macos", "linux", "windows")
+
+
+def iter_key_bindings(node) -> list[dict]:
+    """递归取出所有同时带 `"key"` 与 `"action"` 的对象（`keybinds.json` 的一行绑定）。"""
+    found: list[dict] = []
+    if isinstance(node, dict):
+        if isinstance(node.get("key"), str) and isinstance(node.get("action"), str):
+            found.append(node)
+        for value in node.values():
+            found.extend(iter_key_bindings(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(iter_key_bindings(value))
+    return found
+
+
+def _binding_platforms(spec: str | None) -> tuple[str, ...]:
+    """`platform` 字段适用的目标：缺省 = 全部；`macos` 只此一家；`!macos` 是其余。"""
+    if spec is None:
+        return DESKTOP_PLATFORMS
+    negated = spec.startswith("!")
+    name = spec[1:] if negated else spec
+    return tuple(p for p in DESKTOP_PLATFORMS if (p != name) == negated)
+
+
+def _normalized_keystroke(key: str, target: str) -> str:
+    """gpui `Keystroke::parse` 的口径：`secondary` 在 macOS 是 platform（cmd）修饰键，其余目标是 ctrl。
+
+    所以 `cmd-x`（限 macos）与 `secondary-x` 在 macOS 上是**同一个按键**——按键名要按
+    目标归一之后才能比较两条绑定是不是同一个。
+    """
+    return "-".join(
+        ("cmd" if target == "macos" else "ctrl") if part == "secondary" else part
+        for part in key.lower().split("-")
+    )
+
+
 def check_json_actions() -> None:
     """`commands.json` / `keybinds.json` 里的 action 名必须对应一个真实的 Rust 动作。
 
@@ -495,6 +534,30 @@ def check_json_actions() -> None:
                     rel,
                     f"`name_key` {key} 没有任何 tr!/tr_noop! 声明（界面会显示裸键名）",
                 )
+        # 同一个绑定只声明一次：按目标归一化按键后（`_normalized_keystroke`），
+        # `目标 + 按键 + action + context` 四者都相同就是同一绑定的两行。2026-12-05 的
+        # `keybinds.json` 里就有两行：`cmd-right`/`cmd-left`（限 macos）与
+        # `secondary-right`/`secondary-left` 在 macOS 上逐字段等价——第二行是死配置，
+        # 而读的人会以为存在两个绑定。
+        seen: dict[tuple[str, str, str, str], int] = {}
+        for index, binding in enumerate(iter_key_bindings(data), 1):
+            for target in _binding_platforms(binding.get("platform")):
+                identity = (
+                    target,
+                    _normalized_keystroke(binding["key"], target),
+                    binding["action"],
+                    binding.get("context") or "",
+                )
+                if identity in seen:
+                    fail(
+                        "json-actions",
+                        rel,
+                        f"第 {index} 条绑定与第 {seen[identity]} 条在 {target} 上完全等价"
+                        f"（`{binding['key']}` → `{binding['action']}`，context "
+                        f"`{binding.get('context')}`）：同一个绑定只声明一次",
+                    )
+                else:
+                    seen[identity] = index
 
 
 # ---------------------------------------------------------------- 规则 11：门禁自文档

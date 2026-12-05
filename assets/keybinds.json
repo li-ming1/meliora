@@ -1,8 +1,6 @@
 {
   "bindings": [
     { "key": "cmd-q", "action": "meliora::Quit", "platform": "macos" },
-    { "key": "cmd-right", "action": "player::Next", "platform": "macos" },
-    { "key": "cmd-left", "action": "player::Previous", "platform": "macos" },
     { "key": "cmd-h", "action": "meliora::HideSelf", "platform": "macos" },
     { "key": "cmd-alt-h", "action": "meliora::HideOthers", "platform": "macos" },
 
@@ -69,16 +67,12 @@
     { "key": "down", "action": "text_input::Next", "context": "TextInput" },
     { "key": "up", "action": "text_input::Previous", "context": "TextInput" },
 
-    { "key": "cmd-a", "action": "text_input::SelectAll", "platform": "macos", "context": "TextInput" },
-    { "key": "cmd-v", "action": "text_input::Paste", "platform": "macos", "context": "TextInput" },
-    { "key": "cmd-c", "action": "text_input::Copy", "platform": "macos", "context": "TextInput" },
-    { "key": "cmd-x", "action": "text_input::Cut", "platform": "macos", "context": "TextInput" },
     { "key": "ctrl-cmd-space", "action": "text_input::ShowCharacterPalette", "platform": "macos", "context": "TextInput" },
 
-    { "key": "ctrl-a", "action": "text_input::SelectAll", "platform": "!macos", "context": "TextInput" },
-    { "key": "ctrl-v", "action": "text_input::Paste", "platform": "!macos", "context": "TextInput" },
-    { "key": "ctrl-c", "action": "text_input::Copy", "platform": "!macos", "context": "TextInput" },
-    { "key": "ctrl-x", "action": "text_input::Cut", "platform": "!macos", "context": "TextInput" },
+    { "key": "secondary-a", "action": "text_input::SelectAll", "context": "TextInput" },
+    { "key": "secondary-v", "action": "text_input::Paste", "context": "TextInput" },
+    { "key": "secondary-c", "action": "text_input::Copy", "context": "TextInput" },
+    { "key": "secondary-x", "action": "text_input::Cut", "context": "TextInput" },
     { "key": "alt-backspace", "action": "text_input::DeleteWordBackward", "platform": "macos", "context": "TextInput" },
     { "key": "alt-delete", "action": "text_input::DeleteWordForward", "platform": "macos", "context": "TextInput" },
     { "key": "ctrl-backspace", "action": "text_input::DeleteWordBackward", "platform": "!macos", "context": "TextInput" },
