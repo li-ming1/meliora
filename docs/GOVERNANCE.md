@@ -204,6 +204,25 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   （27 处，`c2de898` 按 `git blame` 追平）。写「某日实测」之前先跑 `date`（或看
   `git log -1 --format=%ad`），不要按对话轮次推算。未来日期由门禁 `no-future-dates`
   拦；只超前一天的（本次 20 处）机器分不出来，只能靠这条纪律。
+- **派发入口的 SSOT 核查：无需改动**（2026-12-05）：生产代码里不带 `RUNTIME.`
+  前缀的 spawn 共 24 处（`meliora-library` 扫描管线 20、`meliora-playback` 与
+  `meliora-settings` 各 1、bin 2），按括号深度回溯逐处看过外层块——全部在
+  `async fn` / `async move {…}` 体内，或只被这些函数调用的同步辅助函数里
+  （`crates/meliora-library/src/scan/active_scan.rs` 的 `spawn_discover` 闭包、
+  `crates/meliora-library/src/scan/watch.rs` 的 `spawn_probe`），即运行时之上的
+  再派发：tokio 取当前句柄，与 `meliora_core::RUNTIME` 是同一个运行时（全仓只有
+  一处 `Builder::new_multi_thread`，在 `crates/meliora-core/src/lib.rs`；另两处
+  `new_current_thread` 都在 `#[cfg(test)]` 里）。UI 线程上没有运行时上下文，裸
+  `tokio::spawn` 在 `RUNTIME.block_on` 之外直接 panic——同步侧只能经 `RUNTIME`，
+  这条靠运行时性质自守，不值得为它写需要异步上下文分析的门禁。
+- **`env::var*` 裸读核查：无需改动**（2026-12-05）：生产代码不经
+  `meliora_core::env` 的读取共 7 处（构建脚本读 `CARGO_*` 不计）——3 处是重启
+  交接变量的存在性判断（`src/main.rs` 一处、`src/ui/app.rs` 两处），1 处取
+  `OsString` 路径（`crates/meliora-core/src/paths.rs` 的日志目录），3 处取字符串
+  值（`src/logging.rs` 的 `filter_value`、`crates/meliora-core/src/devices/dummy.rs`
+  的位格式、`crates/meliora-playback/src/thread/device_controller.rs` 的设备提供者
+  名字）。布尔与数值语义的开关全部走 `meliora_core::env::{flag,num,num_opt}`；
+  变量名与 §4 的双向一致由 `env-doc` 门禁守。
 - **带 feature 门控字段的结构体全仓只有三个**（2026-12-05，门禁 `cfg-field-guard`
   的一次性普查）：`RefreshContext`（已 `#[non_exhaustive]`）、`QueueItemData`、
   `PlaybackThread`。后两个**全部字段私有**，外部在任何 feature 组合下都写不出
