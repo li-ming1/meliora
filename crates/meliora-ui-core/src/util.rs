@@ -1,6 +1,4 @@
 use std::path::Path;
-#[cfg(target_os = "windows")]
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Entity, Render, RenderImage, Rgba, SharedString};
@@ -146,12 +144,11 @@ pub fn reveal_path_for_file_manager(path: &Path, cx: &mut App) {
     #[cfg(windows)]
     {
         // Windows 的怪癖：路径可能带 `\\?\` 长路径前缀送达，交给文件管理器之前
-        // 必须把它剥掉（UNC 感知的实现住在 meliora-core::paths）。
-        let text = path.to_string_lossy();
-        let path_for_reveal =
-            PathBuf::from(meliora_core::paths::strip_verbatim_prefix(&text).into_owned());
-
-        cx.reveal_path(path_for_reveal.as_path());
+        // 必须把它剥掉（UNC 感知的实现住在 meliora-core::paths）。**不能先转 UTF-8**：
+        // `to_string_lossy` 会把非 UTF-8 文件名里解不出的单元换成 U+FFFD，于是
+        // 资源管理器去定位一个不存在的文件——所以走 `Path` 版而非字符串版。
+        let path_for_reveal = meliora_core::paths::strip_verbatim_prefix_path(path);
+        cx.reveal_path(path_for_reveal.as_ref());
     }
 
     #[cfg(not(windows))]
