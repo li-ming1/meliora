@@ -38,20 +38,25 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `bundled-assets` | `!bundled:` 引用的图标/图片文件被改名或删除——rust-embed 对缺失文件一声不响，控件区域全空而构建与测试全绿 | AGENTS.md「编译期红线」（`assets/` 由 rust-embed 嵌入）+ `icons.rs` 的字符串常量名单 |
 | `font-families` | `.font_family("X")` 的族名拼错或字体文件被改名——gpui 静默回落系统字体，界面出现不易察觉的混排 | AGENTS.md「内嵌字体已按 UI 九语言字符集子集化」维护红线 |
 | `module-docs` | ≥500 行的生产文件没有 `//!` 模块文档——读者（人/agent）只能通读实现才能知道这个子系统是什么、契约在哪，Locality of Change 的入口失效 | AGENTS.md「注释语言与写法」 |
+| `cfg-field-guard` | 字段按 feature 门控、未门控字段全是 `pub` 的 `pub struct` 没加 `#[non_exhaustive]`——某个 feature 组合下别的 crate 能用 struct literal 构造它，换个组合就编不过，而常用组合与当时的 CI 全绿（`RefreshContext` 事故同型） | 本节「结构守卫」（`RefreshContext::new` 先例） |
+| `no-lock-unwrap` | 生产代码里裸 `.lock()/.read()/.write().unwrap()`——release 是 panic=abort，一次毒化就是一次进程死亡，而毒化只说明「持锁线程 panic 过」，数据通常仍可用 | 本文件 §3「锁毒化策略全仓唯一」（`*_recovered` 助手） |
+| `no-future-dates` | 文档/注释里出现还没到的日期标注（容差一天）——本文件的写法约束是「每行必须可验证」，AGENTS.md 里多条契约又靠日期先后判定谁取代谁；两轮治理曾把日期整体写超前 1~2 天（27 处，`c2de898`） | 本文件开头「每行必须可验证」 |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
 门禁一起失效。
 
 **反证纪律**：每条规则都做过「注入真违规 → 必须红 → 复原 → 必须绿」的
-反证（2026-12-04 首批 8/8；2026-12-04 追加四条后 12/12；同日再追加 `module-cycles`
-后 13/13；2026-12-04 再追加 `doc-paths` 后 14/14；同日追加 `bundled-assets`、`font-families` 后 16/16；2026-12-04 追加 `module-docs` 后 18/18；`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
-文档幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
+反证（2026-12-03 首批 8/8；2026-12-04 追加四条后 12/12，同日再追加 `module-cycles`
+后 13/13、`doc-paths` 后 14/14、`bundled-assets`/`font-families` 后 16/16、
+`module-docs` 后 18/18；2026-12-05 追加 `cfg-field-guard`、`no-lock-unwrap`、
+`no-future-dates` 后 21/21。`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
+台账幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 
-### 十八条规则的注入反证（每条都实测能红，不是纸面规则）
+### 二十一条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
-「注入一处真违规 → 必须报红 → `git checkout --` 复原 → 必须转绿」验过（2026-12-03 全量 8/8）：
+「注入一处真违规 → 必须报红 → 删掉注入行复原 → 必须转绿」验过（2026-12-03 全量 8/8）：
 
 | 规则 | 注入手法 | 实测输出 |
 |---|---|---|
@@ -74,18 +79,29 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `font-families` | 把 `crates/meliora-ui-core/src/components/tooltip.rs:16` 的 `.font_family("Inter")` 改成 `"Interr"` | `[font-families] ...: \`.font_family("Interr")\` 不是内嵌字体族` |
 | `module-docs` | 在 `src/` 下新建一个 500 行的 `__gate_probe.rs`（`pub fn f() {}` × 500，无 `//!`） | `[module-docs] src/__gate_probe.rs: 500 行的生产文件没有 \`//!\` 模块文档` |
 | `no-mojibake` | 在 `docs/GOVERNANCE.md` 末尾追加一行内容为 `\ufffd`（字面量转义外的真字符） | `[no-mojibake] docs/GOVERNANCE.md: 第 <行号> 行含替换字符` |
+| `cfg-field-guard` | 在 `crates/meliora-core/src/` 下新建一个没有被任何 `mod` 引用的探针文件（`pub struct` 含一个 `pub` 字段 + 一个 `#[cfg(feature = "kugou")]` 字段，无 `#[non_exhaustive]`） | `[cfg-field-guard] crates/meliora-core/src/__gate_probe_cfg_field.rs:2: \`pub struct __GateProbeCfgField\` 的字段按 feature 门控（第 5 行）却没有 \`#[non_exhaustive]\`` |
+| `cfg-field-guard`（放行方向） | 同法再放三个探针：带一个未门控私有字段的 / 加了 `#[non_exhaustive]` 的 / `pub(crate)` 的 | 三次全绿。`QueueItemData`、`PlaybackThread` 属第一类（全部字段私有，外部写不出 literal）——规则首版曾把它们判红，收紧判据后放行 |
+| `no-lock-unwrap` | 新建探针文件：开头一个 `#[cfg(test)] mod tests`（里面就有 `lock().unwrap()`），其后的生产函数里再写一处 `shared.lock().unwrap()` | 只报 1 条：`[no-lock-unwrap] …/__gate_probe_lock.rs:12: let _g = shared.lock().unwrap();`——行号指向生产那行，测试块里的不报；`tests/` 目录下的探针文件也全绿 |
+| `no-future-dates` | 在 `docs/GOVERNANCE.md` 末尾追加一行含未来日期的探测行；另在探针 `.rs` 的生产注释里写一个未来日期、在其 `cfg(test)` 块里放一个远期的到期时间字符串 | 两处各报红（`docs/GOVERNANCE.md:716`、`…/__gate_probe_date.rs:1`，输出即 `日期标注 <注入值> 还没到`）；测试夹具里的远期日期不报。**本行不能照抄注入的日期**——那会让规则对自己的反证行永久报红 |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
 注入前先把工作区清干净（`git status` 无非本次提交的改动）：2026-12-04 的
 反证实验里用 `git checkout -- docs/GOVERNANCE.md` 恢复注入，顺带把当时**还没
 提交**的同文件改动一起冲掉了——复原只用「删注入行」，不要整文件回滚。
+2026-12-05 起改用脚本化注入：探针放进**没有被任何 `mod` 引用**的新文件（cargo 不
+编译它，所以后台有编译在跑时也能做），已跟踪文件则先存字节、`finally` 里按字节
+复原并比对。`no-lock-unwrap` 的反证当场抓出两版错误（漏报带参的 `_or_else`；改对后
+误报 `sync.rs` 的助手本体）——反证不是仪式。
 
 ### 验证面陷阱（跑验证命令前先看这里，避免把噪声当回归）
 
-- **`-p meliora-core --features kugou` 是无效面**：`open_http_media` 一族在
-  `online_sources` 门控下，member 单独构建会报 E0425（2026-12-03 实测）。带
-  feature 的 member 验证必须经根转发——`--workspace --features kugou` 会把
-  `meliora-core/online_sources` 一并打开（AGENTS.md 2026-11-29 第 5 条已记）。
+- **member 级 feature 面 ≠ 根 feature 面**：`-p meliora-core --features kugou` 只打开
+  该 member 自己的 `kugou`，不含根 `kugou` 隐含的 `online_sources`/`online`。它以前在
+  **测试目标**上报 E0425（`crates/meliora-core/src/kugou/live_tests.rs` 的 http_source 用例引用了门控后才有的
+  `open_http_media`），`5697a09` 起该面的 lib 与测试目标零错误零告警（2026-12-05 实测，
+  2m55s）。**验证交付构建面仍必须经根转发**（`--workspace --features kugou` 会把
+  `meliora-core/online_sources` 一并打开）；member 级面只适合跑单个 crate 的快测，
+  它的结果不代表交付面。
 - **冷 feature 指纹上的 `tr!` 假失败**：workspace + `alloc-guard` 首次构建时
   `meliora-core` 报 17 个 `proc macro panicked`（全是 `KUGOU_IMPORT_*` 键的
   "missing definition"），随后任何一次成功构建把 member 片段重新生成、再跑
@@ -96,7 +112,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **健基线**（1.100.1，2026-12-03 实测）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
   = 852 passed / 31 ignored / 0 failed（八个测试二进制，2026-12-04 复跑）。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-04 现状）：
-  `font-subset-check`（字形子集完整）/ `architecture-gate`（17 条规则）/ `fmt`
+  `font-subset-check`（字形子集完整）/ `architecture-gate`（21 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面）。
   **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
   （§2 P3）；因此**逻辑回归的闸只在本机**，提交前跑全量测试仍是人工纪律。
@@ -116,13 +132,16 @@ cargo check --release --workspace
 
 **结构守卫**：跨 member 共享的、字段按 feature 门控的结构体一律加 `#[non_exhaustive]`
 + 构造函数（`RefreshContext::new(..)` 先例）——否则新增/门控一个字段就打穿别处的
-struct literal，且只在**单个** feature 组合下暴露。
+struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `cfg-field-guard` 执行：
+**未门控字段全是 `pub`** 的 `pub struct` 才有这个风险；只要有一个未门控的私有字段、
+或 struct 本身是 `pub(crate)`/私有，外部在任何组合下都写不出 literal，不必加。
+
 ## 2. 优化任务池
 
 | 优先级 | 事项 | 证据 | 状态 |
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
-| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 17 条规则（§1） |
+| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 21 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
 | P2 | **发布产物的 profile 与「交付产物」声明不一致** | `.github/workflows/release.yml:96` 跑 `cargo build --release`（thin LTO），而 AGENTS.md 与 `build-release.cmd.example:22` 都把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）定为交付产物 | **待裁决（预算）**：改 `--profile release-fat` 每个目标多花 ~10-12 分钟构建（timeout 60min 容得下，六个目标并行），换来 ~2% 体积；不改则把「本地交付用 fat、CI 发布用 thin」写进文档消除歧义 |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
@@ -150,21 +169,43 @@ struct literal，且只在**单个** feature 组合下暴露。
 | — | 单文件搬迁改指整个旧文件夹的专辑认领 | `queries/scan/relocate_album_folder.sql` 按**文件夹**重指，而同专辑其余曲目下次重读时命中 `album_path_still_populated`（认领指向的新文件夹里正好有刚搬走那首）→ 整张专辑被判重复副本 | **done** `32115d7`：`AND NOT EXISTS (SELECT 1 FROM track WHERE folder = $2)`——该文件夹搬空（整目录改名）才跟着走 |
 | — | `create_album` 重建专辑时清空发行日期/厂牌/目录号/ISRC | 冲突更新直接写 `EXCLUDED`，与 `update_album_display.sql` 头部「无 tag 不清空」契约矛盾，每次扫描重复（稳态全 NULL） | **done** `5855076`：五列 `COALESCE(EXCLUDED.x, album.x)` |
 | P2 | `get_album_id` 的 `mbid != 'none'` 分支让锚定/override 两个分支同时失去约束力 | `queries/scan/get_album_id.sql`：带真 MBID 时后两个条件恒真，`fetch_one` 只取第一行（不报错），`update_album_display` 把展示歌手改成最后扫描到的那条 → 两次扫描之间来回翻 | **部分 done `337a18a`**：选行改为确定性优先级（锚定行 > 本曲 tag 精确一致的 override 行 > 最小 id），测试反证过（去掉 ORDER BY 则 `left:1 right:2` 红），展转已止住。**仍 blocked：产品裁决**——`update_album_display` 是否允许覆盖已有的非空 override、两行是否合并 |
-| P2 | `''` 与 `'X'` 的 `artist_display_override` 把同一专辑劈成两行 | 无 album artist tag 的曲目落 `''`，与 `'X'` 不冲突 → 同专辑两行（一行回退 `Unknown Artist`），专辑级操作被劈开；迁移只合了旧库、写侧仍在产生 | **blocked：产品裁决**（同上，一起改）。读侧选行已确定性（上一行），所以游标不会再跳，但两行仍分别存在 |
+| P2 | `''` 与 `'X'` 的 `artist_display_override` 把同一专辑劈成两行 | 无 album artist tag 的曲目落 `''`，与 `'X'` 不冲突 → 同专辑两行（一行回退 `Unknown Artist`），专辑级操作被劈开；迁移只合了旧库、写侧仍在产生 | **blocked：产品裁决**（同上，一起改）。读侧选行已确定性（上一行），所以游标不会再跳，但两行仍分别存在。**它引发的一处硬故障已修 `ca2099d`**：本曲 tag 为 `X` 而锚定落在 `''` 行时，展示名同步成了「把 `''` 行改成 `X`」→ 撞 `album_title_override_mbid` → 该曲目每次扫描都写入失败；`update_album_display.sql` 加 `NOT EXISTS` 守卫（撞键即跳过），反证见提交说明 |
 | P3 | `get_or_create_artwork` 把 DB 错误抑成 `None` 并记忆化 | `crates/meliora-library/src/scan/artwork/repository.rs` 的 `logged()` 把 `sqlx::Error` 降 `warn!` 返回 `None`，`stage_artwork` 把 `None` 写进 `caches.art_ids` → 一次瞬时错误让该哈希在本次扫描内永久解析为 `None`（同哈希曲目全部无封面，不进 `ScanFailures`） | **done** `d990ee9`：只缓存成功解析出的行（不缓存只多一条哈希查询，同哈希后续曲目重试自愈）。**不改签名**——`Result<Option<i64>>` 要跨四个调用点、收益只是让 DB 错误进 `ScanFailures` 计数，而 log 已具备 |
 | P3 | 写路径上的同步文件系统 IO | `crates/meliora-library/src/scan/database/tracks.rs` 的 `claimed_folder_holds_audio` 在 async 写入路径直接 `std::fs::metadata` + `read_dir`；挂死的 SMB 会让扫描卡在「正在扫描」（`WORKER_JOIN_TIMEOUT` 只覆盖 `spawn_blocking` 的 join） | **done** `7e5bb37`：改 `tokio::fs` + `tokio::time::timeout`（`FOLDER_PROBE_TIMEOUT` = 5s），超时按「文件夹仍在」保守处理。五条分支测试钉住语义 |
 | P4 | 单专辑 finalize 失败后仍提交 | `crates/meliora-library/src/scan/artwork/finalize.rs:172` 的 `Err` 只 `error!`，循环结束照常 `tx.commit()`——可能已改部分曲目的 `artwork_id` 而专辑行未同步（下次扫描自愈） | **done** `37eaff6`：`finalize_scan_art` 逐专辑 `SAVEPOINT album_finalize`（成功 RELEASE；失败 ROLLBACK TO + RELEASE 后记 error），孤儿 artwork 清理仍在提交前统一跑 |
 | P4 | 文件夹封面在扫描事务外建行 | `crates/meliora-library/src/scan/artwork.rs:72` 用独立连接插 artwork（含完整 blob），扫描回滚/崩溃时成无引用孤儿，等下次 `delete_orphan_artwork` 清 | **todo，低收益**：artwork 表已占库体积 42%，但崩溃窗口罕见 |
 | — | 列 `ident` 反查是三份平行清单 | `AlbumColumn`/`TrackColumn`/`ArtistColumn` 各自手写 `ident -> 变体` match，与同 impl 的 `ident()`、`all_columns()` 共三份；新增变体漏一处 = 设置静默丢失或可见性菜单遗漏该列 | **done** `6144bb6`：`from_ident` 改为 trait 默认实现（从 `all_columns()` 扫查），三个 match 删除；既有 `table_columns_use_stable_persistence_keys` 直接验证该默认实现 |
 | P2 | 缩略图资产收尾用裸 `image::load_from_memory` 解码 | `crates/meliora-ui-core/src/assets/db.rs` 的 `shrink_thumb`：两条直通分支只看头尺寸 ≤128，其余源走裸解码——声称 20000² 的畸形 thumb 恰好在这一步按头尺寸分配像素（或直接 abort），与 `meliora_core::media::decode_image_limited` 的「不可信字节一律走带上限入口」契约矛盾 | **done**：改走 `decode_image_limited`；新增 `shrink_thumb_rejects_sources_beyond_decode_limits`（边长 = 上限+1 时 `None`，旧实现会缩放成功） |
-| — | 剥 `\\?\` 前缀有四份副本 | `fs_case.rs`（UNC 感知）与三处 UI 显示串（设置页扫描目录、`action_dialog` 详情、`util::reveal_path_for_file_manager`）各一份，后者只认 `\\?\`——UNC 共享被剥成 `UNC\srv\x`（丢开头两个反斜杠），显示串上是真缺陷 | **done** `c35fcee`：统一到 `meliora_core::paths::strip_verbatim_prefix` + 单测；`meliora-test-support` 是分层底部 dev-only 依赖，保留副本并在注释指向权威实现 |
+| — | 剥 `\\?\` 前缀有四份副本 | `fs_case.rs`（UNC 感知）与三处 UI 显示串（设置页扫描目录、`action_dialog` 详情、`util::reveal_path_for_file_manager`）各一份，后者只认 `\\?\`——UNC 共享被剥成 `UNC\srv\x`（丢开头两个反斜杠），显示串上是真缺陷 | **done** `c35fcee`：统一到 `meliora_core::paths::strip_verbatim_prefix` + 单测；`meliora-test-support` 是分层底部 dev-only 依赖，保留副本并在注释指向权威实现。**追记 `95d9ecc`**：资源管理器定位此前先 `to_string_lossy` 再调字符串版，非 UTF-8 文件名被换成 U+FFFD → 定位到不存在的文件；改走 `Path` 前端 `strip_verbatim_prefix_path`（同一规则，等价测试 `strip_verbatim_prefix_variants_agree` 钉住两者不漂移） |
 | — | IN 分块上限 900 写了四次 | `db.rs` 的 `PLAYLIST_IN_CHUNK` 与三个 UI 手拼查询的 `SQL_BIND_CHUNK`/`ROW_PREFETCH_IN_CHUNK` 各一份，互相引用的还是旧路径 | **done** `d94bb1a`：升为 `meliora_library::db::SQL_BIND_CHUNK`，三个副本删除改引用 |
 | — | 27 个 ≥500 行生产模块无 `//!` 模块文档 | 模块文档是深模块最便宜的接口：职责、不变量与「改前先看」的契约必须在水面上，否则读者/agent 得通读实现 | **done** `7adfea2`（纯注释，零代码 diff）+ 规则 18 `module-docs` |
 | — | 设置页勾选行版式四份、滑条尾沿保存两份 | `interface`/`playback`/`about`/扫描四页各自拼 `label + subtext + pointer + checkbox`（扫描页两份还漏了指针，与其它页不一致）；`controls/replaygain.rs` 的 preamp 自持 `Task` 又实现了一遍 `DebouncedSave`（页面重建时静默丢掉最后一笔） | **done** `46de373`：版式收敛到 `settings::toggling_row()`，防抖收敛到 `settings::debounced_save::DebouncedSave`（模块放宽为 `pub(crate)`） |
-| — | `MELIORA_*` 布尔开关三套语义 | `logging.rs` 认 `0/false/off`；`main.rs` 的 `env_override` 只认数字 `0`（`MELIORA_FRAME_TRACE=false` 反向生效，回落默认「开」）；dummy 设备是 `is_ok()`（`=0` 也开） | **done** `747c350`：`meliora_core::env::{flag,num}` 是唯一口径，模块文档就是开关台账；纯解析体单测四条（不回写进程 env） |
+| — | `MELIORA_*` 布尔开关三套语义 | `logging.rs` 认 `0/false/off`；`main.rs` 的 `env_override` 只认数字 `0`（`MELIORA_FRAME_TRACE=false` 反向生效，回落默认「开」）；dummy 设备是 `is_ok()`（`=0` 也开） | **done** `747c350`：`meliora_core::env::{flag,num}` 是唯一口径，模块文档就是开关台账；纯解析体单测四条（不回写进程 env）。**追记 `973054b`**：dummy 设备的六个数值 knob 当时还留着本地 `env_parsed`，改走新增的 `env::num_opt`（`num` 的 `Option` 形态：未设 = 无界/永不死） |
+| — | clippy `--tests` 面恒有一条 unused import | `src/main.rs` 的 `take_render_tally` 只在 `#[cfg(not(test))]` 探针段使用——`clippy --workspace --tests -- -D warnings` 永远跑不绿，只能不带 `-D warnings` 再人工排除噪声 | **done** `22fc835`：import 与使用处同处门控（同文件 `HashMap` 的既有形态）；两面 `clippy -- -D warnings` 全绿 |
+| — | 两条测试各带一个隐含前置条件 | `watch.rs` 的 `album_art_batch_forces_rescan_of_recorded_files` 依赖「别的测试先注册过媒体 provider」（单条跑即 panic）；`kugou/live_tests.rs` 的 http_source 用例在 member 级 `kugou` 面（无 `online_sources`）引用了不存在的 `open_http_media` | **done** `964f383` / `5697a09` |
+| — | 「结构守卫」只是书面约定 | `RefreshContext` 事故之后没有任何东西拦住下一个同型 struct | **done** 门禁 `cfg-field-guard`（判据见 §1「结构守卫」） |
+| — | 生产代码零裸锁 unwrap 只靠人工扫描 | §3「锁毒化策略全仓唯一」是 2026-12-04 扫出来的结论，没有防回归 | **done** 门禁 `no-lock-unwrap`（剥离 `cfg(test)` 块后的生产面） |
+| — | 台账 27 处日期标注超前 1~2 天 | 标 12-05/12-06 的工作实际 12-04 提交、标 12-04 的 12-03 提交（`git blame` 逐行核对），其中 7 处是未来日期——「每行必须可验证」失效，AGENTS.md 靠日期判定契约取代顺序 | **done** `c2de898`（按 blame 追平）+ 门禁 `no-future-dates` |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **日期标注必须取自系统时钟**（2026-12-05）：前两轮把日期整体写超前 1~2 天
+  （27 处，`c2de898` 按 `git blame` 追平）。写「某日实测」之前先跑 `date`（或看
+  `git log -1 --format=%ad`），不要按对话轮次推算。未来日期由门禁 `no-future-dates`
+  拦；只超前一天的（本次 20 处）机器分不出来，只能靠这条纪律。
+- **带 feature 门控字段的结构体全仓只有三个**（2026-12-05，门禁 `cfg-field-guard`
+  的一次性普查）：`RefreshContext`（已 `#[non_exhaustive]`）、`QueueItemData`、
+  `PlaybackThread`。后两个**全部字段私有**，外部在任何 feature 组合下都写不出
+  literal，不必加——判定已固化进规则，不要手工重扫；新增同形 `pub struct` 时规则
+  直接报。
+- **手工毒化恢复只住一处**（2026-12-05）：`crates/meliora-core/src/sync.rs` 里
+  `*_recovered` 助手本体（`lock().unwrap_or_else(|e| e.into_inner())` 形态各一处），
+  别处零同形写法。门禁 `no-lock-unwrap` 只拦裸 `unwrap`（致命形态）——带参恢复也拦
+  就得按文件豁免助手本体，那违反「规则不得需要 allowlist」。
+- **`clippy --workspace --tests -- -D warnings` 与不带 `--tests` 的两面全绿**
+  （2026-12-05，`22fc835` 之后）：此前测试面恒有一条 unused import 噪声、只能不带
+  `-D warnings` 跑再人工排除。此后 clippy 一律带 `-D warnings` 跑，出现任何告警都是
+  新引入的。
 - **模块文档基线（2026-12-04）**：非测试 Rust 文件 250 个中 **179 个无 `//!` 模块文档**，
   最大的 6 个（`src/ui/queue.rs` 2172 / `crates/meliora-playback/src/thread.rs` 2063 /
   `thread/audio_engine.rs` 1815 / `crates/meliora-ui-core/src/components/palette/finder.rs` 1659 /
@@ -454,7 +495,8 @@ struct literal，且只在**单个** feature 组合下暴露。
   调用），裸 `.lock().unwrap()` 15 处**全在测试代码里**（`playback/src/tests/*`、
   `settings/src/lib.rs:971-1150` 的 `mod tests`、`logging.rs:481`、
   `stats/mod.rs:200-224`）；生产代码里是零。新增共享状态照旧用 `lock_recovered`，
-  测试里裸 unwrap 合法（毒化即测试失败，本来就要红）。
+  测试里裸 unwrap 合法（毒化即测试失败，本来就要红）。2026-12-05 起由门禁
+  `no-lock-unwrap` 锁死「生产面为零」（剥离 `#[cfg(test)]` 块之后判定）。
 - **生产 `panic!`/`unreachable!` 二十处逐条看过**（2026-12-04）：绝大多数在同
   文件的 `#[cfg(test)]`。生产只剩三条且都是「启动期数据契约」：
   `media/lookup_table.rs:13`（provider 重复注册）、`ui/library.rs:304`
@@ -496,7 +538,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 新增/删除开关时同时改这里与实现点。
 
 **布尔开关取值约定**：`0` / `false` / `off` 为关，其余非空值为开，空值等同于未设。
-解析器本身只有一份：`crates/meliora-core/src/env.rs` 的 `flag()` / `num()`（默认值由调用方给，
+解析器本身只有一份：`crates/meliora-core/src/env.rs` 的 `flag()` / `num()` / `num_opt()`（默认值由调用方给，
 数值 `0` 是合法值）。2026-12-04 当时只把 `MELIORA_LOG_LOCATION` 改成了这约定，
 `main.rs` 的 `env_override` 与 dummy 设备仍是各自的口径（`MELIORA_FRAME_TRACE=false`
 反向回落默认「开」）——已在本轮真的收敛。（`MELIORA_RESTART_HANDOFF` 是交接令牌不是开关，
@@ -521,7 +563,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 **仅测试**：`MELIORA_THUMB_BENCH_DIR`（`#[ignore]` 的封面缓存基准夹具目录，
 `crates/meliora-ui-core/src/assets/db.rs:347`）；`MELIORA_DUMMY_*` 家族（dummy 设备提供者的
 测试旋钮，`crates/meliora-core/src/devices/dummy.rs` 读、`crates/meliora-playback/src/tests/harness.rs`
-设置）：`MELIORA_DUMMY_SAMPLE_RATE`、`MELIORA_DUMMY_BIT_FORMAT`、`MELIORA_DUMMY_CHANNELS`、
+设置；数值项走 `env::num`/`env::num_opt`、布尔项走 `env::flag`，与生产开关同一套解析）：`MELIORA_DUMMY_SAMPLE_RATE`、`MELIORA_DUMMY_BIT_FORMAT`、`MELIORA_DUMMY_CHANNELS`、
 `MELIORA_DUMMY_BUFFER_SIZE`、`MELIORA_DUMMY_BOUNDED_FRAMES`、`MELIORA_DUMMY_DRAIN_FRAMES`、
 `MELIORA_DUMMY_DIE_AFTER_FRAMES`、`MELIORA_DUMMY_PERSISTENT_FAULT`、`MELIORA_DUMMY_STRICT_FORMAT`。
 
@@ -557,6 +599,9 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 软顶 purge 节流真值表：线内恒不 collect、上升沿无视干燥立即响应、上次实回收 > 0 时逐采样、干燥期只每第 4 采样重试 | `src/main.rs`（`watchdog_throttle_truth_table`） | 把上升沿从判据里去掉（或让干燥旗标短路它）⇒ 管线刚释放的 churn 页整整一个采样无人回收，越线判定在 purge 缺席下执行 → 误重启（2026-11-22 第 10 次重启同构） |
 | 列持久化键三向一致：`ident()` 字符集/唯一性、`all_columns()` 全集、`from_ident()` round-trip（三个表） | `src/ui/library_table.rs`（`table_columns_use_stable_persistence_keys`） | 新变体漏进 `all_columns()` ⇒ 可见性菜单静默少一列；`ident` 改字 ⇒ 用户列宽/列序/排序静默重置 |
 | `app_data.json` 可容缺：`{}` 载入等于默认值，任意嵌套对象缺字段只补缺省且不丢同层其它字段 | `crates/meliora-ui-core/src/storage_data.rs`（`empty_object_loads_as_defaults` / `partial_nested_objects_keep_other_fields`） | 新增字段漏 `#[serde(default…)]` ⇒ 旧配置文件整个反序列化失败，`load_or_default` 静默全默认：音量/列宽/窗口尺寸一次性丢失，无日志无提示（写测试时反证过：删掉 `WindowInformation` 的结构级 default，第二条立即报 `missing field \`size\``） |
+| 剥 `\\?\` 前缀的字符串前端与 `Path` 前端对同一输入结果一致（含空串、恰好前缀、无尾反斜杠的 `UNC`） | `crates/meliora-core/src/paths.rs`（`strip_verbatim_prefix_variants_agree`） | 只改其中一个的 UNC 判定 ⇒ 折叠索引认为相同的两条路径，在资源管理器定位时走样；无错误无日志 |
+| 资源管理器定位不毁掉非 UTF-8 文件名 | `crates/meliora-core/src/paths.rs`（`strip_verbatim_prefix_path_preserves_non_utf8_units`） | 退回 `to_string_lossy` 再转 `PathBuf` ⇒ 解不出的单元变 U+FFFD，资源管理器去开一个不存在的文件（测试里对旧路做了反证断言） |
+| 专辑展示名同步不撞唯一索引：撞键即跳过、不冲突照旧生效 | `crates/meliora-library/src/scan/database/tests.rs`（`update_album_display_skips_override_owned_by_split_row`） | 去掉 `NOT EXISTS` 守卫 ⇒ `UNIQUE constraint failed` 经 `insert_album` 的 `?` 冒出 ⇒ 那首曲目每次扫描都写入失败（旧 SQL 的报错用 Python `sqlite3` 种库反证过） |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
@@ -599,6 +644,7 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 背景重管线（解码→裁剪→去噪→重采样→锐化） | `crates/meliora-ui-core/src/components/backdrop_pipeline.rs` | 背景清晰度与管线闸 |
 | 媒体/下载/缓存共用的 HTTP client | `crates/meliora-core/src/media.rs` 的 `shared_http_client()` | 联接力池、超时与 UA（网关短请求族另用 `session_io::gateway_http_builder`，两者超时语义不同，**不得合并**） |
 | 媒体路径的展示与诊断口径 | `crates/meliora-core/src/paths.rs` 的 `strip_verbatim_prefix()` | 日志/托盘/诊断里丢掉 Windows `\\?\` 前缀；**DB 存储仍用 verbatim raw**（`\\?\` 下的未知区不能剥） |
+| 交给操作系统的路径剥前缀（资源管理器定位） | 同文件的 `strip_verbatim_prefix_path()`（`Path` 前端） | 必须走它而不是 `to_string_lossy` + 字符串版：非 UTF-8 文件名不能经 UTF-8 转换；两个前端的一致性由 §6 的等价测试钉住 |
 
 **设置与持久化**
 
@@ -619,6 +665,14 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 导航与全局镜像 | `crates/meliora-ui-core/src/navigation.rs`、`crates/meliora-ui-core/src/models.rs` | 视图枚举与 `Models` 六域字段（新字段入所属域末尾） |
 | 碟号/碟面字母显示（黑胶编曲） | `crates/meliora-ui-core/src/util.rs` 的 `vinyl_side_label()` | 表单元格（`{side}{track}`）与曲目列表头（`Side {side}`）共用；1..=26 之外回退数字分支 |
 | 设计令牌 | `crates/meliora-ui-core/src/design.rs` | 颜色/间距/字号刻度（UI 里不要再写裸字面量） |
+
+**公共基础设施**（跨域共用，住在 `meliora-core`）
+
+| 业务概念 | 权威实现 | 改什么落到这里 |
+|---|---|---|
+| 时间轴文本（mm:ss / h:mm:ss） | `crates/meliora-core/src/duration.rs` 的 `format` / `format_compact`（`crates/meliora-ui-core/src/util.rs` 只转发） | 任何界面上的时长显示；不要再内联 `{}:{:02}`（stats 页的 `1.5 h / 12 min` 是另一种产品口径，不合并） |
+| 取锁与毒化恢复 | `crates/meliora-core/src/sync.rs` 的 `*_recovered` 助手 | 新增任何 `Mutex` / `RwLock` / `Condvar` 用点一律走它（门禁 `no-lock-unwrap`） |
+| 环境开关解析 | `crates/meliora-core/src/env.rs` 的 `flag` / `num` / `num_opt` | 新增 `MELIORA_*` 开关（清单在 §4，门禁 `env-doc`）；不要在调用点本地写解析 |
 
 **在线源**
 
@@ -686,7 +740,9 @@ struct literal，且只在**单个** feature 组合下暴露。
 | 10 | CI 不跑全量测试（只跑四目标 `cargo check` + 架构/字体门禁） | 全量测试在本机 ~2 分钟但 CI 上需 Windows runner + 图标嵌入，预算未获批 | 用户批准 CI 预算时（加 `windows-latest` job 跑 `--workspace --tests`） |
 | 11 | 三层在线 feature（`online` / `online_sources` / `kugou`）不合并 | 三个轴不同：UI 能力门控、共享流式管线、具体 provider。`online` 目前只由 `kugou` 开启，看似冗余，但合并后换 provider 就得改十几处 cfg；每层都单独可编译（§1 矩阵门禁） | 出现第二个 provider 后重新审视 `online` 层 |
 | 12 | 「线上发布二进制」以 `--release`（thin LTO）为准，`release-fat` 仅是本机交付实验 | 两个 profile 差 ~2% 体积（−1.98MB/−5.99%）但要 6 个目标各多花 ~10-12 分钟；一个发布形态才是 SSOT，本地手测对比不靠发布包。被否「CI 改 `--profile release-fat`」（预算未获批）、被否「删 `release-fat` profile」（体积/启动实测基线已记在 AGENTS.md） | 用户批准 CI 预算，或命名为「交付产物」的文档再指向 `release-fat` 时（届时二选一，不得两头都叫交付） |
-| 12 | `RefreshContext` 加 `#[non_exhaustive]` + `new()`/`with_*` 构造 | 字段按 feature 门控的结构体被跨 member struct literal 构造时，只在单个 feature 组合下打穿（已发生）；类型级守卫比注释可靠 | 永不需要——本仓没有依赖 field-literal 构造的调用方 |
+| 13 | `RefreshContext` 加 `#[non_exhaustive]` + `new()`/`with_*` 构造；判据由门禁 `cfg-field-guard` 固化（只管「未门控字段全是 `pub`」的 `pub struct`） | 字段按 feature 门控的结构体被跨 member struct literal 构造时，只在单个 feature 组合下打穿（已发生）；类型级守卫比注释可靠。被否「所有带门控字段的 `pub struct` 一律加」——全部字段私有的（`QueueItemData`、`PlaybackThread`）外部写不出 literal，加了只是噪声 | enum 的结构体变体也出现 feature 门控字段时（评估是否把规则扩到 enum） |
+| 14 | `no-future-dates` 判「晚于今天 + 1 天」而不是「晚于今天」 | CI 按 UTC 计日，UTC+8 的作者在 0–8 点提交的「当天」比 CI 的日期大一天，零容差会让这个时段的提交在 CI 上假红。代价：只超前一天的误标（2026-12-05 那次有 20 处）机器分不出来，靠 §3「先看系统时钟」的纪律 | 需要更严的日期纪律时（改成拿 `git log` 的提交日期比对，就不依赖墙上时钟） |
+| 15 | `no-lock-unwrap` 只拦裸 `unwrap`，不拦带参的 `_or_else` 毒化恢复 | 带参恢复是非致命的；要拦它就得按文件豁免 `crates/meliora-core/src/sync.rs` 的助手本体——违反「规则不得需要 allowlist」。代价：别处若冒出第二份手工恢复实现，规则不报（那是 SSOT 漂移，不是崩溃） | 出现第二个手工恢复点时（那时改成「`lock().unwrap_or_else(` 只许出现在 sync.rs」并接受单文件豁免） |
 
 
 ## 9. 运行时拓扑（执行上下文所有权）

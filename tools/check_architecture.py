@@ -14,6 +14,7 @@
 #   python tools/check_architecture.py
 # 退出码 0 = 全绿，1 = 有违规（逐条打印 rule / 位置 / 说明）。
 
+import datetime
 import json
 import os
 import pathlib
@@ -580,10 +581,13 @@ def _strip_comments_and_strings(src: str) -> str:
     )
 
 
-def _drop_cfg_test_blocks(src: str) -> str:
-    """丢掉 `#[cfg(test)] mod tests { .. }` 这类整块：测试里的反向引用不是生产环。"""
-    lines = src.splitlines()
-    kept: list[str] = []
+def _production_line_numbers(lines: list[str]) -> list[int]:
+    """`#[cfg(test)] mod x { .. }` 整块之外的原始行号。
+
+    测试里的反向引用与夹具不算生产代码。返回行号而不是文本，是为了让需要报
+    「第几行」的规则在剥掉测试块之后仍指向原文件的位置。
+    """
+    kept: list[int] = []
     i = 0
     while i < len(lines):
         if _CFG_TEST_MOD.match(lines[i]):
@@ -600,9 +604,15 @@ def _drop_cfg_test_blocks(src: str) -> str:
                     k += 1
                 i = k + 1
                 continue
-        kept.append(lines[i])
+        kept.append(i)
         i += 1
-    return "\n".join(kept)
+    return kept
+
+
+def _drop_cfg_test_blocks(src: str) -> str:
+    """丢掉 `#[cfg(test)] mod tests { .. }` 这类整块：测试里的反向引用不是生产环。"""
+    lines = src.splitlines()
+    return "\n".join(lines[i] for i in _production_line_numbers(lines))
 
 
 def _module_node(path: pathlib.Path) -> str | None:
@@ -855,11 +865,187 @@ def check_module_docs() -> None:
         if len(lines) < MODULE_DOC_LINE_THRESHOLD:
             continue
         if not any(line.lstrip().startswith("//!") for line in lines[:MODULE_DOC_WINDOW]):
+                fail(
+                    "module-docs",
+                    rel,
+                    f"{len(lines)} 行的生产文件没有 `//!` 模块文档（前 {MODULE_DOC_WINDOW} 行内）",
+                )
+
+
+# ---------------------------------------------------------------- 规则 19：feature 门控字段
+
+# 字段上的 feature 门控属性：`#[cfg(feature = "..")]`、any/not/all 组合与 `cfg_attr`。
+_CFG_FEATURE_ATTR = re.compile(
+    r"^\s*#\[cfg(?:_attr)?\(\s*(?:not\(|any\(|all\()?[^()\]]*\bfeature\b"
+)
+# 结构体字段行：有缩进的 `pub? 名字: 类型`。函数签名（`fn x(` / `let x: T`）与
+# `Self {` 都不匹配；捕获组是可见性前缀（私有字段为 None）。
+_FIELD_DECL = re.compile(r"^\s+(pub(?:\([a-z]+\))?\s+)?[A-Za-z_][A-Za-z0-9_]*\s*:")
+# 向上找所属声明时，遇到的第一个条目关键字或闭花括号即停。
+_ITEM_START = re.compile(
+    r"^\s*(?:(?:pub(?:\([a-z]+\))?\s+)?(?:struct|enum|union|impl|fn|mod|trait|use|macro_rules!)\b|\})"
+)
+_STRUCT_DECL = re.compile(
+    r"^\s*(pub|pub\(crate\)|pub\(super\))?\s*struct\s+([A-Za-z_][A-Za-z0-9_]*)"
+)
+
+
+def _item_attributes(lines: list[str], decl_index: int) -> list[str]:
+    """紧贴第 `decl_index` 行声明上方的属性行（跳过文档注释）。"""
+    attrs: list[str] = []
+    index = decl_index - 1
+    while index >= 0 and lines[index].lstrip().startswith(("#[", "///")):
+        attrs.append(lines[index].strip())
+        index -= 1
+    return attrs
+
+
+def _struct_fields(lines: list[str], decl_index: int) -> list[tuple[bool, bool]]:
+    """花括号结构体的字段清单：`(是否按 feature 门控, 是否 pub)`，按声明顺序。"""
+    fields: list[tuple[bool, bool]] = []
+    gated = False
+    for line in lines[decl_index + 1 :]:
+        stripped = line.strip()
+        if stripped in ("}", "};"):
+            break
+        if _CFG_FEATURE_ATTR.match(line):
+            gated = True
+        elif stripped.startswith(("#[", "///")):
+            continue
+        elif field := _FIELD_DECL.match(line):
+            fields.append((gated, field.group(1) is not None))
+            gated = False
+    return fields
+
+
+def check_cfg_field_guard() -> None:
+    """字段按 cargo feature 门控、且未门控字段全是 `pub` 的 `pub struct` 必须
+    `#[non_exhaustive]`。
+
+    真实故障类（2026-12-03 实测）：`RefreshContext` 有一个按 feature 门控的私有字段，
+    被另一个 member 用 struct literal 构造；门控字段在某个 feature 组合下消失，那个
+    组合里 literal 突然多写/少写一个字段——只有 `--features online_sources` 单开时
+    编不过，常用组合与当时的 CI 全绿。`#[non_exhaustive]` 让外部只能走构造函数，
+    新增或门控字段就再也打不穿别处的 literal。
+
+    只管外部「在某些组合下构造得了」的形态：`pub(crate)`/私有的 struct，或只要有
+    一个未门控的私有字段，外部任何组合都写不出 literal，`#[non_exhaustive]` 是多余的
+    （`QueueItemData`、`PlaybackThread` 属于后者）。enum 的结构体变体不在范围内。
+    """
+    for path, text in rust_files(CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        lines = text.split("\n")
+        gated: dict[int, int] = {}
+        for index, line in enumerate(lines[:-1]):
+            if not _CFG_FEATURE_ATTR.match(line):
+                continue
+            field_index = index + 1
+            while field_index < len(lines) and lines[field_index].lstrip().startswith(("#[", "///")):
+                field_index += 1
+            if field_index >= len(lines) or not _FIELD_DECL.match(lines[field_index]):
+                continue
+            owner = index
+            while owner >= 0 and not _ITEM_START.match(lines[owner]):
+                owner -= 1
+            decl = _STRUCT_DECL.match(lines[owner]) if owner >= 0 else None
+            if decl and decl.group(1) == "pub":
+                gated.setdefault(owner, field_index)
+        for decl_index, field_index in sorted(gated.items()):
+            ungated = [is_pub for is_gated, is_pub in _struct_fields(lines, decl_index) if not is_gated]
+            # 只要有一个未门控的私有字段，外部在任何 feature 组合下都写不出 literal。
+            if not all(ungated):
+                continue
+            if any(attr.startswith("#[non_exhaustive]") for attr in _item_attributes(lines, decl_index)):
+                continue
             fail(
-                "module-docs",
-                rel,
-                f"{len(lines)} 行的生产文件没有 `//!` 模块文档（前 {MODULE_DOC_WINDOW} 行内）",
+                "cfg-field-guard",
+                f"{rel}:{decl_index + 1}",
+                f"`pub struct {_STRUCT_DECL.match(lines[decl_index]).group(2)}` 的字段按 "
+                f"feature 门控（第 {field_index + 1} 行）却没有 `#[non_exhaustive]`："
+                "门控字段在别的 feature 组合下消失，会把其它 crate 的 struct literal 打穿",
             )
+
+
+# ---------------------------------------------------------------- 规则 20：裸锁 unwrap
+
+# 只拦致命形态：取锁后裸 `unwrap()`。带参的 `unwrap_or_else(|e| e.into_inner())` 是非致命的
+# 手工毒化恢复——它唯一合法的落点是 `crates/meliora-core/src/sync.rs` 的 `*_recovered` 助手
+# 本体；把别处的同形写法也判红需要按文件豁免 sync.rs，那正是「规则不得需要 allowlist」
+# 的门槛，故不纳入（别处目前零同形写法）。
+# 注入反证教训（2026-12-05）：初版把 `_or_else` 也写成空参 `()` 而漏报带参形态，
+# 改对之后又命中助手本体——两步才落到现在这个既无漏报又无豁免的边界。
+LOCK_UNWRAP = re.compile(r"\.(?:lock|read|write)\(\)\s*\.\s*unwrap\(\)")
+
+
+def check_no_lock_unwrap() -> None:
+    """生产代码里不许取锁后裸 `unwrap`（当前全仓为 0，保持为 0）。
+
+    release 构建是 panic=abort：生产路径上一次毒化就是一次进程死亡，而毒化只
+    说明「持锁线程 panic 过」，锁里的数据结构通常仍然可用——所以六 member 与 bin
+    统一走 `lock_recovered` / `read_recovered` 这类助手（唯一实现：
+    `crates/meliora-core/src/sync.rs`）。测试代码里裸 unwrap 合法（毒化即测试
+    失败，本来就要红），故只看剥离 `#[cfg(test)]` 块之后的生产部分。
+    """
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if _is_test_file(rel):
+            continue
+        # 注释与字符串先抹掉再匹配（替换保持换行数，两个数组逐行对齐）。
+        lines = text.split("\n")
+        code = _strip_comments_and_strings(text).split("\n")
+        for index in _production_line_numbers(lines):
+            if LOCK_UNWRAP.search(code[index]):
+                fail(
+                    "no-lock-unwrap",
+                    f"{rel}:{index + 1}",
+                    f"{lines[index].strip()[:80]}（生产代码取锁走 `*_recovered` 助手，毒化不致命化）",
+                )
+
+
+# ---------------------------------------------------------------- 规则 21：未来日期
+
+ISO_DATE = re.compile(r"(?<!\d)(20\d\d-\d\d-\d\d)(?!\d)")
+# 除 Rust 之外会写日期标注的文本面：文档、门禁脚本、清单、工作流。
+DATE_DOC_SUFFIXES = (".md", ".py", ".toml", ".yml", ".yaml")
+# vendor 是第三方代码，它的日期不是本仓的断言；.zcode 是本地草稿目录。
+DATE_PRUNED_DIRS = {"target", ".git", "vendor", "node_modules", ".zcode"}
+# 容差一天：CI 按 UTC 计日，UTC+8 的作者在 0-8 点提交的「当天」比 CI 看到的日期大一天。
+FUTURE_DATE_TOLERANCE_DAYS = 1
+
+
+def check_no_future_dates() -> None:
+    """日期标注不得晚于「今天 + 一天」。
+
+    缘由：2026-12-03/04 两轮治理把日期写超前了 1~2 天（27 处，其中 7 处是未来日期，
+    见提交 c2de898）。本仓文档的写法约束是「每行必须可验证」，而 AGENTS.md 里多条
+    契约靠日期先后判定谁取代谁——一个还没到的日期既无法验证，又会打乱取代顺序。
+    测试夹具里的远期日期（会员到期日之类）是数据不是断言，故 Rust 只看生产部分。
+    """
+    limit = (
+        datetime.date.today() + datetime.timedelta(days=FUTURE_DATE_TOLERANCE_DAYS)
+    ).isoformat()
+
+    def scan(rel: str, text: str, only_production: bool = False) -> None:
+        lines = text.split("\n")
+        indices = _production_line_numbers(lines) if only_production else range(len(lines))
+        for index in indices:
+            for label in ISO_DATE.findall(lines[index]):
+                if label > limit:
+                    fail("no-future-dates", f"{rel}:{index + 1}", f"日期标注 {label} 还没到（写日期前先看系统时钟）")
+
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if not _is_test_file(rel):
+            scan(rel, text, only_production=True)
+    for path, text in build_scripts():
+        scan(path.relative_to(ROOT).as_posix(), text, only_production=True)
+    for current, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in DATE_PRUNED_DIRS and not d.startswith("target-")]
+        for name in files:
+            if not name.endswith(DATE_DOC_SUFFIXES):
+                continue
+            path = pathlib.Path(current) / name
+            scan(path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8", errors="ignore"))
 
 
 RULES = (
@@ -881,6 +1067,9 @@ RULES = (
     check_bundled_assets,
     check_font_families,
     check_module_docs,
+    check_cfg_field_guard,
+    check_no_lock_unwrap,
+    check_no_future_dates,
 )
 
 
