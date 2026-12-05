@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import re
+import sqlite3
 import sys
 import tomllib
 
@@ -27,6 +28,8 @@ SRC = ROOT / "src"
 CRATES = ROOT / "crates"
 TRANSLATIONS = ROOT / "translations"
 ASSETS = ROOT / "assets"
+MIGRATIONS = ROOT / "migrations"
+QUERIES = ROOT / "queries"
 
 # 六 member 的 Cargo 包名（扫描清单，也是成员集合的唯一权威来源：目录名与
 # 包名一一对应，两者不符即配置错误）。
@@ -1384,6 +1387,193 @@ def check_no_source_line_refs() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 24：SQL 对现形 schema
+
+# 本仓的 SQL 全部走 sqlx 的运行时接口（无 `.sqlx`、无编译期 `query!` 宏）。于是
+# `queries/` 里一条语句引用了迁移已经改名/删掉的列时，编译、测试、其余门禁全部
+# 正常——直到那条路径在运行期第一次执行才报 `ColumnNotFound`；冷路径（比如只在
+# 监视触发的重扫里才跑的语句）可以带着这个错误发版。Python 标准库自带 SQLite：
+# 回放迁移 + 逐条预编译就是零成本的编译期替身（预编译解析全部名字但不执行，对
+# 空库同样成立）。
+#
+# sqlx 在跑迁移之前自己建的表。`queries/windows_fix_checksums.sql` 面向它，而它
+# 不来自任何迁移文件（DDL 逐字取自 sqlx-sqlite 的 `migrate.rs`）。
+SQLX_MIGRATIONS_DDL = """
+CREATE TABLE IF NOT EXISTS _sqlx_migrations (
+    version BIGINT PRIMARY KEY,
+    description TEXT NOT NULL,
+    installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    success BOOLEAN NOT NULL,
+    checksum BLOB NOT NULL,
+    execution_time BIGINT NOT NULL
+);
+"""
+
+# `include_str!("…/queries/x.sql")` 的字符串字面量尾巴；按 `queries/` 之后的相对路径对账。
+_SQL_INCLUDE_REF = re.compile(r'(queries/[\w./-]+\.sql)')
+
+
+def _sql_strip_comments(sql: str) -> str:
+    """剥掉行注释与块注释；引号/反引号/方括号里的内容原样保留，换行数不变。"""
+    out: list[str] = []
+    quote: str | None = None
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if quote:
+            out.append(ch)
+            if ch == quote:
+                if i + 1 < n and sql[i + 1] == quote:
+                    out.append(quote)
+                    i += 1
+                else:
+                    quote = None
+            i += 1
+            continue
+        if ch in "'\"`[":
+            quote = ch
+        elif sql[i : i + 2] == "--":
+            end = sql.find("\n", i)
+            if end < 0:
+                break
+            out.append("\n")
+            i = end + 1
+            continue
+        elif sql[i : i + 2] == "/*":
+            end = sql.find("*/", i + 2)
+            if end < 0:
+                break
+            out.append("\n" * sql.count("\n", i, end + 2))
+            i = end + 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _sql_split_statements(sql: str) -> list[str]:
+    """按引号之外的 `;` 切语句（sqlx 的 `execute` 对多条语句逐条预编译）。"""
+    out: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                if i + 1 < n and sql[i + 1] == quote:
+                    buf.append(quote)
+                    i += 1
+                else:
+                    quote = None
+        elif ch in "'\"`[":
+            quote = ch
+            buf.append(ch)
+        elif ch == ";":
+            if "".join(buf).strip():
+                out.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    if "".join(buf).strip():
+        out.append("".join(buf).strip())
+    return out
+
+
+def _sql_normalize_params(stmt: str) -> tuple[str, int]:
+    """引号之外：`{}`（调用点 `format!` 出的占位符列表）→ `?`，`$N` → `?N`。
+
+    返回归一后的语句与参数个数。`?N` 是带下标的位置参数，SQLite 原生支持，语义
+    与 `$N` 一致（同一个下标重复出现只占一个参数）——这样参数个数直接由下标得出，
+    不必依赖绑定器的报错文案反推。
+    """
+    out: list[str] = []
+    quote: str | None = None
+    i, n = 0, len(stmt)
+    highest = 0
+    auto = 0
+    while i < n:
+        ch = stmt[i]
+        if quote:
+            out.append(ch)
+            if ch == quote:
+                if i + 1 < n and stmt[i + 1] == quote:
+                    out.append(quote)
+                    i += 1
+                else:
+                    quote = None
+            i += 1
+            continue
+        if ch in "'\"`[":
+            quote = ch
+        elif stmt[i : i + 2] == "{}":
+            out.append("?")
+            auto += 1
+            i += 2
+            continue
+        elif ch in "$?":
+            numbered = re.match(r"[$?](\d+)", stmt[i:])
+            if numbered:
+                out.append("?" + numbered.group(1))
+                highest = max(highest, int(numbered.group(1)))
+                i += numbered.end()
+                continue
+            if ch == "?":
+                auto += 1
+        out.append(ch)
+        i += 1
+    return "".join(out), max(highest, auto)
+
+
+def _migrated_schema() -> sqlite3.Connection:
+    """按 sqlx 的次序（文件名前缀的版本号）回放全部迁移，得到现形 schema 的内存库。"""
+    connection = sqlite3.connect(":memory:")
+    for path in sorted(MIGRATIONS.glob("*.sql"), key=lambda p: (p.name.split("_", 1)[0], p.name)):
+        try:
+            connection.executescript(path.read_text(encoding="utf-8"))
+        except sqlite3.Error as err:
+            fail(
+                "sql-schema",
+                path.relative_to(ROOT).as_posix(),
+                f"迁移无法回放（应用启动时 `migrate!().run()` 会在同一处失败）：{err}",
+            )
+    connection.executescript(SQLX_MIGRATIONS_DDL)
+    return connection
+
+
+def check_sql_schema() -> None:
+    """`queries/` 的每条语句必须能对「回放全部迁移后的 schema」预编译，且没有孤儿文件。
+
+    缘由：见本小节顶部。孤儿检查是同一枚硬币的另一面——没人 `include_str!` 的 SQL
+    文件是死数据，读的人却会以为它在服役（2026-12-04 人工查过一次是零，这里把那次
+    结论钉住）。两条断言当前都全绿：157 个文件 / 175 条语句。
+    """
+    connection = _migrated_schema()
+    referenced: set[str] = set()
+    for _, text in rust_files(SRC, CRATES):
+        referenced.update(_SQL_INCLUDE_REF.findall(text))
+    for path in sorted(QUERIES.rglob("*.sql")):
+        rel = path.relative_to(ROOT).as_posix()
+        statements = _sql_split_statements(_sql_strip_comments(path.read_text(encoding="utf-8")))
+        if not statements:
+            fail("sql-schema", rel, "空文件（没有可执行的语句）")
+        for index, statement in enumerate(statements, 1):
+            where = rel if len(statements) == 1 else f"{rel}（第 {index}/{len(statements)} 条语句）"
+            normalized, count = _sql_normalize_params(statement)
+            try:
+                connection.execute("EXPLAIN " + normalized, tuple([None] * count))
+            except sqlite3.Error as err:
+                fail(
+                    "sql-schema",
+                    where,
+                    f"预编译失败：{err} ｜ 起始：`{' '.join(statement.split())[:60]}`",
+                )
+        if rel not in referenced:
+            fail("sql-schema", rel, "没有任何 `include_str!` 引用（孤儿 SQL 文件）")
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1408,6 +1598,7 @@ RULES = (
     check_no_future_dates,
     check_tests_gated,
     check_no_source_line_refs,
+    check_sql_schema,
 )
 
 
