@@ -2,7 +2,8 @@
 //! 重列一遍）。
 //!
 //! 布尔开关一律「`0`/`false`/`off`（大小写与首尾空白不敏感）为关，其余值为开」，
-//! 数值开关一律「未设置或无法解析即回落调用方给的默认值」。此前三处各写一份
+//! 数值开关一律「未设置或无法解析即回落调用方给的默认值」（[`num_opt`] 把这两种
+//! 情况都表达为 `None`）。此前三处各写一份
 //! （`logging.rs` 的 var_os 判空、`main.rs` 的 `env_override`、dummy 设备的
 //! `is_ok()`），所以 `MELIORA_LOG_LOCATION=false` 与 `=0` 语义并不一致，
 //! `MELIORA_FRAME_TRACE=false` 甚至反向生效（回落默认「开」）。新增开关在
@@ -21,7 +22,14 @@ pub fn flag(name: &str, default: bool) -> bool {
 
 /// 数值开关；`0` 是合法值，不会被当成未设置。
 pub fn num<T: FromStr>(name: &str, default: T) -> T {
-    parse_num(std::env::var_os(name), default)
+    num_opt(name).unwrap_or(default)
+}
+
+/// [`num`] 的 `Option` 形态：调用点要区分「未设置」与「默认值」时用它
+/// （dummy 设备的容量类 knob 靠这个语义：未设 = 无界）。无法解析与未设置
+/// 同样返回 `None`——两者对调用方不可区分，和 [`num`] 回落默认值的口径一致。
+pub fn num_opt<T: FromStr>(name: &str) -> Option<T> {
+    parse_num_opt(std::env::var_os(name))
 }
 
 /// 纯解析体：测试直接喂 [`OsString`]，避免 `set_var` 的进程级污染（并行测试互踩）。
@@ -39,9 +47,8 @@ fn parse_flag(raw: Option<OsString>, default: bool) -> bool {
     }
 }
 
-fn parse_num<T: FromStr>(raw: Option<OsString>, default: T) -> T {
+fn parse_num_opt<T: FromStr>(raw: Option<OsString>) -> Option<T> {
     raw.and_then(|value| value.to_str().and_then(|text| text.trim().parse().ok()))
-        .unwrap_or(default)
 }
 
 #[cfg(test)]
@@ -73,10 +80,24 @@ mod tests {
     }
 
     #[test]
-    fn num_keeps_zero_and_falls_back_on_garbage() {
-        assert_eq!(parse_num(os("0"), 500u64), 0);
-        assert_eq!(parse_num(os(" 512 "), 500u64), 512);
-        assert_eq!(parse_num(os("abc"), 500u64), 500);
-        assert_eq!(parse_num::<u64>(None, 500), 500);
+    fn num_keeps_zero_and_returns_none_on_garbage() {
+        assert_eq!(parse_num_opt(os("0")), Some(0u64));
+        assert_eq!(parse_num_opt(os(" 512 ")), Some(512u64));
+        // 空白串解析失败 → 未设
+        assert_eq!(parse_num_opt(os("   ")), Option::<u64>::None);
+        assert_eq!(parse_num_opt(os("abc")), Option::<u64>::None);
+        assert_eq!(parse_num_opt::<u64>(None), None);
+    }
+
+    /// 非 UTF-8 值：布尔按「已设置即开」（旧 `var_os` 口径），数值不可解析。
+    #[cfg(windows)]
+    #[test]
+    fn non_utf8_value_is_set_but_unparseable() {
+        use std::os::windows::ffi::OsStringExt;
+
+        // 孤立代理项 0xD800：合法 OsString，但不是合法 UTF-16 文本
+        let raw = Some(OsString::from_wide(&[0xD800]));
+        assert!(parse_flag(raw.clone(), false));
+        assert_eq!(parse_num_opt::<u64>(raw), None);
     }
 }

@@ -1,6 +1,5 @@
 use std::{
     env,
-    str::FromStr,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -117,16 +116,13 @@ impl DeviceProvider for DummyDeviceProvider {
     }
 }
 
-/// `MELIORA_DUMMY_*` 环境变量的解析结果；变量未设置或无法解析为 `T` 时返回 `None`。
-fn env_parsed<T: FromStr>(name: &str) -> Option<T> {
-    env::var(name).ok().and_then(|s| s.parse().ok())
-}
-
+/// `MELIORA_DUMMY_*` 的数值 knob 一律走 [`crate::env::num`] / [`crate::env::num_opt`]
+/// （唯一解析口径；后者的 `None` 语义是「未设置」，如无界容量）。
 pub struct DummyDevice {}
 
 impl DummyDevice {
     pub fn get_sample_rate() -> u32 {
-        env_parsed("MELIORA_DUMMY_SAMPLE_RATE").unwrap_or(44100)
+        crate::env::num("MELIORA_DUMMY_SAMPLE_RATE", 44100)
     }
 
     pub fn get_bit_format() -> Result<SampleFormat, InfoError> {
@@ -152,23 +148,23 @@ impl DummyDevice {
     }
 
     pub fn get_channels() -> u16 {
-        env_parsed("MELIORA_DUMMY_CHANNELS").unwrap_or(2)
+        crate::env::num("MELIORA_DUMMY_CHANNELS", 2)
     }
 
     pub fn get_buffer_size() -> u32 {
-        env_parsed("MELIORA_DUMMY_BUFFER_SIZE").unwrap_or(4096)
+        crate::env::num("MELIORA_DUMMY_BUFFER_SIZE", 4096)
     }
 
     pub fn get_bounded_frames() -> Option<usize> {
-        env_parsed("MELIORA_DUMMY_BOUNDED_FRAMES")
+        crate::env::num_opt("MELIORA_DUMMY_BOUNDED_FRAMES")
     }
 
     pub fn get_drain_frames() -> usize {
-        env_parsed("MELIORA_DUMMY_DRAIN_FRAMES").unwrap_or(1024)
+        crate::env::num("MELIORA_DUMMY_DRAIN_FRAMES", 1024)
     }
 
     pub fn get_die_after_frames() -> Option<usize> {
-        env_parsed("MELIORA_DUMMY_DIE_AFTER_FRAMES")
+        crate::env::num_opt("MELIORA_DUMMY_DIE_AFTER_FRAMES")
     }
 
     /// 硬故障模拟 knob 是否生效（`MELIORA_DUMMY_PERSISTENT_FAULT` 按
