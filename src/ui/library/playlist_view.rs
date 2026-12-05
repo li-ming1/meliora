@@ -2,13 +2,12 @@
 //! 上下文菜单与命令面板项。
 //!
 //! 行预取带 `generation` 代纪：`reload` 自增它，在途任务落地时失配即丢弃——否则排序切换或
-//! 增删之后，行会显示上一次内容（缓存容量 `ROW_CACHE_CAPACITY` = 1024 条）。
+//! 增删之后，行会显示上一次内容（缓存与表格共用 `library_table::RowCache`，容量 1024 条）。
 //! `SQL_BIND_CHUNK`（900）是分块绑定口径：整张歌单一次性取需按它下切，任何单条语句不得
 //! 超过 SQLite 的宿主参数上限（占位符由 `meliora_library::db::in_placeholders` 生成）。
 //! `finish_drag_move` 与 `src/ui/queue.rs:1769` 是 19 行同形实现，§2 P4 已判定不合并。
 use std::{
     cell::Cell,
-    collections::VecDeque,
     rc::Rc,
     sync::{Arc, Mutex},
 };
@@ -46,11 +45,13 @@ use crate::ui::{
     library::context_menus::queue_items_from_playlist_rows,
     library::track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
     library_access::LibraryAccess,
+    library_table::{
+        RowCache, cached_row, clear_row_cache, insert_cached_row, row_cache_generation,
+    },
     models::{LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent},
     theme::Theme,
     util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
-use meliora_core::sync::RecoveredMutex;
 use meliora_library::{
     db::{self, PlaylistTrackRow, PlaylistTrackSortMethod},
     playlist::{announce_playlist_update, export_playlist},
@@ -71,61 +72,16 @@ const PLAYLIST_ITEM_HEIGHT: f32 = 40.0;
 /// 缓存，而不是每行一次 UI 线程 `block_on` DB 查询。
 const ROW_PREFETCH_PAD: usize = 256;
 
-/// 行预取缓存的上界（简单 FIFO，不依赖 LRU）：两个 ±256 行的完整预取窗口再加余量。
-const ROW_CACHE_CAPACITY: usize = 1024;
-
-/// 预取到的歌单行。`generation` 用于使在途预取任务失效：`reload` 清空缓存并自增
-/// 世代号，因此 reload 之前启动的任务绝不可能把 reload 之前的行写回。
-/// 形状与 `library::types::table` 里的表格行缓存相同，但刻意做成视图本地的。
-struct PrefetchedRows {
-    generation: u64,
-    order: VecDeque<i64>,
-    rows: FxHashMap<i64, Arc<Track>>,
-}
-
-type PrefetchedRowsHandle = Arc<Mutex<PrefetchedRows>>;
-
-/// 缓存行查找；`Mutex` 只持有极短的临界区。
-fn prefetched_track(cache: &PrefetchedRowsHandle, track_id: i64) -> Option<Arc<Track>> {
-    cache.lock_recovered().rows.get(&track_id).cloned()
-}
-
-/// FIFO 有界插入；缓存世代号在预取中途发生变化（reload 清空了缓存）时返回 false，
-/// 据此告诉预取任务别再写陈旧行。
-fn insert_prefetched(cache: &PrefetchedRowsHandle, track: Arc<Track>, generation: u64) -> bool {
-    let mut cache = cache.lock_recovered();
-    if cache.generation != generation {
-        return false;
-    }
-
-    if cache.rows.contains_key(&track.id) {
-        return true;
-    }
-
-    if cache.order.len() >= ROW_CACHE_CAPACITY
-        && let Some(oldest) = cache.order.pop_front()
-    {
-        cache.rows.remove(&oldest);
-    }
-    cache.order.push_back(track.id);
-    cache.rows.insert(track.id, track);
-    true
-}
+/// 视图本地的行预取缓存：类型与全部操作取自 `library_table`（同一份 FIFO + 代纪
+/// 语义），实例按视图各持一份——歌单曲目集合在 reload 时整体换掉，缓存必须随之
+/// 清空并让在途预取失效，不能与表格的静态实例混用。
+type PlaylistRowCache = Arc<Mutex<RowCache<i64, Track>>>;
 
 /// 从 UI 线程兜底路径做同一次插入：渲染与事件处理跑在同一线程，不会与 reload
 /// 交错，因此读当前世代号再按它插入，绝不可能与缓存被清空构成竞态。
-fn insert_prefetched_current(cache: &PrefetchedRowsHandle, track: Arc<Track>) {
-    let generation = cache.lock_recovered().generation;
-    insert_prefetched(cache, track, generation);
-}
-
-/// 丢弃预取到的行并使在途预取任务失效。每次 reload 都执行：曲目列表
-/// （连同每一个 track_id）可能在缓存行的脚下发生变化。
-fn clear_prefetched_rows(cache: &PrefetchedRowsHandle) {
-    let mut cache = cache.lock_recovered();
-    cache.rows.clear();
-    cache.order.clear();
-    cache.generation = cache.generation.wrapping_add(1);
+fn insert_prefetched_current(cache: &PlaylistRowCache, track: Arc<Track>) {
+    let generation = row_cache_generation(cache);
+    insert_cached_row(cache, track.id, track, generation);
 }
 
 /// 可见中心相比上次调度移动了半个预取带宽时，安排一次后台行预取。`state` 记录
@@ -135,12 +91,12 @@ fn clear_prefetched_rows(cache: &PrefetchedRowsHandle) {
 /// 变成超出 keep-around 带的那些行的缓存命中。形状与表格的 `schedule_row_prefetch` 相同。
 fn schedule_row_prefetch(
     state: &Rc<Cell<(u64, usize)>>,
-    rows_cache: &PrefetchedRowsHandle,
+    rows_cache: &PlaylistRowCache,
     items: &[PlaylistTrackRow],
     center: usize,
     cx: &App,
 ) {
-    let generation = rows_cache.lock_recovered().generation;
+    let generation = row_cache_generation(rows_cache);
     let (scheduled_generation, scheduled_center) = state.get();
     if scheduled_generation == generation
         && scheduled_center.abs_diff(center) <= ROW_PREFETCH_PAD / 2
@@ -167,7 +123,7 @@ fn schedule_row_prefetch(
         let mut seen = FxHashSet::default();
         let mut to_fetch = Vec::new();
         for track_id in track_ids {
-            if seen.insert(track_id) && prefetched_track(&rows_cache, track_id).is_none() {
+            if seen.insert(track_id) && cached_row(&rows_cache, track_id).is_none() {
                 to_fetch.push(track_id);
             }
         }
@@ -193,7 +149,7 @@ fn schedule_row_prefetch(
                         let Some(track) = fetched.remove(track_id) else {
                             continue;
                         };
-                        if !insert_prefetched(&rows_cache, Arc::new(track), generation) {
+                        if !insert_cached_row(&rows_cache, track.id, Arc::new(track), generation) {
                             // 缓存已被清空（reload）：停止写陈旧行
                             return;
                         }
@@ -347,7 +303,7 @@ pub struct PlaylistView {
     sort_method: PlaylistTrackSortMethod,
     /// 在异步运行时上填充的预取整行（见 `schedule_row_prefetch`）；构造行时先读它，
     /// 再退回到逐行的 UI 线程 `block_on` 查询。每次 reload 清空。
-    track_row_cache: PrefetchedRowsHandle,
+    track_row_cache: PlaylistRowCache,
     /// 上一次安排的行预取：（缓存世代号，可见中心）。见 `schedule_row_prefetch`。
     prefetch_state: Rc<Cell<(u64, usize)>>,
 }
@@ -434,11 +390,7 @@ impl PlaylistView {
             let views = cx.new(|_| FxHashMap::default());
             let render_counter = cx.new(|_| 0);
             let scroll_handle = UniformListScrollHandle::new();
-            let track_row_cache: PrefetchedRowsHandle = Arc::new(Mutex::new(PrefetchedRows {
-                generation: 0,
-                order: VecDeque::new(),
-                rows: FxHashMap::default(),
-            }));
+            let track_row_cache: PlaylistRowCache = Arc::new(Mutex::new(RowCache::empty()));
             let prefetch_state = Rc::new(Cell::new((0, 0)));
 
             let placeholder = Arc::new(placeholder_playlist(playlist_id));
@@ -541,7 +493,7 @@ impl PlaylistView {
                 this.render_counter = cx.new(|_| 0);
                 // 缓存行绝不得比 reload 活得更久：曲目列表（连同每一个 track_id）
                 // 可能在它们脚下变化；世代号自增同时使在途预取任务失效
-                clear_prefetched_rows(&this.track_row_cache);
+                clear_row_cache(&this.track_row_cache);
                 cx.notify();
             });
         })
@@ -1229,7 +1181,7 @@ impl Render for PlaylistView {
                                                         // 先查预取行：命中就避免下面的 UI 线程
                                                         // `block_on`（超出 keep-around 带的每个
                                                         // 新建行都要付一次）
-                                                        let track = match prefetched_track(
+                                                        let track = match cached_row(
                                                             &track_row_cache,
                                                             track_id,
                                                         ) {

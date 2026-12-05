@@ -197,6 +197,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 台账 27 处日期标注超前 1~2 天 | 标 12-05/12-06 的工作实际 12-04 提交、标 12-04 的 12-03 提交（`git blame` 逐行核对），其中 7 处是未来日期——「每行必须可验证」失效，AGENTS.md 靠日期判定契约取代顺序 | **done** `c2de898`（按 blame 追平）+ 门禁 `no-future-dates` |
 | — | 拖动推送合并有三份实现，且已经互相漂移 | `knob.rs`、`equalizer/graph.rs`、`slider.rs` 各写一套「合并到约 30 Hz + 去重 + 松手补尾」：常量两份同名同值（`DRAG_PUSH_INTERVAL`），滑条另有一份 `SLIDER_CHANGE_INTERVAL`；规则三样——旋钮是「到点且值变才推、推过且尾值不同才补」，频段图是「松手先清账再无条件补发」（每次拖动结束白跑一遍 DSP 链），滑条是「只按时间节流、不按值去重，松手无条件补发」（同像素内抖动照发播放命令） | **done**：抽 `crates/meliora-ui-core/src/components/drag_push_gate.rs` 的 `DragPushGate<T>`（闸只持状态，时间与间隔由调用方每次传入；9 条单测含 LCG 模型对照与非 `Copy` 载荷），三处改走它，常量归一为 `DRAG_PUSH_INTERVAL`。旋钮语义逐位不变；频段图与滑条获得值去重与尾值去重。滑条的 `change_interval` 仍是逐帧属性——间隔没有存进按 `id` 键控的拖动状态（那会把首帧取值冻住）。按 §3「同族重复出现第三份即真组件」的既有边界立项 |
 | — | 门禁脚本的「测试区」判定有洞，模块级测试文件只靠文件名认 | `#[cfg(test)]` 后面不是 `mod` 的条目会让脚本向前扫到下一个 `mod` 行，把中间的生产代码当测试吞掉——20 个文件 4,768 行对剥测试块的规则不可见；`live_tests`、`*_bench`、`discover/helpers` 这类按声明门控的测试文件此前不享受测试文件待遇 | **done**：测试专用条目按 `;`/花括号界定边界 + 按声明识别模块级测试文件（cfg 条件三值求值；首版用「含 `test`」正则把 `not(test)` 声明也算了进去，提交前抓到）；受影响的四条规则全部重证；顺带更正台账「模块依赖图」表的两处转写错误，并加 `--graph` 让该表一条命令可复算 |
+| — | 两个跨文件孪生类型各持一份平行实现 | ≥3 字段的 struct 按字段名集合分组（268 个里 7 组同形），其中两组逐字段同型：`src/ui/library/kugou_playlists.rs` 的 `SelectedPlaylist` 与 `src/ui/kugou.rs` 的 `KugouPlaylistInfo`（唯一构造点是 `open_playlist` 的逐字段 clone）；`src/ui/library/playlist_view.rs` 的 `PrefetchedRows` 与三个助手函数 ↔ `src/ui/library_table.rs` 的 `RowCache` 与同名操作（1024 容量 FIFO、代纪不符即拒写，逐行同逻辑） | **done**：`selected` 直接持有 `KugouPlaylistInfo`；歌单视图改用 `RowCache<i64, Track>`（表格侧类型与四个助手放宽为 `pub(crate)`），本地平行实现删除，实例仍按视图各持一份（歌单 `reload` 必须清空并让在途预取失效，不能与表格的静态实例混用）。预取调度（`schedule_row_prefetch` ↔ `prefetch_rows_chunked`）刻意不合并：取行 SQL、窗口参数与生命周期都不同。其余 5 组不是孪生，见 §3 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -223,6 +224,17 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   的位格式、`crates/meliora-playback/src/thread/device_controller.rs` 的设备提供者
   名字）。布尔与数值语义的开关全部走 `meliora_core::env::{flag,num,num_opt}`；
   变量名与 §4 的双向一致由 `env-doc` 门禁守。
+- **同字段名集合的 struct 组共 7 组，其中 5 组不是孪生**（2026-12-05，≥3 字段的
+  268 个 struct 一次性普查；另 2 组已收敛，见 §2）：`PlaylistEntry` / `M3UEntry`
+  （`crates/meliora-library/src/playlist.rs`，解析结果 vs 解析期的可空输入）、
+  `Button` / `InteractiveButton`（`crates/meliora-ui-core/src/components/button.rs`，
+  `Div` vs `Stateful<Div>` 的类型状态对）、`SpectrumTap` / `SpectrumTapConsumer`
+  （`crates/meliora-playback/src/dsp/spectrum.rs`，环形缓冲的生产端与消费端）、
+  `EqualizerSettings` 与它的 `Deserialize` 实现里的局部 `Raw`
+  （`crates/meliora-settings/src/equalizer.rs`，先宽松反序列化再钳位）、`ScanRecord` /
+  `ScanRecordForWrite`（`crates/meliora-library/src/scan/record.rs`，拥有 vs 借用的写出
+  视图）——每组的差异恰好落在字段类型上，合并只会抹掉语义。判定只对这 268 个
+  成立，新增 struct 不必手工比对（分组脚本一行可复算：按字段名集合分组）。
 - **带 feature 门控字段的结构体全仓只有三个**（2026-12-05，门禁 `cfg-field-guard`
   的一次性普查）：`RefreshContext`（已 `#[non_exhaustive]`）、`QueueItemData`、
   `PlaybackThread`。后两个**全部字段私有**，外部在任何 feature 组合下都写不出
@@ -731,7 +743,8 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 
 | 业务概念 | 权威实现 | 改什么落到这里 |
 |---|---|---|
-| 表格虚拟化/选择/预取窗口 | `crates/meliora-ui-core/src/components/table.rs` | 行高、滚动、多选、预取填充 |
+| 表格虚拟化/选择/预取窗口 | `crates/meliora-ui-core/src/components/table.rs` |
+| 表格与歌单视图的行预取缓存（FIFO + 代纪失效） | `src/ui/library_table.rs` 的 `RowCache<Id, Row>`（表格三类行为静态实例；`src/ui/library/playlist_view.rs` 按视图持有实例） | 行高、滚动、多选、预取填充 |
 | 设置页勾选行版式 | `src/ui/settings.rs` 的 `toggling_row()` | 标题 + 副标题 + 指针 + 复选框；新页直接传自己的 update 方法 |
 | 滑条类高频编辑的尾沿保存 | `src/ui/settings/debounced_save.rs` 的 `DebouncedSave` | 任何拖动滑条的 `save_settings` 防抖（300ms 后沿，页面 drop 时 flush 仍送达） |
 | 队列行元数据旁表 | `crates/meliora-ui-core/src/queue_metadata.rs` | 行展示名/时长等派生数据的唯一缓存（按 uid 取句柄） |

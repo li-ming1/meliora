@@ -158,22 +158,24 @@ fn format_album_release_date(
 /// 窗口再留些余量。
 const ROW_CACHE_CAPACITY: usize = 1024;
 
-/// 所有表格类型共用的行预取缓存：超出 keep-around 区带之后，每个新构建的行都靠
-/// `TableData::get_row` 自我解析，而那是每行一次 UI 线程 `RUNTIME.block_on` 打库
-/// （`cx.get_track_by_id` 一类）。表格组件在窗口移动时于异步运行时上批量预取
-/// 可见窗口 ± 256 行进该类型的缓存；`get_row` 先读缓存，只有未命中才回落到阻塞路径。
+/// 所有表格类型共用的行预取缓存，也是歌单详情视图本地行缓存的权威实现（视图按
+/// 实例各持一份，见 `library::playlist_view`）：超出 keep-around 区带之后，每个新
+/// 构建的行都靠 `TableData::get_row` 自我解析，而那是每行一次 UI 线程
+/// `RUNTIME.block_on` 打库（`cx.get_track_by_id` 一类）。表格组件在窗口移动时于
+/// 异步运行时上批量预取可见窗口 ± 256 行进该类型的缓存；`get_row` 先读缓存，只有
+/// 未命中才回落到阻塞路径。
 ///
 /// `generation` 用来让已在途的预取任务失效：`clear_row_cache` 在每次表格重载
-/// （排序变更、扫描完成）时都会跑并递增它，因此重载之前启动的任务永远无法把扫描前的
-/// 旧行写回。
-struct RowCache<Id, Row> {
+/// （排序变更、扫描完成；歌单视图是每次 `reload`）时都会跑并递增它，因此重载之前
+/// 启动的任务永远无法把重载前的旧行写回。
+pub(crate) struct RowCache<Id, Row> {
     generation: u64,
     order: VecDeque<Id>,
     rows: FxHashMap<Id, Arc<Row>>,
 }
 
 impl<Id: Eq + std::hash::Hash, Row> RowCache<Id, Row> {
-    fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             generation: 0,
             order: VecDeque::new(),
@@ -183,7 +185,7 @@ impl<Id: Eq + std::hash::Hash, Row> RowCache<Id, Row> {
 }
 
 /// 命中缓存的行查询；`Mutex` 临界区极短，符合教条 §18。
-fn cached_row<Id: Eq + std::hash::Hash, Row>(
+pub(crate) fn cached_row<Id: Eq + std::hash::Hash, Row>(
     cache: &Mutex<RowCache<Id, Row>>,
     id: Id,
 ) -> Option<Arc<Row>> {
@@ -192,7 +194,7 @@ fn cached_row<Id: Eq + std::hash::Hash, Row>(
 
 /// FIFO 有界插入；缓存若在预取途中被清空（代际过期）返回 false，
 /// 据此告诉预取任务提前停止。
-fn insert_cached_row<Id: Eq + std::hash::Hash + Clone, Row>(
+pub(crate) fn insert_cached_row<Id: Eq + std::hash::Hash + Clone, Row>(
     cache: &Mutex<RowCache<Id, Row>>,
     id: Id,
     row: Arc<Row>,
@@ -218,7 +220,7 @@ fn insert_cached_row<Id: Eq + std::hash::Hash + Clone, Row>(
 }
 
 /// 清空行缓存内容并让已在途的预取任务失效。
-fn clear_row_cache<Id, Row>(cache: &Mutex<RowCache<Id, Row>>) {
+pub(crate) fn clear_row_cache<Id, Row>(cache: &Mutex<RowCache<Id, Row>>) {
     let mut cache = cache.lock_recovered();
     cache.rows.clear();
     cache.order.clear();
@@ -226,7 +228,7 @@ fn clear_row_cache<Id, Row>(cache: &Mutex<RowCache<Id, Row>>) {
 }
 
 /// 代际快照，在预取循环开始前读一次，好让每次插入能察觉途中的清空。
-fn row_cache_generation<Id, Row>(cache: &Mutex<RowCache<Id, Row>>) -> u64 {
+pub(crate) fn row_cache_generation<Id, Row>(cache: &Mutex<RowCache<Id, Row>>) -> u64 {
     cache.lock_recovered().generation
 }
 

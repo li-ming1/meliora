@@ -110,19 +110,9 @@ enum ImportEvent {
     Finished(ImportOutcome),
 }
 
-#[derive(Clone)]
-struct SelectedPlaylist {
-    global_collection_id: String,
-    listid: i64,
-    name: SharedString,
-    /// 歌单列表报回的曲目数；让 load_first_page 直接取最后一页，
-    /// 而不必为了总数去探测第 1 页
-    count: i64,
-}
-
 pub struct KugouPlaylistsView {
     playlists: PlaylistsState,
-    selected: Option<SelectedPlaylist>,
+    selected: Option<KugouPlaylistInfo>,
     /// 用 Arc 共享，好让行闭包捕获的是引用计数而非深拷贝
     /// （每个可见行每次重绘都会重新 clone 自己那条曲目）。
     tracks: Vec<Arc<KugouTrackInfo>>,
@@ -312,12 +302,7 @@ impl KugouPlaylistsView {
     }
 
     fn open_playlist(&mut self, playlist: &KugouPlaylistInfo, cx: &mut Context<Self>) {
-        self.selected = Some(SelectedPlaylist {
-            global_collection_id: playlist.global_collection_id.clone(),
-            listid: playlist.listid,
-            name: playlist.name.clone(),
-            count: playlist.count,
-        });
+        self.selected = Some(playlist.clone());
         self.tracks.clear();
         self.tracks_state = TracksState::Loading;
         self.track_page = 0;
