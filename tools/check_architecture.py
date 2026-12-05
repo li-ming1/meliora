@@ -728,20 +728,16 @@ def _cfg_implies_test(line: str) -> bool:
         return False
 
 
-def _strip_comments_and_strings(src: str) -> str:
-    """把注释、字符串与字符字面量替换成空白；换行数不变，结果与原文逐行对齐。
+def _blank_spans(src: str):
+    """按词法产出注释与字符串/字符字面量的 `(起始, 结束, 种类)`：区间半开，种类为 `comment` 或 `literal`。
 
     必须按词法走，不能用一条正则：`'"'` 会被当成字符串开头，`r"C:\\"` 里紧贴收尾
     引号的反斜杠会被当成转义——两种情形都会一路吞到下一个引号，把中间的代码连
     同花括号一起抹掉，测试模块的边界随之算错（2026-12-05 实测：测试区判定受影响
-    的 7 个文件里，测试行被当成生产行的有之，反之亦有之）。
+    的 7 个文件里，测试行被当成生产行的有之，反之亦然）。抹掉
+    （`_strip_comments_and_strings`）与只取字符串字面量（`_string_literals`）共用这一份词法。
     """
-    out: list[str] = []
     length = len(src)
-
-    def blank(start: int, end: int) -> None:
-        out.append("\n" * src.count("\n", start, end) or " ")
-
     i = 0
     while i < length:
         ch = src[i]
@@ -750,11 +746,11 @@ def _strip_comments_and_strings(src: str) -> str:
             if ch in "bcr" and (i == 0 or not _IDENT_CHAR.match(src[i - 1]))
             else None
         )
+        start = i
         if src.startswith("//", i):
             end = src.find("\n", i)
             end = length if end < 0 else end
-            blank(i, end)
-            i = end
+            kind = "comment"
         elif src.startswith("/*", i):
             depth, j = 1, i + 2
             while j < length and depth:
@@ -764,34 +760,50 @@ def _strip_comments_and_strings(src: str) -> str:
                     depth, j = depth - 1, j + 2
                 else:
                     j += 1
-            blank(i, j)
-            i = j
+            end, kind = j, "comment"
         elif raw is not None:
             closing = '"' + raw.group(1)
             end = src.find(closing, raw.end())
             end = length if end < 0 else end + len(closing)
-            blank(i, end)
-            i = end
+            kind = "literal"
         elif ch == '"':
             j = i + 1
             while j < length and src[j] != '"':
                 j += 2 if src[j] == "\\" else 1
-            end = min(j + 1, length)
-            blank(i, end)
-            i = end
+            end, kind = min(j + 1, length), "literal"
         elif ch == "'" and i + 1 < length and (src[i + 1] == "\\" or (i + 2 < length and src[i + 2] == "'")):
             # 字符字面量（`'x'` / `'\\n'` / `'\\u{…}'`）；`'a` 这种后面不是 `'` 的是生命周期，原样保留
             j = i + 2
             if src[j - 1] == "\\" and j < length and src[j] == "u" and src[j + 1 : j + 2] == "{":
                 j = src.find("}", j)
                 j = length if j < 0 else j + 1
-            end = min(j + 1, length)
-            blank(i, end)
-            i = end
+            end, kind = min(j + 1, length), "literal"
         else:
-            out.append(ch)
             i += 1
+            continue
+        yield start, end, kind
+        i = end
+
+
+def _strip_comments_and_strings(src: str) -> str:
+    """把注释、字符串与字符字面量替换成空白；换行数不变，结果与原文逐行对齐。"""
+    out: list[str] = []
+    last = 0
+    for start, end, _kind in _blank_spans(src):
+        out.append(src[last:start])
+        out.append("\n" * src.count("\n", start, end) or " ")
+        last = end
+    out.append(src[last:])
     return "".join(out)
+
+
+def _string_literals(src: str) -> list[tuple[int, str]]:
+    """字符串与字符字面量的 `(起始行号, 原文片段)`，按出现次序；行号指向片段在原文里的第一行。"""
+    return [
+        (src.count("\n", 0, start), src[start:end])
+        for start, end, kind in _blank_spans(src)
+        if kind == "literal"
+    ]
 
 
 def _after_attributes(lines: list[str], index: int) -> int:
@@ -918,6 +930,32 @@ def _is_test_file(rel: str) -> bool:
         or "/tests/" in rel
         or rel in _CFG_TEST_MODULE_FILES
     )
+
+
+# `pub mod x;`（可带可见性修饰）；`#[doc(hidden)]` 之后的第一个条目。
+_DOC_HIDDEN_MOD = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
+DOC_HIDDEN_ATTRIBUTE = re.compile(r"^\s*#\[\s*doc\s*\(\s*hidden\s*\)\s*\]")
+
+
+def _doc_hidden_module_files() -> set[str]:
+    """`#[doc(hidden)] pub mod x;` 声明的子模块文件——不进公开 API 的跨 crate 测试夹具。
+
+    本仓只有 `crates/meliora-library/src/testing.rs` 一处：它没有 `#[cfg(test)]` 门控
+    （别的 crate 的测试要经普通依赖取用），所以按编译面它是生产代码，按调用方它只有
+    测试。`no-inline-sql` 关心的是「应用路径上的语句是否在 schema 检查面内」，对不上号，
+    该规则按测试文件处理它；其余规则不动（它们关的是别的性质）。
+    """
+    declared: set[str] = set()
+    for path, text in rust_files(SRC, CRATES):
+        lines = text.split("\n")
+        for index, line in enumerate(lines):
+            if not DOC_HIDDEN_ATTRIBUTE.match(line):
+                continue
+            follow = _after_attributes(lines, index)
+            head = _DOC_HIDDEN_MOD.match(lines[follow]) if follow < len(lines) else None
+            if head:
+                declared.update(_module_file_candidates(path, head.group(1)))
+    return declared
 
 
 def _module_node(path: pathlib.Path) -> str | None:
@@ -1683,6 +1721,42 @@ def check_i18n_plurals() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 26：生产代码不内联对表读写的 SQL
+
+# 大写关键字后跟一个标识符或 `{}` 占位符：`FROM t` / `INTO t` / `UPDATE t SET` / `JOIN t` /
+# `TABLE t` / `FROM {}`（调用点 `format!` 填表名的模板）。
+# 只认大写关键字——本仓语句一律如此（`queries/` 全量），而界面文案与日志里的自然语言
+# （「remove from playlist」）不会因此误报。PRAGMA / SAVEPOINT / RELEASE 这类不提表名的
+# 控制语句与 schema 无关，留在调用处，不拦。
+INLINE_SQL_REF = re.compile(r"\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+[A-Za-z_{]")
+
+
+def check_no_inline_sql() -> None:
+    """生产代码的字符串字面量里不得内联「对表读写」的 SQL——语句住进 `queries/`。
+
+    缘由：`sql-schema` 只检查 `queries/` 目录。一条语句内联在 Rust 字符串里，就等于把它
+    移出了检查面：迁移改列名之后编译、测试、其余门禁全绿，冷路径要到运行期首次执行
+    才报 `ColumnNotFound`。2026-12-05 把当时的 10 条全部迁入之后，应用路径上的内联 SQL
+    为零——这条规则让零保持为零（再写一条内联语句，门禁当场报出位置）。
+    测试代码（`#[cfg(test)]` 区、测试文件）与 doc-hidden 测试夹具模块里的造数语句不拦。
+    已知盲区：小写关键字、不提表名的语句（本来也与 schema 无关）、完全不经字面量拼出的语句。
+    """
+    hidden = _doc_hidden_module_files()
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if _is_test_file(rel) or rel in hidden:
+            continue
+        production = set(_production_line_numbers(text.split("\n")))
+        for line, literal in _string_literals(text):
+            if line in production and INLINE_SQL_REF.search(literal):
+                fail(
+                    "no-inline-sql",
+                    f"{rel}:{line + 1}",
+                    f"{literal.strip()[:70]}（对表读写的语句放进 `queries/`，"
+                    "否则不在 `sql-schema` 检查面内）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1709,6 +1783,7 @@ RULES = (
     check_no_source_line_refs,
     check_sql_schema,
     check_i18n_plurals,
+    check_no_inline_sql,
 )
 
 

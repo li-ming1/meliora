@@ -45,6 +45,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `no-source-line-refs` | 台账里用「路径:行号」指向源码——行号在代码挪动后静默指空，而本文件的写法约束是「每行必须可验证」（2026-12-05 清理时 80 处里大多数已指错，3 条「扫过」记录连内容都跟着失实） | 本文件开头「每行必须可验证」 |
 | `sql-schema` | `queries/` 的语句引用了迁移已改名/删掉的表或列。本仓的 SQL 全走 sqlx 运行时接口（无 `.sqlx`、无编译期 `query!` 宏），这种失配下编译、测试、其余门禁全部正常，冷路径查询要到运行期**首次执行**才报 `ColumnNotFound`；迁移自身坏掉同理（应用启动时 `migrate!().run()` 才炸）；没人 `include_str!` 的 SQL 文件是死数据；模板文件（`{}` 模板）的**注释**里再出现 `{}`——调用点的 `format!` 会把它算成占位符，实参个数对不上，运行到那条查询才 panic | AGENTS.md「sqlx 红线机制实证」（queries 全是 AssertSqlSafe 运行时 SQL）；零孤儿是 §3 量过的现状，这里钉住 |
 | `i18n-plurals` | 复数词条「部分形态为空」。生成器写的空串是「未翻译」占位：整条全空时 `tr_load!` 在编译期丢弃、运行时回落英文；但只要有一个形态非空，空的形态原样进二进制，运行时复数分支把它解析成空串后**直接返回、不回落**，该计数档在界面上是一个空标签（开发常用的 en / zh-CN 下看不出来） | AGENTS.md「i18n 运行时完整度审计」的「缺键优雅回落英文」——本规则守住这条契约在复数词条上的成立前提 |
+| `no-inline-sql` | 生产代码的字符串字面量里内联「对表读写」的 SQL——语句不在 `queries/` 就不在 `sql-schema` 的检查面内：迁移改列名后编译、测试、其余门禁全绿，冷路径要到运行期首次执行才报 `ColumnNotFound`；建表 DDL 出现在 Rust 字符串里（schema 只许住在 `migrations/`）同拦 | 本文件 §3「`queries/` 零孤儿」的规则边界（应用路径上的内联 SQL 于 2026-12-05 归零，这里钉住） |
 
 **新增规则的门槛**：当前全绿、违反必然是真缺陷、不需要 allowlist 维护。
 宁缺勿滥——一条需要 allowlist 或会把合法写法判红的规则会被绕过，然后整道
@@ -57,9 +58,9 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 `no-future-dates` 后 21/21，同日再追加 `tests-gated` 后 22/22、`no-source-line-refs` 后 23/23。`env-doc` 的三个方向各注入一次：无前缀名、未登记开关、
 台账有幽灵，三条同时报红）。新增规则同样要做，只验证"绿"的规则等于没规则。
 2026-12-05 再追加 `sql-schema` 后 24/24（五个方向 + 放行基线各注入一次，见下表末两行）、
-`i18n-plurals` 后 25/25；同日给 `json-actions` 补了重复绑定方向的反证。
+`i18n-plurals` 后 25/25；同日给 `json-actions` 补了重复绑定方向的反证；同日追加 `no-inline-sql` 后 26/26。
 
-### 二十五条规则的注入反证（每条都实测能红，不是纸面规则）
+### 二十六条规则的注入反证（每条都实测能红，不是纸面规则）
 
 规则写错的最差形态是**静默永绿**（扫描写法只匹配到零处，于是永远通过）。下面每条都用
 「注入一处真违规 → 必须报红 → 删掉注入行复原 → 必须转绿」验过（2026-12-03 全量 8/8）：
@@ -96,6 +97,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `json-actions`（重复绑定方向） | 把已删除的 `cmd-right`（限 macos、`player::Next`）加回 `assets/keybinds.json` 末尾 | 恰 1 条：`第 71 条绑定与第 6 条在 macos 上完全等价`。放行方向：`cmd-j`（macos）与 `ctrl-j`（`!macos`）同 action 同 context——平台不相交，0 条；把合并前的 `cmd-a`（macos、`TextInput`）加回来同样恰 1 条 |
 | `sql-schema` | 五个方向各注入一次（进程内只调本规则，每方向不到 1 秒；完整门禁一轮 17 秒，不适合逐方向起进程）：① 给 `queries/scan/get_artist_id.sql` 的 `WHERE` 加一个不存在的列；② 新建一条把 `artist` 表改名的迁移；③ 给两语句文件 `queries/playlist/move_playlist_down.sql` 的**第 2 条**加一个不存在的列；④ 在 `queries/scan/` 下新建一个合法但无人引用的 SQL 文件；⑤ 新建一条语法坏掉的迁移 | ① 恰 1 条：`预编译失败：no such column: artist.nope_col`；② 20 条 `no such table: artist`（旧查询对上新 schema 的真实失配面）；③ 恰 1 条，定位写明 `（第 2/2 条语句）`；④ 恰 1 条孤儿；⑤ 恰 1 条 `迁移无法回放`。放行方向：注入前的干净树 0 条（`{}` 模板、块注释里的 `?`、`$N` 与 `?` 混排、14 条语句的维护脚本全部预编译通过）；已跟踪文件按字节复原后 0 条。**追加 ⑥（2026-12-05）**：给模板文件 `queries/library/find_tracks_by_ids.sql` 的注释里塞一个 `{}` → 恰 1 条 `模板文件的注释里出现了 1 处`，复原后 0 条（非模板文件的注释里出现 `{}` 不报——那条语句不经过 `format!`）。**这条规则首次运行时「全红」过一次**（157 个文件全被报成孤儿）——不是数据问题，是门禁自己的文件枚举器漏掉了引用方 `targeted.rs`，见 §2「门禁把一个生产文件当成构建产物跳过」一行 |
 | `i18n-plurals` | 把 `translations/de.json` 里 `ADD_N_TO_QUEUE` 的 `one` 置空、`other` 保留 | 恰 1 条：`复数词条 ADD_N_TO_QUEUE 的形态 ['one'] 为空而同词条其它形态非空`。放行方向：同词条改成整条全空 → 0 条；干净树上 4 个全空复数词条与 113 个空串单形态词条都不报 |
+| `no-inline-sql` | 在 `crates/meliora-library/src/db.rs` 的生产区逐个注入九种形态（每次复原） | 报红方向各恰 1 条、定位到注入行：`"SELECT id FROM track"`、`format!` 模板 `"DELETE FROM {}"`、建表 DDL `"CREATE TABLE probe (…)"`。放行方向各 0 条：小写关键字（已知盲区，界面文案与日志里的自然语言因此不误报）、写在注释里、`SAVEPOINT` 这类不提表名的控制语句、写在 `tests.rs` 里、写在 doc-hidden 的 `meliora_library::testing` 夹具模块里、小写文案 `"Remove from playlist"`。**词法重构同批验证**：抹掉注释与字面量改为与「取字符串字面量」共用 `_blank_spans`，对 270 个 Rust 文件 + 4 个边界样本（`'"'`、以反斜杠收尾的原始字符串、嵌套块注释、续行字符串）的抹掉结果与旧实现逐字节相同 |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
 注入前先把工作区清干净（`git status` 无非本次提交的改动）：2026-12-04 的
@@ -164,7 +166,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | 优先级 | 事项 | 证据 | 状态 |
 |---|---|---|---|
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
-| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 25 条规则（§1） |
+| — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 26 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
 | P2 | **「交付」一词同时指本机 fat 构建与 CI thin 发布件** | AGENTS.md 把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）称作「交付产物」，而 `release.yml` 发布的是 `cargo build --release --locked`（thin LTO）——§8 #12 的重议条件之一被字面触发 | **done（2026-12-05，按推荐取零成本方案）**：两个构建都不动，只改叫法——AGENTS.md 改称「本机交付件」，CI 产物沿用 #12 的「线上发布二进制」。CI 改 fat 不值当（每个目标多花 ~10-12 分钟换 ~2% 体积），仍只等预算批准（#12） |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs` 的内置命令表（带默认串的 `tr!`，正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs` 的库设置页（两处无默认串）；生成器只报后者 | **销项（2026-12-05），本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
@@ -218,7 +220,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 台账里 80 处「路径:行号」引用（108 个行号），大多数已指错 | 行号在代码挪动后静默指空，抽查即中（`src/ui/app.rs` 的池任务 join 下移 7 行、`crates/meliora-core/src/media.rs` 的 `redact_media_path` 下移 32 行、`src/ui/library/playlist_view.rs` 的预取调度移动 36 行）；核对时还发现 3 条「扫过」记录内容失实——「四个裸 `std::thread`」里有一只是测试函数里的 `spawn`、「MMCSS 重注册」实为 `src/tray/windows.rs` 的托盘图标重注册、`track_key` 生产者的路径写错；另有 4 行状态挂着「todo」而结论是不改 | **done**：全部改写为「文件 + 符号」（用 git 历史找到每处引用首次写入时所指的行，再映射到现行符号，逐条过目）；失实记录与计数按现行代码更正；4 行销项。门禁 `no-source-line-refs` 锁死 |
 | — | 门禁把一个生产文件当成构建产物跳过 | `tools/check_architecture.py` 的 `rust_files` 用子串 `"/target" in rel` 判构建目录，`crates/meliora-library/src/scan/discover/targeted.rs`（文件名以 `target` 开头，825 行）被一起排除——直接走它的 13 条规则（`feature-forwarding`/`no-placeholders`/`no-dead-asserts`/`env-doc`/`single-runtime`/`json-actions`/`bundled-assets`/`font-families`/`module-docs`/`cfg-field-guard`/`no-lock-unwrap`/`no-future-dates`/`tests-gated`）对这个文件全部静默。由 `sql-schema` 的引用对账首先暴露：它引用的两个 SQL 文件被报成孤儿，顺藤摸到文件本身不在枚举结果里 | **done（2026-12-05）**：判据抽成 `_is_build_artifact`，只按目录名（名为 `target` / `target-*` 的目录，或顶层 `tmp`）判断；10 个构造路径两个方向验过。修好后 13 条规则重新覆盖该文件：只有 `module-docs` 报红（真漏项，已补），其余 12 条干净。**教训**：共享的基础设施函数错了，依赖它的规则一起静默，而且表现为「绿」；新规则首次运行若是意外的全红，先怀疑枚举器再怀疑数据 |
 | — | SQL 与 schema 的一致性没有任何提交期检查 | 本仓 sqlx 只走运行时接口（无编译期 `query!` 宏），`queries/` 的 157 个文件 / 175 条语句引用了迁移已改名/删掉的列时，编译、测试、其余门禁全绿，冷路径要到运行期首次执行才报 `ColumnNotFound`；迁移自身坏掉也是应用启动才炸 | **done（2026-12-05）**：门禁规则 24 `sql-schema`——Python 标准库的 SQLite 回放 43 个迁移得到现形 schema，逐条语句预编译（解析全部名字但不执行），外加孤儿文件检查。五方向反证见 §1。依赖面：CI 的 `setup-python` 自带 `_sqlite3` |
-| P3 | 内联在 Rust 字符串里的生产 SQL 不在 `sql-schema` 检查面内 | `crates/meliora-library/src/db.rs` 的歌单位置维护语句（`SELECT COALESCE(MAX(position), 0) …`、`UPDATE playlist_item SET position …`、分块 `IN ({})` 的计数与删除等 6 条）、`src/ui/library_table.rs` 的三个行查询前缀常量、`crates/meliora-ui-core/src/models.rs` 的 `reload_liked_ids` 歌单成员查询——共 10 条（2026-12-05 用门禁的生产行判定重新清点：此前记的 11 条里有一条在 `playlist.rs` 的测试模块内，不算生产面），语句本体住在 Rust 里，迁移改列名时同样静默失配 | **done（2026-12-05）**：10 条全部迁入，内联生产 SQL 归零。`db.rs` 的 6 条 → `queries/playlist/` 新增 6 个文件（两条是 `{}` 模板）；`reload_liked_ids` 改用既有的 `playlist_track_ids.sql`（它本来就是同一条语句的第二份）；表格行预取的三个前缀常量 → `queries/library/find_albums_by_ids.sql` / `find_artists_with_counts_by_ids.sql` 整句模板，曲目那份直接用歌单视图预取已有的 `find_tracks_by_ids.sql`（列集的第三份手抄消失；`PrefetchRow` 少一个 `ID_COLUMN` 常量，`format!` 从三个洞变一个）。列集与各自单行查询的对齐由 `chunk_queries_match_their_single_row_queries` 钉住（§6）。**顺带堵住的坑**：模板文件的注释里写 `{}` 会让 `format!` 多数一个占位符、运行到那条查询才 panic——迁入时差点写进去，门禁 `sql-schema` 加了这条断言（反证 ⑥） |
+| P3 | 内联在 Rust 字符串里的生产 SQL 不在 `sql-schema` 检查面内 | `crates/meliora-library/src/db.rs` 的歌单位置维护语句（`SELECT COALESCE(MAX(position), 0) …`、`UPDATE playlist_item SET position …`、分块 `IN ({})` 的计数与删除等 6 条）、`src/ui/library_table.rs` 的三个行查询前缀常量、`crates/meliora-ui-core/src/models.rs` 的 `reload_liked_ids` 歌单成员查询——共 10 条（2026-12-05 用门禁的生产行判定重新清点：此前记的 11 条里有一条在 `playlist.rs` 的测试模块内，不算生产面），语句本体住在 Rust 里，迁移改列名时同样静默失配 | **done（2026-12-05）**：10 条全部迁入，应用路径上的内联 SQL 归零（`meliora_library::testing` 夹具模块的 7 条造数语句不在其内：它没有 `#[cfg(test)]` 门控、也没有生产调用方，规则 `no-inline-sql` 把它按测试文件处理）。`db.rs` 的 6 条 → `queries/playlist/` 新增 6 个文件（两条是 `{}` 模板）；`reload_liked_ids` 改用既有的 `playlist_track_ids.sql`（它本来就是同一条语句的第二份）；表格行预取的三个前缀常量 → `queries/library/find_albums_by_ids.sql` / `find_artists_with_counts_by_ids.sql` 整句模板，曲目那份直接用歌单视图预取已有的 `find_tracks_by_ids.sql`（列集的第三份手抄消失；`PrefetchRow` 少一个 `ID_COLUMN` 常量，`format!` 从三个洞变一个）。列集与各自单行查询的对齐由 `chunk_queries_match_their_single_row_queries` 钉住（§6）。**顺带堵住的坑**：模板文件的注释里写 `{}` 会让 `format!` 多数一个占位符、运行到那条查询才 panic——迁入时差点写进去，门禁 `sql-schema` 加了这条断言（反证 ⑥） |
 | — | `keybinds.json` 里同一个绑定写了两遍 | macOS 行 `cmd-right`/`cmd-left`（限 macos）与 `secondary-right`/`secondary-left` 逐字段等价——gpui 的 `Keystroke::parse` 把 `secondary` 在 macOS 解析为 platform 修饰键、其余目标解析为 ctrl。另有一处风格分叉：文本输入的 `cmd-a/v/c/x`（macos）+ `ctrl-a/v/c/x`（`!macos`）四对各写两行，而同文件的应用级绑定早已用 `secondary-*` 单行写法 | **done（2026-12-05）**：删两行冗余，四对合并为 `secondary-a/v/c/x`（76 → 70 行）。行为基线：按 gpui 的解析口径把改前/改后在 macos / linux / windows 上展开成有效绑定集合，「只在旧版」「只在新版」均为空集（macOS 另少 2 条同一绑定的重复登记）。`json-actions` 加重复绑定检查防回归 |
 | — | 「缺键回落英文」在复数词条上有个洞 | `tr_load!` 只丢弃**整条全空**的词条；部分空的复数词条是活的，运行时复数分支把它解析成空串后直接返回、不走回落 → 该计数档是空标签。九门语言当前零例，但任何一次补翻译（本表「七语言词条缺口」）都可能手滑写出 | **done（2026-12-05）**：门禁规则 25 `i18n-plurals`，反证见 §1；比对结论见 §3 |
 | — | 原子替换文件有 10 份手写实现，对「rename 前要不要落盘」理解不一 | 9 个文件各写一遍「写临时文件 → rename 就位」：设置（两处）、凭据、播放会话、app_data、音频缓存 6 份有 `sync_all`，流映射缓存、封面缓存、整曲下载、扫描检查点 4 份没有。其中三份的注释把「rename 前先落盘」叫作「全仓原子写标准」，但标准只活在各自的副本里——同一个缺陷（NTFS 上 rename 的元数据可先于数据落盘，断电后读到截断文件）被分别发现、分别修了三遍（`05fa66cc41` / `a212dad067` / `20600b088a`），另外四份始终没轮到 | **done（2026-12-05）**：收敛为 `crates/meliora-core/src/atomic_file.rs`——整块字节 `write`、拿得到 writer 的流式写入 `StagedFile`（不调 `finish` 就 drop 即放弃，`Drop` 清临时文件）、句柄不归它管的流式收尾 `commit`。落盘→关句柄→rename 的次序由构造保证；10 处全部迁移，4 处补上 rename 前落盘；调用点净 −88 行，新模块 378 行（约 200 行测试、35 行模块文档）。唯一不走它的替换是更新器的 `swap_install`（带回滚的两次改名，模块文档写明）。取舍见 §8 #17，不变量见 §6 |
@@ -413,7 +415,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   类型名不出现在调用点——**只 grep 名字会把它们误判成死代码**，降级还会撞
   E0446 / private-in-public。已收窄的 27 项见 `f46ca89` 提交说明。
 - **`queries/` 零孤儿（共享是合法的）**（2026-12-05 复算并更正，内联 SQL 迁入后再次复算）：`include_str!` 对 `queries/` 的引用共 217 处，指向 165 个文件，与磁盘上的 165 个文件一一对上，零孤儿——自 `sql-schema` 起由门禁钉住。**41 个文件被多处引用**（最多的是 `queries/playlist/add_track.sql` 6 处、`queries/playlist/lookup_track_by_location.sql` 4 处、`queries/library/find_tracks_title_asc.sql` 等 4 个排序查询与 `find_tracks_by_ids.sql` 各 3 处）：首版写的「零共享、每条文件恰好一个消费者」不成立，多个调用点共用一条语句正是「文件即查询」的用意，不设门禁。生产代码里内联的 `SELECT/INSERT/UPDATE`
-  按归一化（小写 + 折叠空白）分组后跨文件重复只出现在 `#[cfg(test)]` 造数路径，不要为“SQL 重复”立项。**规则边界**：`sql-schema` 只看 `queries/` 目录——所以生产代码里的 SQL 一律住进 `queries/`（2026-12-05 起内联生产 SQL 为零，见 §2）；再写一条内联语句等于把它移出检查面。
+  按归一化（小写 + 折叠空白）分组后跨文件重复只出现在 `#[cfg(test)]` 造数路径，不要为“SQL 重复”立项。**规则边界**：`sql-schema` 只看 `queries/` 目录——所以生产代码里的 SQL 一律住进 `queries/`（2026-12-05 起应用路径上的内联 SQL 为零，见 §2；`meliora_library::testing` 这个 doc-hidden 夹具模块里的 7 条造数语句不算）；再写一条内联语句等于把它移出检查面——规则 `no-inline-sql` 当场报出位置。
 - **翻译占位符与空值跨语言比对：零真缺陷**（2026-12-05，九门语言逐词条、复数词条逐形态）：`{{var}}` 占位符集合与 en 不一致 0 处、类型错位（en 是单形态而译文是复数，或反之）0 处、缺 `other` 的复数词条 0 处（`tr_load!` 对此在编译期 panic，本就不静默）。空串共 117 条——113 个单形态 + 4 个全空复数——都是生成器写的「未翻译」占位，宏在编译期丢弃、运行时回落英文。**唯一会出错的形态是「部分空的复数词条」**（如 `one: ""` 配非空 `other`）：运行时复数分支不查空、不回落，该计数档渲染成空标签；当前零例，由门禁 `i18n-plurals` 锁死。译文多出 en 没有的形态是合法的（cs / sk 的 `few`），译文少写某个占位符不必然是缺陷（可能是刻意的）——两者都不设门禁。**审计脚本陷阱**：复数词条的值是嵌套对象，按「词条 → 文本」一层扁平化会只比到最后一个形态，首版脚本因此报了 4 条假阳性。
 - **642 个测试函数里无 assertion 的只有 2 处**：都是 `..._does_not_panic` 的概念型测试（“不 panic
   即通过”就是被测契约），保留。扫这类缺口时务必排除 `crates/*/tests/` 集成目录与 `#[ignore]` 基准。
@@ -790,7 +792,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 可用性探针（盘上还在吗） | `crates/meliora-ui-core/src/availability.rs` | 灰行判定；目录枚举缓存与基准在这里 |
 | 听统计记录 | `src/stats/recorder.rs`（生产者在 `src/ui/playback_bridge.rs`） | 统计口径；事件累计器不得去重 |
 | `IN (?…)` 列表的绑定上限 | `crates/meliora-library/src/db.rs` 的 `SQL_BIND_CHUNK` / `in_placeholders()` | 新增批量查询直接复用（900 = 旧版 SQLite 上限 999 之下）；改上限只改这一处 |
-| SQL 语句与库 schema 的一致性 | `migrations/` 回放后的 schema × `queries/`（门禁 `sql-schema`，`tools/check_architecture.py`） | 改列名/删表后不必人工核对查询：生产代码里的 SQL 一律住进 `queries/`（2026-12-05 起内联生产 SQL 为零），放进去就自动受检。参数在调用点手拼的语句（`{}` 模板）也受检，但模板文件的注释里不能再写 `{}`（`format!` 会多数一个占位符） |
+| SQL 语句与库 schema 的一致性 | `migrations/` 回放后的 schema × `queries/`（门禁 `sql-schema`，`tools/check_architecture.py`） | 改列名/删表后不必人工核对查询：生产代码里的 SQL 一律住进 `queries/`（2026-12-05 起内联生产 SQL 为零），放进去就自动受检。参数在调用点手拼的语句（`{}` 模板）也受检，但模板文件的注释里不能再写 `{}`（`format!` 会多数一个占位符）；语句内联在 Rust 字符串里由规则 `no-inline-sql` 拦 |
 
 **媒体与缓存**
 
