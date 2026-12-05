@@ -1339,3 +1339,59 @@ fn parse_args_and_prepare(interface: &PlaybackInterface) -> bool {
 
     !files.is_empty()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        sync::atomic::Ordering,
+        time::{Duration, Instant},
+    };
+
+    use super::{EXIT_FLUSH_ARMED, EXIT_FLUSH_DONE, wait_for_exit_flush};
+
+    /// 退出尾笔交接的三种情形：没安排尾笔 → 立即返回（非干净退出不白等）；已安排且
+    /// 尾笔落地 → 落地的第一时间返回，不等满上限；已安排但尾笔迟迟不落 → 到上限
+    /// （500ms）就放弃，退出不被卡死。旧缺陷是「`run()` 返回后完全不等」，最后一笔
+    /// app_data/统计全靠运气落地。
+    ///
+    /// 两枚原子量是进程级的：本二进制里只有这一个测试碰它们，新增同类断言必须并进
+    /// 这里，不能另起测试并行改。时间界都相对上限留了余量。
+    #[test]
+    fn exit_flush_wait_follows_the_handshake() {
+        const BUDGET: Duration = Duration::from_millis(500);
+
+        EXIT_FLUSH_ARMED.store(false, Ordering::Release);
+        EXIT_FLUSH_DONE.store(false, Ordering::Release);
+        let start = Instant::now();
+        wait_for_exit_flush();
+        assert!(
+            start.elapsed() < BUDGET / 2,
+            "没安排尾笔时不该等：{:?}",
+            start.elapsed()
+        );
+
+        EXIT_FLUSH_ARMED.store(true, Ordering::Release);
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(60));
+            EXIT_FLUSH_DONE.store(true, Ordering::Release);
+        });
+        let start = Instant::now();
+        wait_for_exit_flush();
+        let elapsed = start.elapsed();
+        assert!(
+            Duration::from_millis(60) <= elapsed && elapsed < BUDGET - Duration::from_millis(100),
+            "尾笔落地后应立即返回：{elapsed:?}"
+        );
+
+        EXIT_FLUSH_DONE.store(false, Ordering::Release);
+        let start = Instant::now();
+        wait_for_exit_flush();
+        assert!(
+            start.elapsed() >= BUDGET,
+            "尾笔不落地也必须在上限处放弃：{:?}",
+            start.elapsed()
+        );
+
+        EXIT_FLUSH_ARMED.store(false, Ordering::Release);
+    }
+}

@@ -1143,6 +1143,95 @@ async fn update_metadata_keeps_album_less_art_when_cover_state_unproven() {
     assert!(track_artwork_id(&pool, corrupt.as_str()).await.is_some());
 }
 
+/// 暂存封面时的一次数据库错误不得在本次扫描内被记忆化。旧实现把 `None` 一并写进
+/// `caches.art_ids`：第一首曲目暂存失败之后，同一次扫描里带同一张封面的后续曲目
+/// 全部不再重试——一次抖动固化成「该哈希本趟扫描永久无封面」，且不进
+/// `ScanFailures`，只有一行 warn。触发器扮演被 `logged()` 抑掉的那次写入失败；
+/// 撤掉之后，同一份缓存必须重试并建出封面行。
+#[tokio::test]
+async fn update_metadata_retries_art_staging_after_transient_db_failure() {
+    let (dir, pool) = create_test_pool("db-stage-retry-test").await;
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER reject_artwork BEFORE INSERT ON artwork
+         BEGIN SELECT RAISE(ABORT, 'injected'); END",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+
+    let art = embedded_only_art(solid_png(255, 0, 0));
+    let mut caches = WriteCaches::default();
+    let first = dir.utf8_join("t1.flac");
+    update_metadata(
+        &mut conn,
+        &track_metadata("Album", "Artist", "Track 1", 1),
+        &first,
+        100,
+        &art,
+        false,
+        &mut caches,
+    )
+    .await
+    .unwrap();
+
+    // 暂存失败：曲目行照常入库（哈希留着），但没有可指向的封面行，专辑也没有临时封面
+    assert_eq!(count_rows(&pool, "track").await, 1);
+    assert_eq!(count_rows(&pool, "artwork").await, 0);
+    assert_eq!(track_artwork_id(&pool, first.as_str()).await, None);
+    let (album_art,): (Option<i64>,) = sqlx::query_as("SELECT artwork_id FROM album")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(album_art, None);
+
+    sqlx::query("DROP TRIGGER reject_artwork")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+
+    // 同一次扫描的下一首曲目带同一张封面：必须重试成功
+    let second = dir.utf8_join("t2.flac");
+    update_metadata(
+        &mut conn,
+        &track_metadata("Album", "Artist", "Track 2", 2),
+        &second,
+        100,
+        &art,
+        false,
+        &mut caches,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(count_rows(&pool, "artwork").await, 1);
+    let artwork_id = track_artwork_id(&pool, second.as_str()).await.unwrap();
+    let (album_art,): (Option<i64>,) = sqlx::query_as("SELECT artwork_id FROM album")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(album_art, Some(artwork_id));
+    // 失败那一首的链接要等下一轮扫描才补：那轮用的是全新的缓存
+    assert_eq!(track_artwork_id(&pool, first.as_str()).await, None);
+
+    let mut next_scan = WriteCaches::default();
+    update_metadata(
+        &mut conn,
+        &track_metadata("Album", "Artist", "Track 1", 1),
+        &first,
+        100,
+        &art,
+        false,
+        &mut next_scan,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        track_artwork_id(&pool, first.as_str()).await,
+        Some(artwork_id)
+    );
+}
+
 #[tokio::test]
 async fn update_metadata_claims_multi_artist_single() {
     let (dir, pool) = create_test_pool("db-single-claim-test").await;

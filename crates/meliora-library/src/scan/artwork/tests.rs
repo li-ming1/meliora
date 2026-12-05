@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use rustc_hash::FxHashSet;
 use tokio::task::spawn_blocking;
@@ -16,7 +19,7 @@ use crate::scan::{
 };
 use crate::testing::{count_rows, create_test_pool, seed_library, track_metadata};
 use meliora_core::media::metadata::Metadata;
-use meliora_test_support::TestDir;
+use meliora_test_support::{Lcg, TestDir};
 
 /// 合法的小 PNG。颜色不同则字节不同。
 fn png(r: u8, g: u8, b: u8) -> Vec<u8> {
@@ -488,6 +491,281 @@ async fn orphan_artwork_is_swept_after_track_deletion() {
     // 专辑已被删除——未使用封面清理会把这张封面一并删掉
     finalize(&pool, false).await;
     assert_eq!(count_rows(&pool, "artwork").await, 0);
+}
+
+/// 封面收尾会改写的全部可观测行，按专辑标题归组：专辑行的封面链接 + 各曲目的
+/// 封面链接（按曲目号排序）。
+#[derive(Debug, PartialEq)]
+struct ArtRows {
+    album: (Option<i64>, i64),
+    tracks: Vec<(Option<i64>, Option<i64>)>,
+}
+
+/// `art_rows_by_album` 的原始行：(专辑标题, 专辑封面, 封面来源, 曲目 id, 曲目号, 曲目封面)。
+/// `LEFT JOIN` 没接上曲目时后三列全空。
+type ArtRow = (
+    String,
+    Option<i64>,
+    i64,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
+
+async fn art_rows_by_album(pool: &SqlitePool) -> BTreeMap<String, ArtRows> {
+    let rows: Vec<ArtRow> = sqlx::query_as(
+        "SELECT al.title, al.artwork_id, al.artwork_source, t.id, t.track_number, t.artwork_id
+         FROM album al LEFT JOIN track t ON t.album_id = al.id
+         ORDER BY al.title, t.track_number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut by_album = BTreeMap::new();
+    for (title, album_art, source, id, number, art) in rows {
+        let entry = by_album.entry(title).or_insert_with(|| ArtRows {
+            album: (album_art, source),
+            tracks: Vec::new(),
+        });
+        if id.is_some() {
+            entry.tracks.push((number, art));
+        }
+    }
+    by_album
+}
+
+async fn album_id_by_title(pool: &SqlitePool, title: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM album WHERE title = $1")
+        .bind(title)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// 一张专辑收尾失败时，它的行必须一行都不动：逐专辑保存点回滚掉已执行的那部分
+/// 写入。旧实现只记日志、保留半成品——专辑行已改指多数派，曲目行的修补却没做，
+/// 而外层事务照常提交，这个中间态会被 UI 读到，直到下一轮扫描才重新收尾。
+/// 这里让「甲」专辑的曲目封面写入失败；「乙」专辑同一趟里照常收尾。
+#[tokio::test]
+async fn failed_album_finalization_leaves_that_album_untouched() {
+    let (dir, pool) = create_test_pool("artwork-finalize-savepoint-test").await;
+    let a = red();
+    let b = green();
+    let a_art = embedded_art(a.clone());
+    let b_art = embedded_art(b);
+    let mut caches = WriteCaches::default();
+    // 两张专辑形状相同：首曲目是少数派（临时封面落在它上面），其余三首带多数派 a；
+    // 第 4 首在写入时暂存失败过（哈希在、链接为空），收尾会把它补指到多数派
+    for (title, prefix) in [("甲", "jia"), ("乙", "yi")] {
+        for (i, art) in [&b_art, &a_art, &a_art, &a_art].into_iter().enumerate() {
+            write_track_cached(
+                &dir,
+                &pool,
+                &track_metadata(title, "Artist", &format!("Track {}", i + 1), i as u64 + 1),
+                &format!("{prefix}{}.flac", i + 1),
+                art,
+                false,
+                &mut caches,
+            )
+            .await;
+        }
+    }
+    sqlx::query("UPDATE track SET artwork_id = NULL WHERE track_number = 4")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let first = album_id_by_title(&pool, "甲").await;
+    // 触发器定义带不了绑定参数；专辑 id 是本库自增的整数，拼进语句没有注入口
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE TRIGGER reject_track_art BEFORE UPDATE OF artwork_id ON track
+         WHEN NEW.album_id = {first}
+         BEGIN SELECT RAISE(ABORT, 'injected'); END"
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let before = art_rows_by_album(&pool).await;
+
+    let changed = finalize(&pool, false).await;
+
+    // 甲：专辑行与曲目行都保持原样（临时封面仍是首曲目的少数派，第 4 首仍为空）
+    assert_eq!(art_rows_by_album(&pool).await["甲"], before["甲"]);
+    // 乙：同一趟里照常收尾——专辑行改指多数派，第 4 首补上；改动数只计乙的两行
+    let a_id = artwork_id_for_hash(&pool, &a).await.unwrap();
+    assert_eq!(art_rows_by_album(&pool).await["乙"].album, (Some(a_id), 0));
+    assert_eq!(changed, 2);
+
+    // 故障消失后的下一趟：甲被重新收尾（保存点每轮复用，失败的那趟没有留下后患）
+    sqlx::query("DROP TRIGGER reject_track_art")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(finalize(&pool, false).await, 2);
+    let after = art_rows_by_album(&pool).await;
+    assert_eq!(after["甲"], after["乙"]);
+}
+
+/// 一张测试专辑的形状（`finalization_is_album_independent_under_failures` 的图纸）。
+struct AlbumPlan {
+    /// 每首曲目的内嵌封面（调色板下标；`None` = 这首没有内嵌封面）。
+    arts: Vec<Option<usize>>,
+    /// 写入时暂存失败过的曲目下标：哈希在库里，封面链接为空。
+    broken: Vec<usize>,
+}
+
+/// 用固定种子生成一批形状各异的专辑，并挑出要注入失败的子集。
+/// 返回（专辑图纸，失败子集，失败点是否在专辑行——否则在曲目行）。
+fn generate_plan(rng: &mut Lcg) -> (Vec<AlbumPlan>, BTreeSet<usize>, bool) {
+    let mut albums = Vec::new();
+    for _ in 0..8 {
+        let count = 3 + rng.next_below(4) as usize;
+        let majority = rng.next_below(3) as usize;
+        let arts: Vec<Option<usize>> = (0..count)
+            .map(|track| {
+                if track > 0 && rng.chance(80) {
+                    Some(majority)
+                } else if rng.chance(15) {
+                    None
+                } else {
+                    Some(rng.next_below(3) as usize)
+                }
+            })
+            .collect();
+        let broken: Vec<usize> = (0..count)
+            .filter(|&track| arts[track].is_some() && rng.chance(30))
+            .collect();
+        albums.push(AlbumPlan { arts, broken });
+    }
+    let failing: BTreeSet<usize> = (0..albums.len()).filter(|_| rng.chance(35)).collect();
+    let fail_at_album_row = rng.chance(50);
+    (albums, failing, fail_at_album_row)
+}
+
+/// 按 `plan` 建库：第 `i` 张专辑标题为 `Album {i}`，曲目文件名 `a{i}-t{j}.flac`。
+/// 目录随库一起返回——它必须比连接池活得久，否则清理会撞上仍打开的数据库文件。
+async fn build_plan(plan: &[AlbumPlan], prefix: &str) -> (TestDir, SqlitePool) {
+    let (dir, pool) = create_test_pool(prefix).await;
+    let palette = [red(), green(), blue()];
+    let mut caches = WriteCaches::default();
+    for (i, album) in plan.iter().enumerate() {
+        for (j, art) in album.arts.iter().enumerate() {
+            let file_art = art.map_or_else(FileArt::default, |color| {
+                embedded_art(palette[color].clone())
+            });
+            write_track_cached(
+                &dir,
+                &pool,
+                &track_metadata(
+                    &format!("Album {i}"),
+                    "Artist",
+                    &format!("Track {}", j + 1),
+                    j as u64 + 1,
+                ),
+                &format!("a{i}-t{j}.flac"),
+                &file_art,
+                false,
+                &mut caches,
+            )
+            .await;
+        }
+        for &j in &album.broken {
+            sqlx::query("UPDATE track SET artwork_id = NULL WHERE location = $1")
+                .bind(dir.utf8_join(&format!("a{i}-t{j}.flac")).as_str())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+    (dir, pool)
+}
+
+/// 不变量：封面收尾按专辑独立——某张专辑收尾失败时，它自己的行一行不动，同一趟里
+/// 其它专辑的结果与「没有发生任何失败」完全相同。反例形态：失败专辑已执行的写入
+/// 留在事务里（半成品），或者它经共享的封面行缓存、保存点污染了排在后面的专辑。
+/// 每轮按图纸建两份相同的库：参照库无故障收尾，另一库给一个子集注入失败（失败点
+/// 轮换在专辑行 / 曲目行），再逐专辑比对。
+#[tokio::test]
+async fn finalization_is_album_independent_under_failures() {
+    for round in 0..4u32 {
+        let mut rng = Lcg::new(0xA_1205 ^ u64::from(round).wrapping_mul(0x9E37_79B9));
+        let (plan, mut failing, fail_at_album_row) = generate_plan(&mut rng);
+
+        let (_reference_dir, reference) = build_plan(&plan, "artwork-independent-reference").await;
+        let before = art_rows_by_album(&reference).await;
+        finalize(&reference, false).await;
+        let after = art_rows_by_album(&reference).await;
+
+        let (_failing_dir, pool) = build_plan(&plan, "artwork-independent-failing").await;
+        // 两库出自同一张图纸：收尾之前的可观测行必须一致，否则后面的比对没有意义
+        assert_eq!(art_rows_by_album(&pool).await, before, "第 {round} 轮");
+
+        // 触发器只在该行本来就会被改写时才触发——无故障那趟里没动的行，失败那趟里
+        // 同样碰不到。先按参照结果判清每个子集成员会不会真的失败。
+        let fires = |i: usize| {
+            let title = format!("Album {i}");
+            if fail_at_album_row {
+                before[&title].album != after[&title].album
+            } else {
+                before[&title].tracks != after[&title].tracks
+            }
+        };
+        if !failing.iter().any(|&i| fires(i)) {
+            // 随机子集恰好没挑中会出错的专辑：补一个进去，不让这一轮空转
+            if let Some(i) = (0..plan.len()).find(|&i| fires(i)) {
+                failing.insert(i);
+            }
+        }
+        let failed: BTreeSet<usize> = failing.iter().copied().filter(|&i| fires(i)).collect();
+        assert!(!failed.is_empty(), "第 {round} 轮没有专辑真的触发失败");
+
+        // 触发器定义带不了绑定参数；专辑 id 是本库自增的整数，拼进语句没有注入口
+        let mut ids = Vec::new();
+        for &i in &failing {
+            ids.push(
+                album_id_by_title(&pool, &format!("Album {i}"))
+                    .await
+                    .to_string(),
+            );
+        }
+        let (table, column) = if fail_at_album_row {
+            ("album", "id")
+        } else {
+            ("track", "album_id")
+        };
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TRIGGER reject_art BEFORE UPDATE OF artwork_id ON {table}
+             WHEN NEW.{column} IN ({})
+             BEGIN SELECT RAISE(ABORT, 'injected'); END",
+            ids.join(", ")
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        finalize(&pool, false).await;
+
+        let result = art_rows_by_album(&pool).await;
+        for i in 0..plan.len() {
+            let title = format!("Album {i}");
+            let expected = if failed.contains(&i) {
+                &before[&title]
+            } else {
+                &after[&title]
+            };
+            assert_eq!(
+                result[&title],
+                *expected,
+                "第 {round} 轮 {title}（应当{})",
+                if failed.contains(&i) {
+                    "保持收尾前的原样"
+                } else {
+                    "与无故障参照一致"
+                }
+            );
+        }
+    }
 }
 
 async fn write_track_cached(
