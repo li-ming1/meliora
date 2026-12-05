@@ -806,6 +806,416 @@ async fn finalization_is_album_independent_under_failures() {
     }
 }
 
+/// 一张专辑在某一时刻的封面可观测状态，封面行与内嵌哈希都用调色板下标表示：下标 `i`
+/// 对应真实哈希（也是 artwork 行 id）`SPEC_KEY_BASE + i`，下标序即哈希序。规格测试
+/// 不经过扫描写入路径，直接把它写成库里的行。
+#[derive(Debug, Clone, PartialEq)]
+struct CoverState {
+    /// 专辑行的 (封面行, 封面来源)；`None` = 链接为空。
+    album: (Option<usize>, i64),
+    /// 各曲目的 (封面行, 内嵌封面哈希)，按曲目号升序。
+    tracks: Vec<(Option<usize>, Option<usize>)>,
+}
+
+/// 一趟收尾里一张专辑走的那条分支（`finalize_spec` 的判定次序）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Branch {
+    /// 有文件夹封面候选：它压过一切。
+    Candidate,
+    /// 没检查过该文件夹：保留现有文件夹封面，只修正曲目链接。
+    KeepIncumbent,
+    /// 哪里都没有封面：清空专辑与曲目的链接。
+    Clear,
+    /// 没有文件夹封面：回退到内嵌封面的多数派。
+    Majority,
+    /// 选出的哈希没有 artwork 行：整张专辑一行不动。
+    WinnerMissing,
+}
+
+/// `finalize_album` 的显式规格——由收尾前的状态与本趟输入推出收尾后的状态。
+/// `rows` 是库里真实存在的封面行（调色板下标）：对不上行的候选哈希一律落空。
+/// 实现改了这里也得改（反之不成立）：测试比对的是两边对同一输入的答案。
+fn finalize_spec(
+    before: &CoverState,
+    rows: &BTreeSet<usize>,
+    candidate: Option<(usize, i64)>,
+    examined: bool,
+    is_force: bool,
+) -> (CoverState, Branch) {
+    // 专辑封面定为 `winner`（哈希 `hash`、来源 `source`）之后的整张专辑
+    fn assign(
+        before: &CoverState,
+        rows: &BTreeSet<usize>,
+        winner: usize,
+        hash: usize,
+        source: i64,
+    ) -> CoverState {
+        CoverState {
+            album: (Some(winner), source),
+            tracks: before
+                .tracks
+                .iter()
+                .map(|&(link, embedded)| {
+                    // 没有内嵌哈希或与胜者同哈希的曲目指向胜者；少数派指向自己哈希的行，
+                    // 该哈希没有行就保持原链接（NULL 覆盖会清掉现有封面）
+                    let desired = match embedded {
+                        None => Some(winner),
+                        Some(hash_value) if hash_value == hash => Some(winner),
+                        Some(outlier) => {
+                            if rows.contains(&outlier) {
+                                Some(outlier)
+                            } else {
+                                link
+                            }
+                        }
+                    };
+                    (desired, embedded)
+                })
+                .collect(),
+        }
+    }
+
+    let (hash, source, branch) = match candidate {
+        Some((hash, source)) => (hash, source, Branch::Candidate),
+        None if !is_force && before.album.1 > 0 && !examined => {
+            // 现有文件夹封面保留；链接为空时连曲目都不动
+            return match before.album.0 {
+                None => (before.clone(), Branch::KeepIncumbent),
+                Some(incumbent) => (
+                    assign(before, rows, incumbent, incumbent, before.album.1),
+                    Branch::KeepIncumbent,
+                ),
+            };
+        }
+        None => {
+            // 多数派：票数最多，并列取哈希最小（`ORDER BY COUNT(*) DESC, art_hash ASC`）
+            let mut votes: BTreeMap<usize, u32> = BTreeMap::new();
+            for &(_, embedded) in &before.tracks {
+                if let Some(hash_value) = embedded {
+                    *votes.entry(hash_value).or_default() += 1;
+                }
+            }
+            let Some((hash, _)) = votes
+                .iter()
+                .reduce(|best, next| if next.1 > best.1 { next } else { best })
+            else {
+                return (
+                    CoverState {
+                        album: (None, 0),
+                        tracks: before
+                            .tracks
+                            .iter()
+                            .map(|&(_, embedded)| (None, embedded))
+                            .collect(),
+                    },
+                    Branch::Clear,
+                );
+            };
+            (*hash, 0, Branch::Majority)
+        }
+    };
+
+    // 哈希没变则复用专辑行的现有链接，否则该哈希必须有 artwork 行——两种情形下胜者
+    // 都是下标 `hash` 的行（现有链接按外键必然指向存在的行）
+    if !rows.contains(&hash) {
+        return (before.clone(), Branch::WinnerMissing);
+    }
+    (assign(before, rows, hash, hash, source), branch)
+}
+
+/// 两态之间会被改写的行数，与 UPDATE 语句的值守卫同口径：专辑行比对 (封面, 来源)，
+/// 曲目行只比对封面链接。
+fn changed_rows(before: &CoverState, after: &CoverState) -> u64 {
+    u64::from(before.album != after.album)
+        + before
+            .tracks
+            .iter()
+            .zip(&after.tracks)
+            .filter(|(was, now)| was.0 != now.0)
+            .count() as u64
+}
+
+/// 一张专辑这一趟的输入：(收尾前状态, 本趟是否检查过它的文件夹, 文件夹封面候选的
+/// (哈希下标, 来源))。
+type AlbumInput = (CoverState, bool, Option<(usize, i64)>);
+
+/// 一轮规格测试的输入：库里存在的封面行、全局开关，以及每张专辑的本趟输入。
+struct SpecRound {
+    rows: BTreeSet<usize>,
+    is_force: bool,
+    albums: Vec<AlbumInput>,
+}
+
+/// 调色板大小：每轮从中随机挑哪些下标有 artwork 行。
+const SPEC_PALETTE: usize = 5;
+/// 下标 `i` 的封面行 id 与哈希都是 `SPEC_KEY_BASE + i`。
+const SPEC_KEY_BASE: i64 = 7_000;
+
+fn generate_round(rng: &mut Lcg) -> SpecRound {
+    let rows: BTreeSet<usize> = (0..SPEC_PALETTE).filter(|_| rng.chance(55)).collect();
+    let existing: Vec<usize> = rows.iter().copied().collect();
+    // 链接按外键只能指向现存的行；候选与内嵌哈希不受此限——「哈希对不上行」正是
+    // 要覆盖的形状
+    let link = |rng: &mut Lcg| {
+        (rng.chance(75) && !existing.is_empty())
+            .then(|| existing[rng.next_below(existing.len() as u64) as usize])
+    };
+    let hash = |rng: &mut Lcg| {
+        rng.chance(75)
+            .then(|| rng.next_below(SPEC_PALETTE as u64) as usize)
+    };
+
+    let albums = (0..12)
+        .map(|_| {
+            let state = CoverState {
+                album: (
+                    link(rng),
+                    if rng.chance(40) {
+                        0
+                    } else {
+                        1 + rng.next_below(3) as i64
+                    },
+                ),
+                tracks: (0..rng.next_below(5))
+                    .map(|_| (link(rng), hash(rng)))
+                    .collect(),
+            };
+            let candidate = rng.chance(45).then(|| {
+                (
+                    rng.next_below(SPEC_PALETTE as u64) as usize,
+                    1 + rng.next_below(3) as i64,
+                )
+            });
+            (state, rng.chance(50), candidate)
+        })
+        .collect();
+
+    SpecRound {
+        rows,
+        is_force: rng.chance(30),
+        albums,
+    }
+}
+
+/// 按 `round` 建库：第 `i` 张专辑标题 `Album {i}`，曲目号从 1 起。
+async fn build_round(round: &SpecRound, prefix: &str) -> (TestDir, SqlitePool) {
+    let key = |index: Option<usize>| index.map(|index| SPEC_KEY_BASE + index as i64);
+
+    let (dir, pool) = create_test_pool(prefix).await;
+    let mut tx = pool.begin().await.unwrap();
+    for &index in &round.rows {
+        sqlx::query("INSERT INTO artwork (id, hash, image, thumb) VALUES ($1, $1, x'00', x'00')")
+            .bind(SPEC_KEY_BASE + index as i64)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (i, (state, _, _)) in round.albums.iter().enumerate() {
+        let (album_id,): (i64,) = sqlx::query_as(
+            "INSERT INTO album (title, title_sortable, artwork_id, artwork_source)
+             VALUES ($1, $1, $2, $3) RETURNING id",
+        )
+        .bind(format!("Album {i}"))
+        .bind(key(state.album.0))
+        .bind(state.album.1)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        for (j, &(link, embedded)) in state.tracks.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO track
+                     (title, title_sortable, duration, location, album_id, track_number,
+                      artwork_id, art_hash)
+                 VALUES ($1, $1, 0, $2, $3, $4, $5, $6)",
+            )
+            .bind(format!("Track {}", j + 1))
+            .bind(format!("a{i}-t{j}.flac"))
+            .bind(album_id)
+            .bind(j as i64 + 1)
+            .bind(key(link))
+            .bind(key(embedded))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    (dir, pool)
+}
+
+/// 读回库里每张专辑的封面状态，按专辑 id 升序（即建库次序）。
+async fn cover_states(pool: &SqlitePool) -> Vec<CoverState> {
+    let index = |key: Option<i64>| key.map(|key| (key - SPEC_KEY_BASE) as usize);
+
+    let mut states: BTreeMap<i64, CoverState> = sqlx::query_as::<_, (i64, i64, Option<i64>)>(
+        "SELECT al.id, al.artwork_source, aw.hash FROM album al
+             LEFT JOIN artwork aw ON aw.id = al.artwork_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|(id, source, album)| {
+        (
+            id,
+            CoverState {
+                album: (index(album), source),
+                tracks: Vec::new(),
+            },
+        )
+    })
+    .collect();
+    for (album_id, link, embedded) in sqlx::query_as::<_, (i64, Option<i64>, Option<i64>)>(
+        "SELECT t.album_id, aw.hash, t.art_hash FROM track t
+         LEFT JOIN artwork aw ON aw.id = t.artwork_id
+         ORDER BY t.album_id, t.track_number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+    {
+        states
+            .get_mut(&album_id)
+            .unwrap()
+            .tracks
+            .push((index(link), index(embedded)));
+    }
+    states.into_values().collect()
+}
+
+/// 库里现存的封面行（调色板下标）。
+async fn remaining_rows(pool: &SqlitePool) -> BTreeSet<usize> {
+    sqlx::query_scalar::<_, i64>("SELECT hash FROM artwork")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|key| (key - SPEC_KEY_BASE) as usize)
+        .collect()
+}
+
+/// 按规格测试的输入跑一趟收尾：库里全部专辑都在收尾范围内。
+async fn finalize_round(pool: &SqlitePool, round: &SpecRound) -> u64 {
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM album ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let touched: FxHashSet<i64> = ids.iter().copied().collect();
+    let examined: FxHashSet<i64> = ids
+        .iter()
+        .zip(&round.albums)
+        .filter(|(_, (_, examined, _))| *examined)
+        .map(|(id, _)| *id)
+        .collect();
+    let mut candidates: FolderArtCandidates = ids
+        .iter()
+        .zip(&round.albums)
+        .filter_map(|(id, (_, _, candidate))| {
+            candidate.map(|(hash, source)| (*id, ((SPEC_KEY_BASE + hash as i64) as u64, source)))
+        })
+        .collect();
+
+    finalize_scan_art(
+        pool,
+        round.is_force,
+        &touched,
+        &examined,
+        &mut candidates,
+        true,
+    )
+    .await
+    .unwrap()
+}
+
+/// 不变量：封面收尾里每张专辑的终态由它的收尾前状态与本趟输入唯一决定，且与写下来的
+/// 规格（`finalize_spec`）逐行一致。前面的用例各钉一条分支的典型形状；这里让随机
+/// 形状把五条分支、哈希对不上行的落空、多数派并列、零曲目专辑混着走，断言四件事：
+/// 终态逐行等于规格、改写行数等于两态间的差异行数、没人引用的封面行被清扫、同一
+/// 输入再收尾一遍零改写。
+/// 反例形态：某条分支在某种初始状态下多改/漏改一行；值守卫与规格的行计数不一致；
+/// 孤儿清扫删掉了仍被引用的行（外键会直接报错）或漏了行；第二趟不幂等。
+#[tokio::test]
+async fn finalize_matches_its_written_spec_for_random_states() {
+    let mut branches = BTreeSet::new();
+
+    for round in 0..8u32 {
+        let mut rng = Lcg::new(0xF1A1_1205 ^ u64::from(round).wrapping_mul(0x9E37_79B9));
+        let input = generate_round(&mut rng);
+        let expected: Vec<(CoverState, Branch)> = input
+            .albums
+            .iter()
+            .map(|(before, examined, candidate)| {
+                finalize_spec(before, &input.rows, *candidate, *examined, input.is_force)
+            })
+            .collect();
+        let before: Vec<CoverState> = input
+            .albums
+            .iter()
+            .map(|(state, _, _)| state.clone())
+            .collect();
+        let after: Vec<CoverState> = expected.iter().map(|(state, _)| state.clone()).collect();
+        let expected_changed: u64 = input
+            .albums
+            .iter()
+            .zip(&expected)
+            .map(|((was, _, _), (now, _))| changed_rows(was, now))
+            .sum();
+
+        let (_dir, pool) = build_round(&input, "artwork-finalize-spec").await;
+        assert_eq!(
+            cover_states(&pool).await,
+            before,
+            "第 {round} 轮：建库结果与图纸不符"
+        );
+
+        assert_eq!(
+            finalize_round(&pool, &input).await,
+            expected_changed,
+            "第 {round} 轮：改写行数"
+        );
+        assert_eq!(cover_states(&pool).await, after, "第 {round} 轮：终态");
+        branches.extend(expected.iter().map(|(_, branch)| *branch));
+
+        // 孤儿清扫：收尾后没有任何专辑或曲目引用的封面行一律删除
+        let referenced: BTreeSet<usize> = after
+            .iter()
+            .flat_map(|state| {
+                std::iter::once(state.album.0).chain(state.tracks.iter().map(|&(link, _)| link))
+            })
+            .flatten()
+            .collect();
+        assert_eq!(
+            remaining_rows(&pool).await,
+            referenced,
+            "第 {round} 轮：孤儿清扫"
+        );
+
+        // 幂等：同一输入再收尾一遍零改写
+        assert_eq!(
+            finalize_round(&pool, &input).await,
+            0,
+            "第 {round} 轮：第二趟的改写行数"
+        );
+        assert_eq!(
+            cover_states(&pool).await,
+            after,
+            "第 {round} 轮：第二趟的终态"
+        );
+    }
+
+    assert_eq!(
+        branches,
+        BTreeSet::from([
+            Branch::Candidate,
+            Branch::KeepIncumbent,
+            Branch::Clear,
+            Branch::Majority,
+            Branch::WinnerMissing,
+        ]),
+        "随机形状没有走全五条分支"
+    );
+}
+
 async fn write_track_cached(
     dir: &TestDir,
     pool: &SqlitePool,
