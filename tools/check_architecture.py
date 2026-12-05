@@ -1637,6 +1637,37 @@ def check_sql_schema() -> None:
             fail("sql-schema", rel, "没有任何 `include_str!` 引用（孤儿 SQL 文件）")
 
 
+# ---------------------------------------------------------------- 规则 25：复数词条的空形态
+
+
+def check_i18n_plurals() -> None:
+    """复数词条（`trn!`，JSON 里是「形态 → 文本」的映射）不得「部分形态为空」。
+
+    缘由：生成器给尚未翻译的词条写空串占位。`tr_load!` 宏在编译期把**整条全空**的
+    词条丢弃，运行时回落英文——AGENTS.md「缺键优雅回落英文」的契约靠的就是这一步。
+    但只要有一个形态非空，整条词条就是活的，空的形态会原样进二进制：`cntp_i18n` 的
+    `I18nManager::lookup` 对复数词条走的是单独一支（`PluralEntry`），把该计数档解析
+    成空串后**直接返回**，不经过单形态词条那两处「结果为空就换下一个来源」的回落——
+    界面上就是一个空标签，而开发时常用的 en / zh-CN 两门语言完全看不出来。
+    2026-12-05 全量比对九门语言：占位符集合逐形态一致、零部分空；113 个空串单形态词条
+    与 4 个全空复数词条都是合法的「未翻译」标记，不报。
+    """
+    for path in sorted(TRANSLATIONS.glob("*.json")):
+        if path.stem == "meta":
+            continue
+        for key, value in load_json(path.name).items():
+            if not isinstance(value, dict):
+                continue
+            empty = sorted(form for form, text in value.items() if text == "")
+            if empty and len(empty) != len(value):
+                fail(
+                    "i18n-plurals",
+                    f"translations/{path.name}",
+                    f"复数词条 {key} 的形态 {empty} 为空而同词条其它形态非空——这些计数档"
+                    "运行时渲染成空标签且不回落英文（整条全空才是合法的未翻译标记）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1662,6 +1693,7 @@ RULES = (
     check_tests_gated,
     check_no_source_line_refs,
     check_sql_schema,
+    check_i18n_plurals,
 )
 
 
