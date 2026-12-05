@@ -63,12 +63,25 @@ def fail(rule: str, location: str, detail: str) -> None:
     failures.append(f"[{rule}] {location}: {detail}")
 
 
+def _is_build_artifact(parts: tuple[str, ...]) -> bool:
+    """仓库相对路径（已按目录拆开）是否落在构建产物目录里。
+
+    只看**目录名**（名为 `target` / `target-*` 的目录，或顶层 `tmp`），不能用子串：
+    旧写法 `"/target" in rel` 把 `crates/meliora-library/src/scan/discover/targeted.rs`
+    （文件名以 `target` 开头）一起排掉了——825 行的生产文件对全部走 `rust_files`
+    的规则不可见（2026-12-05 实测：它没有模块文档，`module-docs` 却一直绿）。
+    """
+    directories = parts[:-1]
+    return parts[0] == "tmp" or any(
+        part == "target" or part.startswith("target-") for part in directories
+    )
+
+
 def rust_files(*roots: pathlib.Path):
-    """产出 (path, text)。跳过 target/tmp 与任何构建产物目录。"""
+    """产出 (path, text)，跳过构建产物目录（判据见 `_is_build_artifact`）。"""
     for root in roots:
         for path in sorted(root.rglob("*.rs")):
-            rel = path.relative_to(ROOT).as_posix()
-            if rel.startswith(("target", "tmp/")) or "/target" in rel:
+            if _is_build_artifact(path.relative_to(ROOT).parts):
                 continue
             yield path, path.read_text(encoding="utf-8", errors="replace")
 

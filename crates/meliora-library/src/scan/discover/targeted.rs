@@ -1,3 +1,27 @@
+//! 定向重扫（右键重扫 / 库目录变更后的 watch 批次）的发现阶段，及其收尾的对账删除。
+//!
+//! 入口两个，均由 `discover` 再导出：[`rescan_discover`]（`active_scan` 派发）在给定
+//! 路径下跑 discovery 并向管线发送待读路径；[`reconcile_rescan_paths`]
+//! （`scanner` 调用）删除目标之下已从盘上消失的曲目行与扫描记录。
+//!
+//! 与全量发现（`full.rs`）共享 `classify` 与纯大小写改名搬迁——**合并语义必须一致**，
+//! 否则同一文件经定向重扫入库会变成双行。`respect_record == false`（record-blind：
+//! 右键重扫、watcher 封面批次）只允许一个差异——时间戳未变也强制重读；不得改成
+//! 跳过 `classify`（缘由见 [`rescan_discover`] 的文档）。
+//!
+//! 对账删除是保守的：只有目标确实缺失（`is_missing`）才把删除范围从「目标本身」
+//! 扩到「目标前缀之下」；存在性探测失败时保留这些行，下一次扫描重试；被排除的
+//! 根目录之下的行不动。
+//!
+//! 已知局限（不修，已定案）：失联盘根的普通形态路径与库内 verbatim 形态在 SQL 的
+//! BINARY 比较下恒不匹配，前缀查询静默返回空——过期行由全量扫描的 cleanup 兜底，
+//! 这里只是延迟清理。细节见 [`under_prefix_key`]。
+//!
+//! 改前先看：两条对账 SQL 的区间假设写在 [`RECONCILE_UNDER_PREFIX_SQL`] 的文档里
+//! （绑定值不得以路径分隔符结尾）；本文件 `mod tests` 用真实临时目录与内存池覆盖
+//! 去重、单层/递归、record-blind 强制重读、大小写改名搬迁、五种对账删除形态与
+//! 排除根保留。
+
 use std::{
     collections::VecDeque,
     sync::{
