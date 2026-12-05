@@ -82,6 +82,7 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 | `cfg-field-guard` | 在 `crates/meliora-core/src/` 下新建一个没有被任何 `mod` 引用的探针文件（`pub struct` 含一个 `pub` 字段 + 一个 `#[cfg(feature = "kugou")]` 字段，无 `#[non_exhaustive]`） | `[cfg-field-guard] crates/meliora-core/src/__gate_probe_cfg_field.rs:2: \`pub struct __GateProbeCfgField\` 的字段按 feature 门控（第 5 行）却没有 \`#[non_exhaustive]\`` |
 | `cfg-field-guard`（放行方向） | 同法再放三个探针：带一个未门控私有字段的 / 加了 `#[non_exhaustive]` 的 / `pub(crate)` 的 | 三次全绿。`QueueItemData`、`PlaybackThread` 属第一类（全部字段私有，外部写不出 literal）——规则首版曾把它们判红，收紧判据后放行 |
 | `no-lock-unwrap` | 新建探针文件：开头一个 `#[cfg(test)] mod tests`（里面就有 `lock().unwrap()`），其后的生产函数里再写一处 `shared.lock().unwrap()` | 只报 1 条：`[no-lock-unwrap] …/__gate_probe_lock.rs:12: let _g = shared.lock().unwrap();`——行号指向生产那行，测试块里的不报；`tests/` 目录下的探针文件也全绿 |
+| 测试区判定（规则 13/18/20/21 共用的 `_production_line_numbers` / `_is_test_file`） | 探针文件三件（均不被任何 `mod` 引用）：① 测试专用 `fn`（内含 `lock().unwrap()`）在前、生产函数里的 `lock().unwrap()` 居中、`#[cfg(test)] mod tests`（内含 `lock().unwrap()`）收尾；② 一真一假两个模块级声明（`#[cfg(not(test))] pub mod` 与 `#[cfg(test)] pub mod`）各带一个含 `lock().unwrap()` 的子模块文件；③ 未来日期分别写进测试专用 `fn` 与其后的生产注释 | 共 3 条：`[no-lock-unwrap]` 两条（①的居中生产行 + ②里 `not(test)` 子模块的生产行），`[no-future-dates]` 一条（③的生产注释）。测试专用 `fn`、`mod tests` 块、`cfg(test)` 子模块里的都不报 |
 | `no-future-dates` | 在 `docs/GOVERNANCE.md` 末尾追加一行含未来日期的探测行；另在探针 `.rs` 的生产注释里写一个未来日期、在其 `cfg(test)` 块里放一个远期的到期时间字符串 | 两处各报红（`docs/GOVERNANCE.md:716`、`…/__gate_probe_date.rs:1`，输出即 `日期标注 <注入值> 还没到`）；测试夹具里的远期日期不报。**本行不能照抄注入的日期**——那会让规则对自己的反证行永久报红 |
 
 新增规则必须做同款注入反证再登记到这里——只写扫描不动手注入，等于赌正则写对了。
@@ -92,6 +93,9 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 编译它，所以后台有编译在跑时也能做），已跟踪文件则先存字节、`finally` 里按字节
 复原并比对。`no-lock-unwrap` 的反证当场抓出两版错误（漏报带参的 `_or_else`；改对后
 误报 `sync.rs` 的助手本体）——反证不是仪式。
+「测试区」判定修正后（2026-12-05）把依赖它的四条规则全部重证：`module-cycles` 用原手法
+（`util.rs` 末尾注入成环引用）照常报红；`module-docs` 用一真一假两个模块级声明各带一个
+500 行无 `//!` 的子模块（只报 `not(test)` 那个）；其余两条见上表的「测试区判定」行。
 
 ### 验证面陷阱（跑验证命令前先看这里，避免把噪声当回归）
 
@@ -190,6 +194,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 生产代码零裸锁 unwrap 只靠人工扫描 | §3「锁毒化策略全仓唯一」是 2026-12-04 扫出来的结论，没有防回归 | **done** 门禁 `no-lock-unwrap`（剥离 `cfg(test)` 块后的生产面） |
 | — | 台账 27 处日期标注超前 1~2 天 | 标 12-05/12-06 的工作实际 12-04 提交、标 12-04 的 12-03 提交（`git blame` 逐行核对），其中 7 处是未来日期——「每行必须可验证」失效，AGENTS.md 靠日期判定契约取代顺序 | **done** `c2de898`（按 blame 追平）+ 门禁 `no-future-dates` |
 | — | 拖动推送合并有三份实现，且已经互相漂移 | `knob.rs`、`equalizer/graph.rs`、`slider.rs` 各写一套「合并到约 30 Hz + 去重 + 松手补尾」：常量两份同名同值（`DRAG_PUSH_INTERVAL`），滑条另有一份 `SLIDER_CHANGE_INTERVAL`；规则三样——旋钮是「到点且值变才推、推过且尾值不同才补」，频段图是「松手先清账再无条件补发」（每次拖动结束白跑一遍 DSP 链），滑条是「只按时间节流、不按值去重，松手无条件补发」（同像素内抖动照发播放命令） | **done**：抽 `crates/meliora-ui-core/src/components/drag_push_gate.rs` 的 `DragPushGate<T>`（闸只持状态，时间与间隔由调用方每次传入；9 条单测含 LCG 模型对照与非 `Copy` 载荷），三处改走它，常量归一为 `DRAG_PUSH_INTERVAL`。旋钮语义逐位不变；频段图与滑条获得值去重与尾值去重。滑条的 `change_interval` 仍是逐帧属性——间隔没有存进按 `id` 键控的拖动状态（那会把首帧取值冻住）。按 §3「同族重复出现第三份即真组件」的既有边界立项 |
+| — | 门禁脚本的「测试区」判定有洞，模块级测试文件只靠文件名认 | `#[cfg(test)]` 后面不是 `mod` 的条目会让脚本向前扫到下一个 `mod` 行，把中间的生产代码当测试吞掉——20 个文件 4,768 行对剥测试块的规则不可见；`live_tests`、`*_bench`、`discover/helpers` 这类按声明门控的测试文件此前不享受测试文件待遇 | **done**：测试专用条目按 `;`/花括号界定边界 + 按声明识别模块级测试文件（cfg 条件三值求值；首版用「含 `test`」正则把 `not(test)` 声明也算了进去，提交前抓到）；受影响的四条规则全部重证；顺带更正台账「模块依赖图」表的两处转写错误，并加 `--graph` 让该表一条命令可复算 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -371,6 +376,17 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   按「`#[cfg(test)]` 行范围」切测试区间的脚本看不到它，会把
   `discover/helpers.rs` 的 6 个 `.unwrap()` 误算成生产危险构造。**模块级门控必须
   先扫 `mod` 声明行**（本仓 `fs_case`、`discover`、`artist_match` 均有此形）。
+- **门禁脚本自己的「测试区」判定修过两处（2026-12-05，`_cfg_implies_test` /
+  `_test_gated_item_end`）**：① `#[cfg(test)]` 后面不是 `mod` 的条目（测试专用
+  `fn` / `use` / `#[global_allocator]`）会向前扫到下一个 `mod` 行，把中间的生产
+  代码整段当测试吞掉——20 个文件共 4,768 行（`audio_engine.rs` 1,339、
+  `main.rs` 1,200、`equalizer.rs` 580）此前对「剥离测试块」类规则不可见；补上
+  之后门禁仍全绿，洞里没有藏着违例。② 模块级测试文件（`#[cfg(test)] mod x;`
+  声明的子模块）此前只靠文件名认，本次补上按声明识别；它的首版沿用「条件里含
+  `test`」的旧正则，会把 `#[cfg(not(test))] pub mod` 也当成测试声明、让
+  `mimalloc_stats.rs` 这类生产文件被豁免——提交前打印识别结果时抓到，改成 cfg
+  条件三值求值（`test` 关掉时必为假才算测试门控）。写临时审计脚本时直接复用
+  这两个函数，不要再手写切分区间的正则。
 - **`queue.rs:74 usize::from(cfg!(feature = "online_sources"))` 是值门控**，
   `--no-default-features` 时存活为 0，保证 `serialize_struct` 的字段计数与
   `serialize_field` 调用次数在两种 cfg 下都对齐。单进程测试覆盖不了这种组合
@@ -520,16 +536,19 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 ### 模块依赖图（2026-12 实测，规则 13 的基线）
 
 用 `crate::a::b` 引用图对每个 crate 做 SCC（强连通分量）扫描，节点 = `src` 下的
-一/二级模块。实测（剥离 `#[cfg(test)]` 块之后）：
+一/二级模块。实测（剥离 `#[cfg(test)]` 块、剔除测试文件之后；`python tools/check_architecture.py --graph` 一条命令复算，2026-12-05）：
 
 | crate | 节点 | 边 | 生产环 |
 |---|---|---|---|
-| meliora-core | 43 | 39 | 0（修复前 1） |
+| meliora-core | 43 | 36 | 0（修复前 1） |
 | meliora-settings | 6 | 0 | 0 |
-| meliora-library | 22 | 29 | 0（`testing` 节点豁免） |
-| meliora-playback | 13 | 2 | 0 |
-| meliora-ui-core | 50 | 41 | 0 |
+| meliora-library | 18 | 14 | 0（`testing` 节点豁免） |
+| meliora-playback | 12 | 2 | 0 |
+| meliora-ui-core | 51 | 40 | 0 |
 
+- **数字以 `--graph` 为准**：首版（`40860dc`）登记的 core 39 边 / library 29 边，在
+  同一提交上用规则自身逻辑复算不出（37 / 18，其余三行吻合），2026-12-05 已更正；
+  此后的增减来自新增模块（`components::drag_push_gate`）与测试文件不再进图。
 - **修掉的唯一真环**：`media::audio_cache ↔ media::http_source`。音频缓存要用
   进程级共用 HTTP client（原先住在 `http_source`），而 `http_source` 的整曲缓存
   回调又指向 `audio_cache`。client 与其访问器已提到 `crates/meliora-core/src/media.rs`

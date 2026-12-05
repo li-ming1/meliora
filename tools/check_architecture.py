@@ -572,7 +572,81 @@ _COMMENT_OR_STRING = re.compile(
     r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.DOTALL
 )
 _CRATE_REF = re.compile(r"\bcrate::([A-Za-z_][A-Za-z0-9_]*)(?:::([A-Za-z_][A-Za-z0-9_]*))?")
-_CFG_TEST_MOD = re.compile(r"^\s*#\[cfg\(.*\btest\b.*\)\]\s*$")
+_MOD_HEAD = re.compile(
+    r"^\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*(\{|;)"
+)
+# 开头是这些关键字的条目，边界才界定得可靠（`;` 或按花括号配对）
+_ITEM_HEAD = re.compile(
+    r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:async\s+|unsafe\s+|extern\s+\"[^\"]*\"\s+)*"
+    r"(?:mod|fn|impl|struct|enum|union|trait|use|static|const|type|macro_rules!)\b"
+)
+_CFG_TOKEN = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_.]*|[(),=!])')
+
+
+def _cfg_eval(tokens: list[str], pos: list[int]):
+    """cfg 条件的三值求值（按 `test = 假`）：其余谓词（feature / target_os / …）一律「未知」。
+
+    返回 `True` / `False` / `None`（未知）。`all` 有一个假即假，`any` 有一个真即真，
+    其余含未知则未知。token 流不完整时抛 `IndexError`，由调用方按生产处理。
+    """
+    token = tokens[pos[0]]
+    pos[0] += 1
+    if token == "(":
+        value = _cfg_eval(tokens, pos)
+        pos[0] += 1  # 跳过 ")"
+        return value
+    if (
+        token in ("not", "any", "all")
+        and pos[0] < len(tokens)
+        and tokens[pos[0]] == "("
+    ):
+        pos[0] += 1
+        args = []
+        while True:
+            args.append(_cfg_eval(tokens, pos))
+            if pos[0] >= len(tokens) or tokens[pos[0]] != ",":
+                pos[0] += 1  # 跳过 ")"
+                break
+            pos[0] += 1
+        if token == "not":
+            return None if args[0] is None else not args[0]
+        if token == "all":
+            if any(arg is False for arg in args):
+                return False
+            return None if None in args else True
+        if any(arg is True for arg in args):
+            return True
+        return None if None in args else False
+    # 原子：`name = "value"` / `name != "value"` 一律未知，裸 `test` 为假，其余裸谓词未知
+    if pos[0] < len(tokens) and tokens[pos[0]] in ("=", "!"):
+        pos[0] += 2
+        return None
+    return False if token == "test" else None
+
+
+def _cfg_implies_test(line: str) -> bool:
+    """这一行的 `#[cfg(..)]` 是否**蕴含** `test`——test 关掉时整条条件必为假。
+
+    不能用「条件里含 test」判断：`not(test)`、`any(feature = "online", not(test))`
+    都是生产代码，`any(test, ..)` 在 test 关掉时也仍可能成立。解析不了的条件按
+    生产处理（不豁免）。只认单行写法的属性。
+    """
+    match = re.match(r"^\s*#\[cfg\((.*)\)\]\s*$", line)
+    if not match:
+        return False
+    text = match.group(1).strip()
+    tokens: list[str] = []
+    position = 0
+    while position < len(text):
+        found = _CFG_TOKEN.match(text, position)
+        if found is None:
+            return False
+        tokens.append(found.group(1))
+        position = found.end()
+    try:
+        return _cfg_eval(tokens, [0]) is False
+    except IndexError:
+        return False
 
 
 def _strip_comments_and_strings(src: str) -> str:
@@ -581,29 +655,75 @@ def _strip_comments_and_strings(src: str) -> str:
     )
 
 
+def _after_attributes(lines: list[str], index: int) -> int:
+    """`lines[index]` 是属性时，返回其后第一条目行的行号（属性之间可能还夹着别的属性或文档注释）。"""
+    follow = index + 1
+    while follow < len(lines) and lines[follow].lstrip().startswith(("#[", "///")):
+        follow += 1
+    return follow
+
+
+def _test_gated_mod(
+    lines: list[str], index: int
+) -> tuple[int, str, str] | None:
+    """`lines[index]` 是纯测试门控的 `#[cfg]` 时，返回其后 `mod` 声明的 `(行号, 模块名, "{" 或 ";")`。"""
+    follow = _after_attributes(lines, index)
+    head = _MOD_HEAD.match(lines[follow]) if follow < len(lines) else None
+    return (follow, head.group(1), head.group(2)) if head else None
+
+
+def _block_end(bare: list[str], start: int) -> int:
+    """从 `start` 行按花括号配对找到块尾行号；`bare` 须已剥掉注释与字面量。"""
+    depth = 0
+    for k in range(start, len(bare)):
+        depth += bare[k].count("{") - bare[k].count("}")
+        if depth <= 0:
+            return k
+    return len(bare) - 1
+
+
+def _test_gated_item_end(bare: list[str], lines: list[str], index: int) -> int | None:
+    """`lines[index]` 是纯测试门控的属性时，返回它所标注条目的末行号。
+
+    只界定开头是条目关键字的项（`fn` / `use` / `impl` / `static` / `mod` / …）：在圆括号
+    深度为 0 处先遇到 `;` 即到此为止，先遇到 `{` 即按花括号配对到块尾。其余形态
+    （结构体字段、match 分支上的门控）边界不可靠，返回 `None`，调用方按生产行保留。
+    """
+    start = _after_attributes(lines, index)
+    if start >= len(lines) or not _ITEM_HEAD.match(lines[start]):
+        return None
+    paren = 0
+    for k in range(start, len(bare)):
+        for ch in bare[k]:
+            if ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren -= 1
+            elif paren <= 0 and ch == ";":
+                return k
+            elif paren <= 0 and ch == "{":
+                return _block_end(bare, k)
+    return len(bare) - 1
+
+
 def _production_line_numbers(lines: list[str]) -> list[int]:
-    """`#[cfg(test)] mod x { .. }` 整块之外的原始行号。
+    """纯测试门控的条目之外的原始行号。
 
     测试里的反向引用与夹具不算生产代码。返回行号而不是文本，是为了让需要报
-    「第几行」的规则在剥掉测试块之后仍指向原文件的位置。
+    「第几行」的规则在剥掉测试块之后仍指向原文件的位置。门控条件由
+    `_cfg_implies_test` 判定（`#[cfg(not(test))]` 是生产代码）；声明式
+    （`#[cfg(test)] mod x;`）的子模块文件本身由 `_cfg_test_module_files` 识别。
     """
+    bare = _strip_comments_and_strings("\n".join(lines)).split("\n")
     kept: list[int] = []
     i = 0
     while i < len(lines):
-        if _CFG_TEST_MOD.match(lines[i]):
-            j = i + 1
-            while j < len(lines) and not lines[j].strip().startswith("mod "):
-                j += 1
-            if j < len(lines):
-                depth = 0
-                k = j
-                while k < len(lines):
-                    depth += lines[k].count("{") - lines[k].count("}")
-                    if depth <= 0:
-                        break
-                    k += 1
-                i = k + 1
-                continue
+        end = (
+            _test_gated_item_end(bare, lines, i) if _cfg_implies_test(lines[i]) else None
+        )
+        if end is not None:
+            i = end + 1
+            continue
         kept.append(i)
         i += 1
     return kept
@@ -613,6 +733,52 @@ def _drop_cfg_test_blocks(src: str) -> str:
     """丢掉 `#[cfg(test)] mod tests { .. }` 这类整块：测试里的反向引用不是生产环。"""
     lines = src.splitlines()
     return "\n".join(lines[i] for i in _production_line_numbers(lines))
+
+
+def _module_file_candidates(parent: pathlib.Path, name: str) -> list[str]:
+    """`mod name;` 在 2018+ 版式下的落点：根文件（`lib.rs` / `main.rs` / `mod.rs`）找同目录，
+    其余文件只找自己的同名子目录。平铺与目录形式都算，存在即命中。"""
+    directory = parent.parent
+    if parent.stem in ("lib", "main", "mod"):
+        files = [directory / f"{name}.rs", directory / name / "mod.rs"]
+    else:
+        nested = directory / parent.stem
+        files = [nested / f"{name}.rs", nested / name / "mod.rs"]
+    return [path.relative_to(ROOT).as_posix() for path in files if path.is_file()]
+
+
+def _cfg_test_module_files() -> set[str]:
+    """被纯测试门控的 `mod x;` 声明的子模块文件——按文件名规则看是生产文件，实际只进测试构建。
+
+    本仓的 `scan/discover.rs` 的 `helpers`、`src/main.rs` 的 `test_support`、各 `*_bench`
+    等都是这种模块级门控。门控条件经 `_cfg_implies_test` 判定，`#[cfg(not(test))] pub mod`
+    这种「生产专用」声明不算。按 `#[cfg(test)]` 行范围切测试区间的脚本看不到它们
+    （GOVERNANCE §3「审计方法陷阱」）；这里按声明直接认出来，供各规则当测试文件处理。
+    """
+    declared: set[str] = set()
+    for path, text in rust_files(SRC, CRATES):
+        lines = text.split("\n")
+        for index, line in enumerate(lines):
+            if not _cfg_implies_test(line):
+                continue
+            head = _test_gated_mod(lines, index)
+            if head and head[2] == ";":
+                declared.update(_module_file_candidates(path, head[1]))
+    return declared
+
+
+_CFG_TEST_MODULE_FILES: set[str] | None = None
+
+
+def _is_test_file(rel: str) -> bool:
+    global _CFG_TEST_MODULE_FILES
+    if _CFG_TEST_MODULE_FILES is None:
+        _CFG_TEST_MODULE_FILES = _cfg_test_module_files()
+    return (
+        rel.endswith("/tests.rs")
+        or "/tests/" in rel
+        or rel in _CFG_TEST_MODULE_FILES
+    )
 
 
 def _module_node(path: pathlib.Path) -> str | None:
@@ -629,6 +795,49 @@ def _module_node(path: pathlib.Path) -> str | None:
     return segs[0]
 
 
+def _module_graph(crate_dir: pathlib.Path) -> tuple[set[str], dict[str, set[str]]]:
+    """一个 member 的模块级依赖图：节点 = `src` 下的一/二级模块，边 = 生产代码里去重后的 `crate::` 引用。
+
+    根 bin 不在此列（`ui::app` 是组装根，星形引用是设计）。测试文件（含模块级
+    `#[cfg(test)] mod x;` 声明的子模块）与 `vendor/` 不进图；`testing` 这类测试域入口
+    留作节点但不出边（`_CYCLE_EXEMPT_NODES`）。
+    """
+    src = crate_dir / "src"
+    files = [
+        p
+        for p in src.rglob("*.rs")
+        if "vendor" not in p.parts
+        and not _is_test_file(p.relative_to(ROOT).as_posix())
+    ]
+    nodes = {n for n in (_module_node(p) for p in files) if n}
+    edges: dict[str, set[str]] = {}
+    for path in files:
+        me = _module_node(path)
+        if me is None or me in _CYCLE_EXEMPT_NODES:
+            continue
+        text = _drop_cfg_test_blocks(
+            _strip_comments_and_strings(path.read_text(encoding="utf-8"))
+        )
+        for m in _CRATE_REF.finditer(text):
+            first, second = m.group(1), m.group(2)
+            for candidate in (f"{first}::{second}" if second else None, first):
+                if candidate and candidate in nodes and candidate != me:
+                    if candidate in _CYCLE_EXEMPT_NODES:
+                        break
+                    edges.setdefault(me, set()).add(candidate)
+                    break
+    return nodes, edges
+
+
+def print_module_graph() -> None:
+    """`--graph`：打印各 member 的模块图规模——GOVERNANCE §3「模块依赖图」表由这条命令刷新。"""
+    for crate_dir in sorted((ROOT / "crates").iterdir()):
+        if not (crate_dir / "src").is_dir():
+            continue
+        nodes, edges = _module_graph(crate_dir)
+        print(f"{crate_dir.name}\t{len(nodes)} 节点\t{sum(len(v) for v in edges.values())} 边")
+
+
 def check_module_cycles() -> None:
     """member 内部的模块级依赖不得成环（`crate::a::b` 引用图）。
 
@@ -637,34 +846,12 @@ def check_module_cycles() -> None:
     `media::audio_cache ↔ media::http_source`（前者要共用 HTTP client，后者的
     整曲缓存回调回去），把 client 提到 `media` 根后消失；其余报告项全是
     `#[cfg(test)]` 块里的测试反向引用，已由剥离步骤排除。
-    扫描器只看 member（根 bin 的 `ui::app` 是组装根，星形引用是设计）。
+    图由 `_module_graph` 构造（`--graph` 打印同一份图的规模）。
     """
     for crate_dir in sorted((ROOT / "crates").iterdir()):
-        src = crate_dir / "src"
-        if not src.is_dir():
+        if not (crate_dir / "src").is_dir():
             continue
-        files = [
-            p
-            for p in src.rglob("*.rs")
-            if "vendor" not in p.parts and "tests" not in p.parts
-        ]
-        nodes = {n for n in (_module_node(p) for p in files) if n}
-        edges: dict[str, set[str]] = {}
-        for path in files:
-            me = _module_node(path)
-            if me is None or me in _CYCLE_EXEMPT_NODES:
-                continue
-            text = _drop_cfg_test_blocks(
-                _strip_comments_and_strings(path.read_text(encoding="utf-8"))
-            )
-            for m in _CRATE_REF.finditer(text):
-                first, second = m.group(1), m.group(2)
-                for candidate in (f"{first}::{second}" if second else None, first):
-                    if candidate and candidate in nodes and candidate != me:
-                        if candidate in _CYCLE_EXEMPT_NODES:
-                            break
-                        edges.setdefault(me, set()).add(candidate)
-                        break
+        _, edges = _module_graph(crate_dir)
 
         # Tarjan（迭代式，避免深递归爆栈）。
         index: dict[str, int] = {}
@@ -838,15 +1025,13 @@ def check_font_families() -> None:
 
 # ---------------------------------------------------------------- 规则 18：模块文档
 
+# 「哪些文件/行算测试代码」的判定统一在规则 13 小节（`_is_test_file` /
+# `_production_line_numbers`），本规则与规则 20/21 共用同一份定义。
+
 # 大文件是读者（人也是 agent）进入一个子系统时的第一站。没有 `//!` 模块文档的文件只能靠
 # 通读实现推断职责——这正是「深模块」的反面：接口就是文件本身，而它没有描述。
 MODULE_DOC_LINE_THRESHOLD = 500
 MODULE_DOC_WINDOW = 40
-
-
-def _is_test_file(rel: str) -> bool:
-    return rel.endswith("/tests.rs") or "/tests/" in rel
-
 
 def check_module_docs() -> None:
     """生产 `.rs` 文件 ≥500 行必须在开头（前 40 行）有 `//!` 模块文档。
@@ -854,8 +1039,8 @@ def check_module_docs() -> None:
     缘由：2026-12-04 普查发现 27 个 ≥500 行文件完全没有模块文档，读者/agent 只能通读
     实现才知道它是什么、契约在哪。文档头是**最便宜的深模块接口**：职责、不变量、实测
     数字与「不要动」都写在水面上。阈值 500 是刻意的——小文件靠名字与类型自解释，大文件
-    不行；当前全部合规，新增大文件不写文档即红。测试文件（`tests.rs` / `tests/`）例外：
-    它们的接口是测试名。
+    不行；当前全部合规，新增大文件不写文档即红。测试文件例外（`tests.rs` / `tests/` 与
+    模块级 `#[cfg(test)] mod x;` 声明的子模块，判定见 `_is_test_file`）：它们的接口是测试名。
     """
     for path, text in rust_files(SRC, CRATES):
         rel = path.relative_to(ROOT).as_posix()
@@ -1078,6 +1263,9 @@ def main() -> int:
     # 固定 UTF-8 输出才能让 agent 与 CI 都直接看懂失败原因。
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if sys.argv[1:] == ["--graph"]:
+        print_module_graph()
+        return 0
     for rule in RULES:
         rule()
     if failures:
