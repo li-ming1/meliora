@@ -398,6 +398,17 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   它们是「同一种交互在两个兄弟视图上」而非同一职责的分叉，Deletion Test 同样判定
   保留。边界：若将来第三份出现，说明它是个真组件，那时再抽（拖动推送合并正是
   出现第三份后按这条边界抽成了 `components/drag_push_gate.rs`）。
+- **同名函数家族扫过一次（2026-12-05，克隆检测的补充镜头——抓的是「已经互相漂移的
+  兄弟实现」，拖动推送合并那三份就不是逐字相同的）**：同名 `fn` 出现在 ≥3 个文件
+  的共 122 组，去掉 trait 实现（设备/媒体 provider 的 `play`/`pause`/`open`…、
+  `HasLikedState` 的 `is_liked`/`set_liked`、表格的 `get_table_key`）、平台壳
+  （controllers ×3、tray ×2）、链式构造器（`style`/`id`/`label`）与转发链
+  （interface → thread → queue_manager 的 `jump`/`move_items`/`undo`…）后没有第三份
+  手写实现。看过的几组都不立项：`compute_follow_target`（三个视图各自的落点几何，
+  动画器共用 `scroll_follow::SmoothScrollFollow`）；`toggle_like`（`kugou_playlists`
+  与 `kugou_ranks` 两份，差异是有意的——前者多一个 `unliked` 集合，服务「我喜欢的」
+  歌单的乐观取消；结果监视器已共用 `kugou_view_common::spawn_like_watcher`）；
+  `create_test_dir`（四个测试模块各一行、只差前缀）。
 - **`panic!` 6 处全是 fail-fast 意图**：`lookup_table.rs:13` 重复注册、
   `playback_bridge.rs:34` 双启、`library.rs:304-306` 穷尽臂、
   `command_palette.rs:289` 未知 action（`assets/commands.json` 是 `include_str!`
