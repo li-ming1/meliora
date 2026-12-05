@@ -2115,6 +2115,10 @@ async fn get_album_id_prefers_anchor_then_matching_override() {
     assert_eq!(pick(&mut conn, Some("X"), Some(untagged)).await, untagged);
     // 无 tag（绑 `NULL`）：匹配 override 为空的行，与写侧 COALESCE 同口径
     assert_eq!(pick(&mut conn, None, None).await, untagged);
+    // tag 与两行都不匹配：前两个键全部并列，落到 `id ASC` 的确定性兜底
+    assert_eq!(pick(&mut conn, Some("Nobody"), None).await, untagged);
+    // 锚定 id 不在候选集：不能因此不选（否则 `fetch_one` 直接 RowNotFound）
+    assert_eq!(pick(&mut conn, Some("X"), Some(999)).await, tagged);
 }
 
 /// 分裂的两行（`''` 与 `'X'`）并存时，把展示名写到已锚定那行不能撞唯一索引。
