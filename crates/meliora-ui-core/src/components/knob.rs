@@ -1,9 +1,9 @@
 //! 旋钮组件（均衡器增益等参数用）：几何常量定死了尺寸链（`WIDTH`/`DIAMETER`/`READOUT_OFFSET`
 //! 都从彼此算），改一个会连带整体高度。
 //!
-//! 交互三路共用一套取值：垂直拖拽 `DRAG_PIXELS`（200px）走满量程、拖拽时按
-//! `DRAG_PUSH_INTERVAL`（33ms）推值而不是每帧推（否则回调频率跟帧率绑死）、按住 Shift 变
-//! `SHIFT_SCALE`（0.1×）细调、滚轮按 `SCROLL_STEP`（0.01）步进。
+//! 交互三路共用一套取值：垂直拖拽 `DRAG_PIXELS`（200px）走满量程、拖拽时经
+//! `DragPushGate` 按 `DRAG_PUSH_INTERVAL`（33ms）合并推值而不是每帧推（否则回调频率
+//! 跟帧率绑死）、按住 Shift 变 `SHIFT_SCALE`（0.1×）细调、滚轮按 `SCROLL_STEP`（0.01）步进。
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -15,7 +15,13 @@ use gpui::*;
 use palette::IntoColor;
 use tracing::error;
 
-use crate::{components::textbox::Textbox, theme::Theme};
+use crate::{
+    components::{
+        drag_push_gate::{DRAG_PUSH_INTERVAL, DragPushGate},
+        textbox::Textbox,
+    },
+    theme::Theme,
+};
 
 type ChangeHandler = dyn FnMut(f32, &mut App);
 type ValueFormatter = dyn Fn(f32) -> SharedString;
@@ -34,9 +40,6 @@ const DRAG_PIXELS: f32 = 200.0;
 /// 按住 shift 时施加到拖动/滚动位移上的微调倍率。
 const SHIFT_SCALE: f32 = 0.1;
 const SCROLL_STEP: f32 = 0.01;
-/// 拖动向下游推送新值的频率：鼠标移动以 125-1000 Hz 到达，而每次推送都会重跑整条频段编辑链
-/// （EQ DSP 通道、补偿网格、曲线重采样、视图重绘）。
-const DRAG_PUSH_INTERVAL: Duration = Duration::from_millis(33);
 /// 轨道弧、数值弧与位置刻线的线宽。
 const ARC_STROKE_WIDTH: f32 = 2.5;
 const TICK_STROKE_WIDTH: f32 = 2.0;
@@ -294,8 +297,8 @@ impl IntoElement for Knob {
 #[derive(Default)]
 struct KnobState {
     drag: Option<(Pixels, f32, bool)>,
-    /// 上一次拖动向下游推送的值，供推送合并使用。
-    drag_emitted: Option<(Instant, f32)>,
+    /// 拖动推送的合并闸（到点且值有变才推、松手补尾；规则见 `drag_push_gate`）。
+    drag_push: DragPushGate<f32>,
     textbox: Option<Entity<Textbox>>,
     parse_error: Option<Instant>,
     refocus: bool,
@@ -622,7 +625,7 @@ impl Element for Knob {
                                 }
                             }
                             state.drag = Some((ev.position.y, position, ev.modifiers.shift));
-                            state.drag_emitted = None;
+                            state.drag_push.reset();
                         }
                         MouseButton::Right => {
                             if let Some(default) = default_value {
@@ -661,20 +664,14 @@ impl Element for Knob {
                     };
                     let position =
                         drag_position(start_position, start_y, ev.position.y, drag_scale(shift));
-                    // 把推送合并到 ~30 Hz 并跳过重复值：每次推送都会重跑频段编辑链
-                    // 并重绘视图
-                    let now = Instant::now();
-                    let (due, unchanged) = {
-                        let state = state.borrow();
-                        (
-                            state
-                                .drag_emitted
-                                .is_none_or(|(at, _)| now.duration_since(at) >= DRAG_PUSH_INTERVAL),
-                            state.drag_emitted.is_some_and(|(_, v)| v == position),
-                        )
-                    };
-                    if due && !unchanged {
-                        state.borrow_mut().drag_emitted = Some((now, position));
+                    // 合并到 ~30 Hz 并跳过重复值（规则在 DragPushGate）：每次推送都会
+                    // 重跑频段编辑链并重绘视图。出了状态借用再调回调。
+                    let push = state.borrow_mut().drag_push.admit(
+                        Instant::now(),
+                        DRAG_PUSH_INTERVAL,
+                        &position,
+                    );
+                    if push {
                         (on_change.borrow_mut())(position, cx);
                     }
                 });
@@ -688,9 +685,8 @@ impl Element for Knob {
                         return;
                     }
                     // 拖动结束，把尾部补一次：推送间隔内的最后一次移动被合并掉了，
-                    // 所以要发出松开时的位置，
-                    // 除非它已经等于上次推送的值
-                    let flush = {
+                    // 所以要发出松开时的位置——闸只在「这次拖动推过、且尾值不同」时放行
+                    let (flush, position) = {
                         let mut state = state.borrow_mut();
                         let Some((start_y, start_position, start_shift)) = state.drag else {
                             return;
@@ -702,14 +698,10 @@ impl Element for Knob {
                             ev.position.y,
                             drag_scale(start_shift),
                         );
-                        if state.drag_emitted.is_some_and(|(_, v)| v != position) {
-                            state.drag_emitted = Some((Instant::now(), position));
-                            Some(position)
-                        } else {
-                            None
-                        }
+                        let flush = state.drag_push.flush(Instant::now(), &position);
+                        (flush, position)
                     };
-                    if let Some(position) = flush {
+                    if flush {
                         (on_change.borrow_mut())(position, cx);
                     }
                 });

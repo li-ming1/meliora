@@ -15,13 +15,14 @@ use crate::ui::storage::{DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WID
 use crate::ui::{
     components::{
         context::context,
+        drag_push_gate::DRAG_PUSH_INTERVAL,
         icons::{
             LYRICS, MAXIMIZE, MENU, MICROPHONE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, REPEAT,
             REPEAT_OFF, REPEAT_ONCE, SHUFFLE, icon,
         },
         menu::{menu, menu_check_item, menu_item},
         resizable::{ResizeEdge, resizable},
-        slider::{SLIDER_CHANGE_INTERVAL, slider},
+        slider::slider,
         tooltip::{build_tooltip, tooltip_container},
         transition::{HoverTransition, TransitionExt},
     },
@@ -577,7 +578,7 @@ impl Render for Scrubber {
                     .rounded(px(theme.radius_sm))
                     .id("scrubber-back")
                     .time_preview(duration_ms)
-                    .change_interval(SLIDER_CHANGE_INTERVAL)
+                    .change_interval(DRAG_PUSH_INTERVAL)
                     .value(if duration_ms > 0 {
                         position_ms as f32 / duration_ms as f32
                     } else {
@@ -723,7 +724,7 @@ impl Render for SecondaryControls {
                                 .mt(px(11.0))
                                 .rounded(px(theme.radius_sm))
                                 .id("volume")
-                                .change_interval(SLIDER_CHANGE_INTERVAL)
+                                .change_interval(DRAG_PUSH_INTERVAL)
                                 .value(volume as f32)
                                 .on_double_click(|_, cx| {
                                     cx.global::<PlaybackInterface>().set_volume(1.0);

@@ -445,7 +445,7 @@
   },
   "DESKTOP_LYRICS": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:805",
+    "definedIn": "src/ui/controls.rs:806",
     "plural": false,
     "description": null
   },
@@ -655,25 +655,25 @@
   },
   "IMMERSIVE_BACK_TO_POSTER_WALL": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:2022",
+    "definedIn": "src/ui/immersive.rs:2023",
     "plural": false,
     "description": null
   },
   "IMMERSIVE_ENTER": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:813",
+    "definedIn": "src/ui/controls.rs:814",
     "plural": false,
     "description": null
   },
   "IMMERSIVE_EXIT": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1351",
+    "definedIn": "src/ui/immersive.rs:1352",
     "plural": false,
     "description": null
   },
   "IMMERSIVE_QUEUE_EMPTY": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1034",
+    "definedIn": "src/ui/immersive.rs:1035",
     "plural": false,
     "description": null
   },
@@ -1279,7 +1279,7 @@
   },
   "MUTE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:709",
+    "definedIn": "src/ui/controls.rs:710",
     "plural": false,
     "description": null
   },
@@ -1291,7 +1291,7 @@
   },
   "NEXT_TRACK": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:355",
+    "definedIn": "src/ui/controls.rs:356",
     "plural": false,
     "description": null
   },
@@ -1339,13 +1339,13 @@
   },
   "PAUSE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:315",
+    "definedIn": "src/ui/controls.rs:316",
     "plural": false,
     "description": null
   },
   "PLAY": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:323",
+    "definedIn": "src/ui/controls.rs:324",
     "plural": false,
     "description": null
   },
@@ -1537,13 +1537,13 @@
   },
   "POSTER_NOW_PLAYING": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1164",
+    "definedIn": "src/ui/immersive.rs:1165",
     "plural": false,
     "description": null
   },
   "PREVIOUS_TRACK": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:282",
+    "definedIn": "src/ui/controls.rs:283",
     "plural": false,
     "description": null
   },
@@ -1621,19 +1621,19 @@
   },
   "REPEAT": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:434",
+    "definedIn": "src/ui/controls.rs:435",
     "plural": false,
     "description": null
   },
   "REPEAT_OFF": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:424",
+    "definedIn": "src/ui/controls.rs:425",
     "plural": false,
     "description": null
   },
   "REPEAT_ONE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:443",
+    "definedIn": "src/ui/controls.rs:444",
     "plural": false,
     "description": null
   },
@@ -1951,7 +1951,7 @@
   },
   "SHUFFLE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:270",
+    "definedIn": "src/ui/controls.rs:271",
     "plural": false,
     "description": null
   },
@@ -2173,19 +2173,19 @@
   },
   "STOP_AFTER_CURRENT_TOOLTIP": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:336",
+    "definedIn": "src/ui/controls.rs:337",
     "plural": false,
     "description": null
   },
   "STOP_REPEATING": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:402",
+    "definedIn": "src/ui/controls.rs:403",
     "plural": false,
     "description": null
   },
   "STOP_SHUFFLING": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:269",
+    "definedIn": "src/ui/controls.rs:270",
     "plural": false,
     "description": null
   },
@@ -2353,7 +2353,7 @@
   },
   "UNMUTE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:706",
+    "definedIn": "src/ui/controls.rs:707",
     "plural": false,
     "description": null
   },

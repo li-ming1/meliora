@@ -110,9 +110,9 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
 - **健基线**（1.100.1）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
-  = **869 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 实测；Idle + 2 核下编译 18 分钟）。
-  较 864 的 +5：`meliora_core::env` 非 UTF-8 口径 1、`strip_verbatim_prefix_path` 三条、
-  专辑展示名守卫 1。
+  = **878 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 实测；Idle + 2 核下编译 16–22 分钟）。
+  较 864 的 +14：`meliora_core::env` 非 UTF-8 口径 1、`strip_verbatim_prefix_path` 三条、
+  专辑展示名守卫 1、拖动推送合并闸 9（`meliora-ui-core` 111 → 120）。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-04 现状）：
   `font-subset-check`（字形子集完整）/ `architecture-gate`（21 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面）。
@@ -189,6 +189,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 「结构守卫」只是书面约定 | `RefreshContext` 事故之后没有任何东西拦住下一个同型 struct | **done** 门禁 `cfg-field-guard`（判据见 §1「结构守卫」） |
 | — | 生产代码零裸锁 unwrap 只靠人工扫描 | §3「锁毒化策略全仓唯一」是 2026-12-04 扫出来的结论，没有防回归 | **done** 门禁 `no-lock-unwrap`（剥离 `cfg(test)` 块后的生产面） |
 | — | 台账 27 处日期标注超前 1~2 天 | 标 12-05/12-06 的工作实际 12-04 提交、标 12-04 的 12-03 提交（`git blame` 逐行核对），其中 7 处是未来日期——「每行必须可验证」失效，AGENTS.md 靠日期判定契约取代顺序 | **done** `c2de898`（按 blame 追平）+ 门禁 `no-future-dates` |
+| — | 拖动推送合并有三份实现，且已经互相漂移 | `knob.rs`、`equalizer/graph.rs`、`slider.rs` 各写一套「合并到约 30 Hz + 去重 + 松手补尾」：常量两份同名同值（`DRAG_PUSH_INTERVAL`），滑条另有一份 `SLIDER_CHANGE_INTERVAL`；规则三样——旋钮是「到点且值变才推、推过且尾值不同才补」，频段图是「松手先清账再无条件补发」（每次拖动结束白跑一遍 DSP 链），滑条是「只按时间节流、不按值去重，松手无条件补发」（同像素内抖动照发播放命令） | **done**：抽 `crates/meliora-ui-core/src/components/drag_push_gate.rs` 的 `DragPushGate<T>`（闸只持状态，时间与间隔由调用方每次传入；9 条单测含 LCG 模型对照与非 `Copy` 载荷），三处改走它，常量归一为 `DRAG_PUSH_INTERVAL`。旋钮语义逐位不变；频段图与滑条获得值去重与尾值去重。滑条的 `change_interval` 仍是逐帧属性——间隔没有存进按 `id` 键控的拖动状态（那会把首帧取值冻住）。按 §3「同族重复出现第三份即真组件」的既有边界立项 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -379,7 +380,8 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   `toggle_row` about:90↔interface:107，0.85）**：与 `finish_drag_move` 同形——
   抽公共函数需要 `&mut Context<Self>` 泛型加回调 fn 指针，签名比两份 10-19 行更难读；
   它们是「同一种交互在两个兄弟视图上」而非同一职责的分叉，Deletion Test 同样判定
-  保留。边界：若将来第三份出现，说明它是个真组件，那时再抽。
+  保留。边界：若将来第三份出现，说明它是个真组件，那时再抽（拖动推送合并正是
+  出现第三份后按这条边界抽成了 `components/drag_push_gate.rs`）。
 - **`panic!` 6 处全是 fail-fast 意图**：`lookup_table.rs:13` 重复注册、
   `playback_bridge.rs:34` 双启、`library.rs:304-306` 穷尽臂、
   `command_palette.rs:289` 未知 action（`assets/commands.json` 是 `include_str!`
@@ -591,6 +593,15 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 「规则不得需要 allowlist」门槛。若将来某对同名常量真的漂移，重新跑上面的
 分组脚本即可（两分钟）。
 
+**反向（同值异名）2026-12-05 扫过一次**：按「语义后缀 + 类型 + 取值」给全库常量
+分组（后缀取 DEBOUNCE/TIMEOUT/DELAY/INTERVAL/CAP/MAX/MIN/LIMIT/RETRY/PERIOD/
+TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 组。其中 9 组
+是不同概念的巧合取值，不动：音频缓存与图片缓存的最大年龄（各 30 天）、会话持久化
+与设置落盘的防抖（各 500ms）、四对互不相关的超时（15s/30s/5s）、两对 30s 轮询、
+两对容量（16/200）、两对 TTL（30 分钟）。唯一真重复是 33ms 的拖动推送间隔，已收敛为
+`DRAG_PUSH_INTERVAL`（§2）。**不要把这 9 组「统一成一个常量」**——取值相同不代表
+概念相同。
+
 ## 6. 不变量台账（哪些「注释里的承诺」已经能被机器证伪）
 
 只收录**已落地为断言**的不变量；每条附反例形态，因为「写成一句话」不等于「能被证伪」。
@@ -611,6 +622,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | 剥 `\\?\` 前缀的字符串前端与 `Path` 前端对同一输入结果一致（含空串、恰好前缀、无尾反斜杠的 `UNC`） | `crates/meliora-core/src/paths.rs`（`strip_verbatim_prefix_variants_agree`） | 只改其中一个的 UNC 判定 ⇒ 折叠索引认为相同的两条路径，在资源管理器定位时走样；无错误无日志 |
 | 资源管理器定位不毁掉非 UTF-8 文件名 | `crates/meliora-core/src/paths.rs`（`strip_verbatim_prefix_path_preserves_non_utf8_units`） | 退回 `to_string_lossy` 再转 `PathBuf` ⇒ 解不出的单元变 U+FFFD，资源管理器去开一个不存在的文件（测试里对旧路做了反证断言） |
 | 专辑展示名同步不撞唯一索引：撞键即跳过、不冲突照旧生效 | `crates/meliora-library/src/scan/database/tests.rs`（`update_album_display_skips_override_owned_by_split_row`） | 去掉 `NOT EXISTS` 守卫 ⇒ `UNIQUE constraint failed` 经 `insert_album` 的 `?` 冒出 ⇒ 那首曲目每次扫描都写入失败（旧 SQL 的报错用 Python `sqlite3` 种库反证过） |
+| 拖动推送合并闸的三条规则：到点且值变才推、这次拖动推过且尾值不同才补、reset 清账——4000 步随机操作流下与按书面规则推演的模型逐条一致 | `crates/meliora-ui-core/src/components/drag_push_gate.rs`（`randomized_operations_match_the_written_rules`） | 改坏其一（flush 忘了要求「推过」、admit 忘了去重）⇒ 旋钮/频段图/滑条同时多推或少推一拍：多推 = 白跑 DSP 链与多余的播放命令，少推 = 松手后的最终值永远到不了配置 |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG（不引新依赖），失败可复现、不碰 `rand`。
@@ -674,6 +686,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | 导航与全局镜像 | `crates/meliora-ui-core/src/navigation.rs`、`crates/meliora-ui-core/src/models.rs` | 视图枚举与 `Models` 六域字段（新字段入所属域末尾） |
 | 碟号/碟面字母显示（黑胶编曲） | `crates/meliora-ui-core/src/util.rs` 的 `vinyl_side_label()` | 表单元格（`{side}{track}`）与曲目列表头（`Side {side}`）共用；1..=26 之外回退数字分支 |
 | 设计令牌 | `crates/meliora-ui-core/src/design.rs` | 颜色/间距/字号刻度（UI 里不要再写裸字面量） |
+| 拖动类控件向下游推值的合并（旋钮 / EQ 频段图 / 滑条） | `crates/meliora-ui-core/src/components/drag_push_gate.rs` 的 `DragPushGate<T>` + `DRAG_PUSH_INTERVAL` | 新增任何「鼠标拖动着推值」的控件一律走它；不要在控件里手写节流与补尾。闸只持状态，间隔每次决策时传入（逐帧属性不会被键控状态冻住）。调用约定：出了状态借用再调下游回调 |
 
 **公共基础设施**（跨域共用，住在 `meliora-core`）
 

@@ -53,13 +53,14 @@ use gpui::{
 use crate::ui::{
     app::Pool,
     components::{
+        drag_push_gate::DRAG_PUSH_INTERVAL,
         icons::{GRID, HEART_FILLED, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon},
         managed_image::{
             ImageCacheMode, ManagedImageKey, RENDER_CACHE_PRESSURE_KEEP, backdrop_cache_contains,
             backdrop_cache_shrink, backdrop_decode_allowed, managed_image, memory_pressure,
             render_cache_shrink,
         },
-        slider::{SLIDER_CHANGE_INTERVAL, slider},
+        slider::slider,
         tooltip::build_tooltip,
     },
     equalizer::spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
@@ -2198,7 +2199,7 @@ impl Render for ImmersiveView {
                             .h(px(5.0))
                             .rounded_full()
                             .time_preview(duration_ms)
-                            .change_interval(SLIDER_CHANGE_INTERVAL)
+                            .change_interval(DRAG_PUSH_INTERVAL)
                             .value(if duration_ms > 0 {
                                 (position_ms as f32 / duration_ms as f32).clamp(0.0, 1.0)
                             } else {

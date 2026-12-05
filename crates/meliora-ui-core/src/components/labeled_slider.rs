@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::{
-    components::slider::{SLIDER_CHANGE_INTERVAL, slider},
+    components::{drag_push_gate::DRAG_PUSH_INTERVAL, slider::slider},
     theme::Theme,
 };
 
@@ -106,7 +106,7 @@ impl RenderOnce for LabeledSlider {
             .rounded(px(theme.radius_sm))
             // 默认 1ms 档会让拖动期近乎每个鼠标事件都写设置模型 + notify +
             // 排保存；33ms 与其余滑条一致，并启用松手时的最终 flush
-            .change_interval(SLIDER_CHANGE_INTERVAL)
+            .change_interval(DRAG_PUSH_INTERVAL)
             .value(normalized);
         let slider = if let Some(on_change) = on_change {
             let on_change_click = on_change.clone();

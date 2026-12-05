@@ -1,10 +1,10 @@
 //! 滑杆组件：拖拽/点击/滚轮三路取值归一，`on_change` 是唯一改值回调。
 //!
 //! 拖动结束后填充条仍绘制被拖值 `ECHO_GRACE`（600ms），直到引擎回显落在目标 `ECHO_EPSILON`
-//! （0.5%）以内——不这样做，松手瞬间滑块会倒跳回旧位置。拖动期间发射上限默认
-//! `DEFAULT_CHANGE_INTERVAL`（1ms），播放命令类用法应改传 `SLIDER_CHANGE_INTERVAL`（33ms）：
-//! 不节流的话每次鼠标移动都会往播放通道发一条 SetVolume/跳转。`HITBOX_VERTICAL_PAD`（4px）
-//! 是细滑杆的命中容差。
+//! （0.5%）以内——不这样做，松手瞬间滑块会倒跳回旧位置。拖动期间的发射经 `DragPushGate`
+//! 合并：未设置 `change_interval` 时用 `DEFAULT_CHANGE_INTERVAL`（1ms），播放命令类用法应改传
+//! `DRAG_PUSH_INTERVAL`（33ms）：不节流的话每次鼠标移动都会往播放通道发一条 SetVolume/跳转。
+//! `HITBOX_VERTICAL_PAD`（4px）是细滑杆的命中容差。
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -14,7 +14,7 @@ use std::{
 use gpui::*;
 use palette::IntoColor;
 
-use crate::theme::Theme;
+use crate::{components::drag_push_gate::DragPushGate, theme::Theme};
 
 type ClickHandler = dyn FnMut(f32, &mut Window, &mut App);
 type DoubleClickHandler = dyn FnMut(&mut Window, &mut App);
@@ -24,7 +24,8 @@ type PreviewFormatter = dyn Fn(f32) -> SharedString;
 #[derive(Clone)]
 struct SliderDragState {
     dragging: bool,
-    last_emit: Instant,
+    /// 拖动发射的合并闸（规则见 `drag_push_gate`）；发射间隔是逐帧属性，每次决策时传入。
+    push_gate: DragPushGate<f32>,
     drag_value: f32,
     /// 拖动结束的时刻。在 prop（引擎回显）追上 `drag_value` 或这段宽限期过期之前，填充条继续
     /// 按 `drag_value` 绘制，因此回显缓慢的（在线）音源上滑块绝不会弹回过期位置。
@@ -37,7 +38,7 @@ impl SliderDragState {
     fn new() -> Self {
         Self {
             dragging: false,
-            last_emit: Instant::now(),
+            push_gate: DragPushGate::new(),
             drag_value: 0.0,
             released_at: None,
             hover_ratio: None,
@@ -52,9 +53,6 @@ const ECHO_GRACE: Duration = Duration::from_millis(600);
 const ECHO_EPSILON: f32 = 0.005;
 /// 未设置 `change_interval` 时使用的发射间隔：拖动期间每毫秒至多一次 `on_change`。
 const DEFAULT_CHANGE_INTERVAL: Duration = Duration::from_millis(1);
-/// 滑条变更事件的防抖：没有它，拖动期间的每次鼠标移动都会往播放通道发一条命令
-/// （SetVolume / 跳转定位）。
-pub const SLIDER_CHANGE_INTERVAL: Duration = Duration::from_millis(33);
 /// 进度条上下的命中区留白，于是光标偏离细轨道几个像素时拖动仍然有效。
 const HITBOX_VERTICAL_PAD: Pixels = px(4.0);
 
@@ -400,7 +398,10 @@ impl Element for Slider {
             drag_state_down.update(cx, |state, cx_state| {
                 state.dragging = true;
                 state.released_at = None;
-                state.last_emit = Instant::now();
+                // 按下这一发已经在上面直接发出：记进闸里，之后的移动按它计时与去重
+                let now = Instant::now();
+                state.push_gate.reset();
+                state.push_gate.record(now, &value);
                 state.drag_value = value;
                 // 同档内点跳：emit 已发出 seek，但回显要跨过上层量子档才回 notify——
                 // 不补这一下，填充在 250ms 内停在旧位置（2026-11-08 修）。
@@ -440,11 +441,9 @@ impl Element for Slider {
                     state.drag_value = value;
                     state.hover_ratio = Some(value);
 
-                    let due = now.duration_since(state.last_emit) >= min_interval;
-                    if due {
-                        state.last_emit = now;
+                    if state.push_gate.admit(now, min_interval, &value) {
+                        emit_val = Some(value);
                     }
-                    emit_val = due.then_some(value);
                     // 拖动期自供帧：不依赖引擎回显穿透上层位置守卫（慢拖/微调时回显
                     // 被量子档吞掉，knob 会冻结成 4Hz 跳步）。值变化才 notify，纯纵向
                     // 移动零开销；gpui 按帧合并，无事件风暴。
@@ -497,13 +496,19 @@ impl Element for Slider {
                 if !state.dragging {
                     return None;
                 }
-                state.released_at = Some(Instant::now());
+                let now = Instant::now();
+                state.released_at = Some(now);
                 state.dragging = false;
                 if !hitbox_up.is_hovered(window) {
                     state.hover_ratio = None;
                 }
                 cx_state.notify();
-                Some(state.drag_value)
+                // 松手补尾（闸内去重）：间隔内被合并掉的最后一次移动要发出去；
+                // 尾值与上次发射相同则不补
+                state
+                    .push_gate
+                    .flush(now, &state.drag_value)
+                    .then_some(state.drag_value)
             });
 
             if flush_on_release && let Some(value) = flushed {

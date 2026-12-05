@@ -4,12 +4,12 @@
 //! 消费它，不得自建第二套换算。
 //! 缓存键即正确性：曲线按 `(config, selected, scale, rate)`、标签按字形属性 + 绘图几何、
 //! 频谱按分析器的 `Rc` 指针成键——`scale`（DPR）不在键里就会画出半像素错位的旧曲线。
-//! 拖拽期间增益外推按 `DRAG_PUSH_INTERVAL`（33ms）节流并按 `(index, freq, gain)` 去重；
+//! 拖拽期间增益外推经 `DragPushGate` 按 `DRAG_PUSH_INTERVAL`（33ms）合并并按 `(index, freq, gain)` 去重；
 //! 每次鼠标移动都推一次，等于把设置派发与 DSP 重配顶到鼠标事件频率上。
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use gpui::*;
@@ -17,6 +17,7 @@ use palette::IntoColor;
 use tracing::error;
 
 use crate::ui::{
+    components::drag_push_gate::{DRAG_PUSH_INTERVAL, DragPushGate},
     equalizer::mapping::{
         CURVE_MAX_DB, CURVE_MIN_DB, DB_WINDOW, MAX_FREQ, MIN_FREQ, db_to_y, db_to_y_unclamped,
         format_hz, freq_to_x, scroll_q, spectrum_db_to_y, x_to_freq, y_to_db,
@@ -94,10 +95,6 @@ struct LabelCache {
     lines: Rc<Vec<(ShapedLine, Point<Pixels>)>>,
 }
 
-/// 拖拽向下游推送新值的频率：鼠标移动以 125-1000 Hz 到达，而过去每次推送都会把配置
-/// 克隆进 DSP 通道并重跑补偿网格。
-const DRAG_PUSH_INTERVAL: Duration = Duration::from_millis(33);
-
 /// 一个稳定帧里构建好的镶嵌结果，在可见内容没变时复用。绘制仍会把已铺好路径的副本
 /// 交给自己的场景（paint_path 按值接收），但缓存命中能跳过 PathBuilder 的中间缓冲和
 /// 重建会重做的曲线采样——静止页面（频谱暂停、无拖拽）于是完全不镶嵌。
@@ -149,8 +146,8 @@ struct GraphState {
     /// paint 快照的 band.q 在同一帧批次内不刷新——逐事件从快照基重算会互相
     /// 覆盖、中间增量丢失（第五轮 5B-2）。paint 时清零，下一批从新快照起算。
     q_scroll_acc: Option<(usize, f32)>,
-    /// 拖拽最后一次向下游推送的值，用于推送合并。
-    last_push: Option<(Instant, usize, f64, f64)>,
+    /// 拖拽推送的合并闸，载荷是 `(频段下标, 频率, 增益)`（到点且值有变才推、松手补尾）。
+    push_gate: DragPushGate<(usize, f64, f64)>,
     cache: Option<CurveCache>,
     label_cache: Option<LabelCache>,
     spectrum_paths: Option<SpectrumPathCache>,
@@ -1205,23 +1202,14 @@ impl Element for EqGraph {
                             drag.start_gain_db = gain_db;
                             state.borrow_mut().drag = Some(drag);
                         }
-                        // 推送合并到约 30 Hz 并跳过重复值：每次推送都会把配置克隆进
-                        // DSP 通道并重跑补偿网格
-                        let now = Instant::now();
-                        let (due, unchanged) = {
-                            let state_ref = state.borrow();
-                            (
-                                state_ref.last_push.is_none_or(|(at, ..)| {
-                                    now.duration_since(at) >= DRAG_PUSH_INTERVAL
-                                }),
-                                state_ref.last_push.is_some_and(|(_, index, f, g)| {
-                                    index == drag.index && f == frequency && g == gain_db
-                                }),
-                            )
-                        };
-                        if due && !unchanged {
-                            state.borrow_mut().last_push =
-                                Some((now, drag.index, frequency, gain_db));
+                        // 合并到约 30 Hz 并跳过重复值（规则在 DragPushGate）：每次推送都会把
+                        // 配置克隆进 DSP 通道并重跑补偿网格。出了状态借用再调回调。
+                        let push = state.borrow_mut().push_gate.admit(
+                            Instant::now(),
+                            DRAG_PUSH_INTERVAL,
+                            &(drag.index, frequency, gain_db),
+                        );
+                        if push {
                             (on_change.borrow_mut())(drag.index, frequency, gain_db, cx);
                         }
                         return;
@@ -1252,15 +1240,14 @@ impl Element for EqGraph {
                     let Some(drag) = state.borrow_mut().drag.take() else {
                         return;
                     };
-                    // 下一次拖拽从全新的推送预算开始
-                    state.borrow_mut().last_push = None;
                     if let Some(drag_active) = &on_drag_active {
                         (drag_active.borrow_mut())(false, cx);
                     }
                     // 松手补发最终值：拖动期推送合并到约 30Hz，快速甩动时最后一拍
-                    // 之后的位移否则永远到不了配置与 DSP（knob/slider 都会 flush）
+                    // 之后的位移否则永远到不了配置与 DSP。尾值与上次推送相同则不补
+                    // （闸内去重；此前每次松手都无条件重发一次，白跑一遍 DSP 链）
+                    let mut tail = None;
                     if drag.moved
-                        && let Some(on_change) = &on_band_change
                         && let Some(band) = config.bands.get(drag.index)
                     {
                         let scale = if drag.shift { 0.1 } else { 1.0 };
@@ -1278,6 +1265,19 @@ impl Element for EqGraph {
                         } else {
                             band.gain_db
                         };
+                        if state
+                            .borrow_mut()
+                            .push_gate
+                            .flush(Instant::now(), &(drag.index, frequency, gain_db))
+                        {
+                            tail = Some((frequency, gain_db));
+                        }
+                    }
+                    // 下一次拖拽从全新的推送预算开始
+                    state.borrow_mut().push_gate.reset();
+                    if let Some((frequency, gain_db)) = tail
+                        && let Some(on_change) = &on_band_change
+                    {
                         (on_change.borrow_mut())(drag.index, frequency, gain_db, cx);
                     }
                     // 从未离开已选中圆点的一次点击会取消选中，但双击的第二次 mouseup
