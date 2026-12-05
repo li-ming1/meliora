@@ -109,8 +109,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   生成顺序的噪声，重跑即消失就不要改代码；重跑仍红才是真缺键。
 - **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
-- **健基线**（1.100.1，2026-12-03 实测）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
-  = 852 passed / 31 ignored / 0 failed（八个测试二进制，2026-12-04 复跑）。
+- **健基线**（1.100.1）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
+  = **869 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 实测；Idle + 2 核下编译 18 分钟）。
+  较 864 的 +5：`meliora_core::env` 非 UTF-8 口径 1、`strip_verbatim_prefix_path` 三条、
+  专辑展示名守卫 1。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-04 现状）：
   `font-subset-check`（字形子集完整）/ `architecture-gate`（21 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面）。
