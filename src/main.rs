@@ -22,7 +22,11 @@ use std::sync::{OnceLock, RwLock};
 use meliora_core::media::{
     lofty::LoftyProvider, lookup_table::register_providers, symphonia::SymphoniaProvider,
 };
-use meliora_core::render_tally::{RenderedView, take_render_tally, tally_render};
+use meliora_core::render_tally::{RenderedView, tally_render};
+// 同上：只有 [frame] 探针段用到它。不能删（release 面靠它取每窗口的渲染计数），
+// 只能把 import 与使用处同处门控——两态皆净，`clippy --tests -- -D warnings` 才跑得绿。
+#[cfg(not(test))]
+use meliora_core::render_tally::take_render_tally;
 
 mod controllers;
 mod logging;
