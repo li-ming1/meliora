@@ -4,6 +4,8 @@
 *.json text eol=lf
 *.md text eol=lf
 *.sql text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
 *.cmd text eol=crlf
 
 # GitHub 语言统计：非 Rust 代码（数据/资产/查询）不计入，令仓库显示 100% Rust
