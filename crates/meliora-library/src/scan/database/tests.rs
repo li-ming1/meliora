@@ -2116,3 +2116,59 @@ async fn get_album_id_prefers_anchor_then_matching_override() {
     // 无 tag（绑 `NULL`）：匹配 override 为空的行，与写侧 COALESCE 同口径
     assert_eq!(pick(&mut conn, None, None).await, untagged);
 }
+
+/// 分裂的两行（`''` 与 `'X'`）并存时，把展示名写到已锚定那行不能撞唯一索引。
+/// 旧查询直接写会报 `UNIQUE constraint failed`，错误经 `insert_album` 调用点的 `?`
+/// 冒出去，等于那首曲目整条扫描写入失败。触发形态：本曲带 album-artist tag `X`，
+/// 但锚定（`previous_album_id`）落在 `''` 行——`get_album_id` 按锚定优先返回它。
+#[tokio::test]
+async fn update_album_display_skips_override_owned_by_split_row() {
+    let (_dir, pool) = create_test_pool("album-display-guard").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    async fn insert_split_row(conn: &mut sqlx::SqliteConnection, override_tag: &str) -> i64 {
+        sqlx::query_as::<_, (i64,)>(
+            "INSERT INTO album (title, title_sortable, artist_display_override, mbid) \
+             VALUES ('Shared Album', 'Shared Album', ?1, 'mbid-1') RETURNING id",
+        )
+        .bind(override_tag)
+        .fetch_one(conn)
+        .await
+        .unwrap()
+        .0
+    }
+    async fn display_override_of(conn: &mut sqlx::SqliteConnection, id: i64) -> String {
+        sqlx::query_as::<_, (String,)>("SELECT artist_display_override FROM album WHERE id = ?1")
+            .bind(id)
+            .fetch_one(conn)
+            .await
+            .unwrap()
+            .0
+    }
+    async fn write_display_override(
+        conn: &mut sqlx::SqliteConnection,
+        id: i64,
+        override_tag: Option<&str>,
+    ) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
+        sqlx::query(super::albums::UPDATE_ALBUM_DISPLAY_SQL)
+            .bind(id)
+            .bind(override_tag)
+            .execute(conn)
+            .await
+    }
+
+    let untagged = insert_split_row(&mut conn, "").await;
+    insert_split_row(&mut conn, "X").await;
+
+    // 向已存 `''` 的行写 `'X'`：另一行已占着这个 override，跳过而不是报错
+    write_display_override(&mut conn, untagged, Some("X"))
+        .await
+        .expect("撞唯一索引会让这首曲目整条扫描写入失败");
+    assert_eq!(display_override_of(&mut conn, untagged).await, "");
+
+    // 不冲突的写入照旧生效（守卫不能把这条路径整个堵死）
+    write_display_override(&mut conn, untagged, Some("Y"))
+        .await
+        .unwrap();
+    assert_eq!(display_override_of(&mut conn, untagged).await, "Y");
+}

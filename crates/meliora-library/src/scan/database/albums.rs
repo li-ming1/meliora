@@ -33,6 +33,10 @@ pub(super) fn bind_release_date(metadata: &Metadata) -> (Option<String>, Option<
 pub(super) const GET_ALBUM_ID_SQL: &str =
     include_str!("../../../../../queries/scan/get_album_id.sql");
 
+/// 命中已有专辑后同步展示名；`NOT EXISTS` 守卫防撞唯一索引（见查询文件头部）。
+pub(super) const UPDATE_ALBUM_DISPLAY_SQL: &str =
+    include_str!("../../../../../queries/scan/update_album_display.sql");
+
 pub(super) async fn insert_album(
     conn: &mut SqliteConnection,
     metadata: &Metadata,
@@ -82,13 +86,11 @@ pub(super) async fn insert_album(
             // 非 force 重扫命中已有专辑时也要应用改动的 tag：锚定/mbid 分支
             // 命中的行其 display_override 可能已过时（上游 bde230c）；无 tag
             // 的文件保持专辑现有值不清空（COALESCE 见查询）
-            sqlx::query(include_str!(
-                "../../../../../queries/scan/update_album_display.sql"
-            ))
-            .bind(id)
-            .bind(display_override)
-            .execute(&mut *conn)
-            .await?;
+            sqlx::query(UPDATE_ALBUM_DISPLAY_SQL)
+                .bind(id)
+                .bind(display_override)
+                .execute(&mut *conn)
+                .await?;
             if let Some(sort_tag) = metadata
                 .album_artist_sort
                 .as_deref()
