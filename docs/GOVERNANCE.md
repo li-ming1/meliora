@@ -117,9 +117,10 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
   = **878 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 实测；Idle + 2 核下编译 16–22 分钟）。
   较 864 的 +14：`meliora_core::env` 非 UTF-8 口径 1、`strip_verbatim_prefix_path` 三条、
   专辑展示名守卫 1、拖动推送合并闸 9（`meliora-ui-core` 111 → 120）。
-- **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-04 现状）：
+- **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-05 现状）：
   `font-subset-check`（字形子集完整）/ `architecture-gate`（21 条规则）/ `fmt`
-  （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面）。
+  （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面，
+  另加两个不阻塞的 clippy 面）。
   **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
   （§2 P3）；因此**逻辑回归的闸只在本机**，提交前跑全量测试仍是人工纪律。
 
@@ -149,12 +150,12 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
 | — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 21 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
-| P2 | **发布产物的 profile 与「交付产物」声明不一致** | `.github/workflows/release.yml` 的构建步是 `cargo build --release --locked`（thin LTO），而 AGENTS.md 与 `build-release.cmd.example` 都把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）定为交付产物 | **blocked：用户裁决（二选一，§8 #12 已记两种形态与代价）**：① CI 改 `--profile release-fat`（每个目标多花 ~10-12 分钟构建，timeout 60min 容得下，换来 ~2% 体积）；② 文档改口——AGENTS.md 不再把 `release-fat` 称为「交付产物」，交付 = CI 发布的 thin。现状是两头都叫交付（AGENTS.md 指 fat、release.yml 产 thin），#12 的重议条件已经满足，只差用户选 |
+| P2 | **「交付」一词同时指本机 fat 构建与 CI thin 发布件** | AGENTS.md 把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）称作「交付产物」，而 `release.yml` 发布的是 `cargo build --release --locked`（thin LTO）——§8 #12 的重议条件之一被字面触发 | **done（2026-12-05，按推荐取零成本方案）**：两个构建都不动，只改叫法——AGENTS.md 改称「本机交付件」，CI 产物沿用 #12 的「线上发布二进制」。CI 改 fat 不值当（每个目标多花 ~10-12 分钟换 ~2% 体积），仍只等预算批准（#12） |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs` 的内置命令表（带默认串的 `tr!`，正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs` 的库设置页（两处无默认串）；生成器只报后者 | **todo，本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
 | P4 | `finish_drag_move` 队列/歌单两份等价实现 | `src/ui/queue.rs` ↔ `src/ui/library/playlist_view.rs` 的同名函数，文本只差一行注释（`Self` 与 `cx.notify` 的上下文类型不同） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
 | P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |
 | P4 | B6+ UI 视图下沉（bin 43k 行） | AGENTS.md §B6+ 已定顺序与红线（immersive/queue 最后碰） | **todo，等真实痛点**——不属于本轮 |
-| P3 | 七语言词条缺口 56-60% | en/zh-CN 450/450，cs/de/es/fi/ja/sk/vi 仅 181-238 键（AGENTS.md 已量化） | **blocked：产品裁决**（人工翻译 250 键×7 / 裁掉不完整语言 / 维持现状）。运行时回退链已验证安全（缺键回落 en，不裸键名），不做机器翻译 |
+| P3 | 七语言词条缺口 56-60% | en/zh-CN 450/450，cs/de/es/fi/ja/sk/vi 仅 181-238 键（AGENTS.md 已量化） | **推荐维持现状（2026-12-05），等一句话确认**：补齐要约 1,750 条人工翻译并重跑字体子集脚本（新字符不在子集里会静默回落系统字体），裁掉语言是减功能。运行时回退链已验证安全（缺键回落 en，不裸键名），不做机器翻译 |
 | — | 三条结构性不变量从注释变可执行断言 | 混音矩阵行和、大小写折叠字节/字符变体等价、队列随机操作后结构自洽 | **done** `c2793ff`，见 §6 |
 | — | EQ 双二阶系数域下限钳位 | 采样率低于 `MIN_FREQUENCY/0.45` 时 `omega >= pi` ⇒ `a2 >= 1`，极点落在单位圆上 | **done** `3f66067`，测试扫描全定义域 |
 | — | 两处静默失败收口 | `PrefetchSource` seek 失败被 `let _` 吞（位置谎报）＋酷狗下载坏文件删不掉时不隔离 | **done** `7ed954a` |
@@ -162,11 +163,11 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 退出尾笔被 `detach` 后无人等待 | `on_app_quit` 把 storage.save + 统计 + 日志 flush 丢进后台执行器，`main` 以 `app::run()` 收尾即返回 | **done** `a229f93`：双原子量 + `wait_for_exit_flush`（5ms 步进，上限 500ms） |
 | — | 新设备流上音量/ReplayGain 恢复失败无声 | `device_controller.rs` 的 `.ok()`：换设备后音量可能停满幅而日志无痕迹 | **done** `2abbbff`：改 `warn!` |
 | P4 | 托盘动作 `let _ = handle.update(...)` 四处 | `src/tray.rs:161/349/367/373`：闭包只有 `note_window`/显隐标记，失败退化为菜单标签不准，无数据损失 | **todo，不值得改**：加日志反而在壳事件热路径上多一次格式化 |
-| P4 | 扫描事件送不出时仍无限等用户决定 | `crates/meliora-library/src/scan/control.rs` 的 `resolve_missing_folder_action`：发出 `WaitingForMissingFolderDecision` 后在 `command_rx.recv().await` 上无超时地等——等待本身是 UI 驱动的手动确认流程，改它要重设计交互 | **todo，需交互裁决**（非纯技术债） |
+| P4 | 扫描事件送不出时仍无限等用户决定 | `crates/meliora-library/src/scan/control.rs` 的 `resolve_missing_folder_action`：发出 `WaitingForMissingFolderDecision` 后在 `command_rx.recv().await` 上无超时地等——等待本身是 UI 驱动的手动确认流程，改它要重设计交互 | **按推荐不改，销项（2026-12-05）**：模态框只有「保留 / 删除」两个出口，页眉有等待提示；加超时等于替用户默认选一边——自动删除会在移动硬盘没插时抹掉库条目，自动保留则让对话框形同虚设。它也不是死锁：等待循环里 `Stop` 按「保留」收尾，设置里把策略改成确定值会立即放行 |
 | — | 四道恒不触发的 `debug_assert` | `mix.rs:67/133/134`、`cpal.rs:625`、`managed_image.rs:177`、`slider.rs:350/356`（本仓只有 release 构建） | **done** `3dbd859`，并由门禁规则 7 锁死 |
 | — | LRU 序与缓存条目会失步且零测试 | `caching.rs` 195 行、`expect` 两处、无 gpui 测试基座 | **done** `8604847`：序与容量记账抽成纯代数 `LruOrder`，xorshift64 随机流×四容量×500 步压不变量 |
-| P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
-| P3 | CI 的四个非 Windows 目标不跑 clippy | Windows 上两面 `clippy -- -D warnings` 自 `22fc835` 起全绿，但 Linux/macOS 的 cfg 分支代码从未被 clippy 看过——只在特定目标出现的未使用导入、不可达表达式这类告警无人拦截。本机虽装了 `aarch64-apple-darwin` 的 std，没有交叉 C 工具链，预演不了 | **todo，需一次 CI 试跑**：`check.yml` 矩阵步加 `cargo clippy --locked --target … --features kugou -- -D warnings`，首轮可能红（红的全是真告警）；多出的 CI 分钟与红一轮是否可接受由用户定 |
+| P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **按推荐暂不做（2026-12-05）**：CI 没有 Windows runner，加进 CI 测到的是本机用户不跑的平台；全量测试光编译就要 16–40 分钟，再乘四个目标。出现只在 CI 平台上才红的问题、或有非 Windows 用户时再议 |
+| P3 | CI 的四个非 Windows 目标不跑 clippy | Windows 上两面 `clippy -- -D warnings` 自 `22fc835` 起全绿，但 Linux/macOS 的 cfg 分支代码从未被 clippy 看过——只在特定目标出现的未使用导入、不可达表达式这类告警无人拦截。本机虽装了 `aarch64-apple-darwin` 的 std，没有交叉 C 工具链，预演不了 | **done（2026-12-05，按推荐）**：`check.yml` 矩阵步追加 kugou 与 default 两面的 `cargo clippy … -- -D warnings`，先标 `continue-on-error`（依赖的检查产物与 `cargo check` 共用，只多出 workspace 各 crate 的一遍检查；job 超时相应放到 40 分钟）；首轮把真告警修完再摘掉 `continue-on-error`。**生效与首轮结果要等下一次推送**，本机预演不了 |
 | — | 歌单位置密度不变量的跨路径属性测试 | 数据库层无 `UNIQUE(position)`（批量平移中间态瞬时同位，约束加不上），无洞无重号只靠相对算术维持，而五条写路径（单条/批量追加含目标位、单条改位、单删、批量删）各自独立维护；既有测试全是单路径定点断言 | **done** `ac240b2`：确定性 LCG 走 80 步混合操作，每步断言位置为无洞无重号的连续区间且行序 = 模型序 |
 | — | env 开关名字归一 + 台账门禁 | 22 个名字里两个不带 `MELIORA_` 前缀（`DEVICE_PROVIDER`、`HB_DUMMY_*`——后者是前身项目 hummingbird 的遗留前缀），且 `DEVICE_PROVIDER` 是**生产**开关却未登记台账 | **done**：`MELIORA_DEVICE_PROVIDER` / `MELIORA_DUMMY_*`，由 `env-doc` 门禁锁死双向一致 |
 | — | 图片缓存清扫（pending 清理 / 卡死超时 / 退出）零测试 | 与音频缓存同型的三条清扫契约只有音频侧有测试：图片侧改坏 `Backdrop` 退役路径或卡死阈值，行为只能靠肉眼 | **done** `c1e7f56`：清扫函数改成可注入 `now`/`is_present`/注入「从不完成」，三条测试固定清扫契约，见 §6 |
@@ -791,7 +792,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 9 | `HB_DUMMY_*`/`DEVICE_PROVIDER` 直接改名，不留旧名别名 | 零文档引用、无外部用户（前身遗留前缀）；别名会永久增加一份「哪个名字有效」的歧义 | 若发现外部脚本依赖（目前无） |
 | 10 | CI 不跑全量测试（只跑四目标 `cargo check` + 架构/字体门禁） | 全量测试在本机 ~2 分钟但 CI 上需 Windows runner + 图标嵌入，预算未获批 | 用户批准 CI 预算时（加 `windows-latest` job 跑 `--workspace --tests`） |
 | 11 | 三层在线 feature（`online` / `online_sources` / `kugou`）不合并 | 三个轴不同：UI 能力门控、共享流式管线、具体 provider。`online` 目前只由 `kugou` 开启，看似冗余，但合并后换 provider 就得改十几处 cfg；每层都单独可编译（§1 矩阵门禁） | 出现第二个 provider 后重新审视 `online` 层 |
-| 12 | 「线上发布二进制」以 `--release`（thin LTO）为准，`release-fat` 仅是本机交付实验 | 两个 profile 差 ~2% 体积（−1.98MB/−5.99%）但要 6 个目标各多花 ~10-12 分钟；一个发布形态才是 SSOT，本地手测对比不靠发布包。被否「CI 改 `--profile release-fat`」（预算未获批）、被否「删 `release-fat` profile」（体积/启动实测基线已记在 AGENTS.md） | 用户批准 CI 预算，或命名为「交付产物」的文档再指向 `release-fat` 时（届时二选一，不得两头都叫交付） |
+| 12 | 「线上发布二进制」以 `--release`（thin LTO）为准，`release-fat` 仅是本机交付实验 | 两个 profile 差 ~2% 体积（−1.98MB/−5.99%）但要 6 个目标各多花 ~10-12 分钟；一个发布形态才是 SSOT，本地手测对比不靠发布包。被否「CI 改 `--profile release-fat`」（预算未获批）、被否「删 `release-fat` profile」（体积/启动实测基线已记在 AGENTS.md） | 用户批准 CI 预算。「文档两头都叫交付」那一条已消除：2026-12-05 起 AGENTS.md 称 fat 构建为「本机交付件」，CI 产物沿用「线上发布二进制」 |
 | 13 | `RefreshContext` 加 `#[non_exhaustive]` + `new()`/`with_*` 构造；判据由门禁 `cfg-field-guard` 固化（只管「未门控字段全是 `pub`」的 `pub struct`） | 字段按 feature 门控的结构体被跨 member struct literal 构造时，只在单个 feature 组合下打穿（已发生）；类型级守卫比注释可靠。被否「所有带门控字段的 `pub struct` 一律加」——全部字段私有的（`QueueItemData`、`PlaybackThread`）外部写不出 literal，加了只是噪声 | enum 的结构体变体也出现 feature 门控字段时（评估是否把规则扩到 enum） |
 | 14 | `no-future-dates` 判「晚于今天 + 1 天」而不是「晚于今天」 | CI 按 UTC 计日，UTC+8 的作者在 0–8 点提交的「当天」比 CI 的日期大一天，零容差会让这个时段的提交在 CI 上假红。代价：只超前一天的误标（2026-12-05 那次有 20 处）机器分不出来，靠 §3「先看系统时钟」的纪律 | 需要更严的日期纪律时（改成拿 `git log` 的提交日期比对，就不依赖墙上时钟） |
 | 15 | `no-lock-unwrap` 只拦裸 `unwrap`，不拦带参的 `_or_else` 毒化恢复 | 带参恢复是非致命的；要拦它就得按文件豁免 `crates/meliora-core/src/sync.rs` 的助手本体——违反「规则不得需要 allowlist」。代价：别处若冒出第二份手工恢复实现，规则不报（那是 SSOT 漂移，不是崩溃） | 出现第二个手工恢复点时（那时改成「`lock().unwrap_or_else(` 只许出现在 sync.rs」并接受单文件豁免） |
