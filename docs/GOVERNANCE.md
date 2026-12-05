@@ -613,12 +613,21 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   作用域结束即 join）。新增下一条先回看它是不是真需要自己的线程栈。首版写的「四个裸
   `std::thread`」里有一只是 `media/pipeline.rs` 测试函数里的 `spawn`（台账条目首写时它
   就在 `#[cfg(test)]` 模块内），该条作废。
-- **锁毒化策略全仓唯一**（2026-12-04）：生产代码走 `*_recovered` 助手（189 处
-  调用），裸 `.lock().unwrap()` 15 处**全在测试代码里**（`crates/meliora-playback/src/tests/*`、
-  `crates/meliora-settings/src/lib.rs` 与 `src/stats/mod.rs` 各自的 `mod tests`、
-  `src/logging.rs` 的 `non_tty_stderr_still_writes_to_log_file`）；生产代码里是零。新增共享状态照旧用 `lock_recovered`，
-  测试里裸 unwrap 合法（毒化即测试失败，本来就要红）。2026-12-05 起由门禁
-  `no-lock-unwrap` 锁死「生产面为零」（剥离 `#[cfg(test)]` 块之后判定）。
+- **锁毒化策略全仓唯一**（2026-12-04 扫出；2026-12-05 补记第二种形态）：生产代码遇到 poison 一律
+  **不 panic**，有两种处置形态。其一是 `*_recovered` 助手（按生产行正则计数，2026-12-05 为 175 处）——
+  毒化了也取回数据继续用，可信度由各调用点自己的守卫（generation / epoch / 不可变快照）判定；
+  其二是 20 处内联的「跳过」形态（`let Ok(guard) = X.lock() else {…}`、`if let Ok(..) = X.lock()`、
+  `X.lock().ok()`：`crates/meliora-settings/src/lib.rs` 7 处，`crates/meliora-core/src/media/audio_cache.rs`、
+  `crates/meliora-playback/src/thread/queue_manager.rs`、`src/logging.rs`、`src/main.rs`、
+  `src/stats/mod.rs`、`src/ui/desktop_lyrics.rs` 各 2 处，`src/ui/app.rs` 1 处）——毒化了就放弃这次操作
+  （跳过一次保存、按「不在场」处理）。release 是 panic=abort，持锁线程一 panic 进程就没了，两种形态的
+  毒化分支在生产里都走不到，差别只在可展开 panic 的测试进程里可见。**不合并**：两种形态是两种意图
+  （用数据 / 放弃操作），把「跳过」改写成「恢复」会悄悄改掉各处写明的失败处置，给「跳过」再包一层
+  助手则只是转发。新增共享状态默认用 `lock_recovered`，要「毒化即放弃这次操作」时写内联的跳过形态，
+  两种都不得 unwrap。裸 `.lock().unwrap()` 15 处**全在测试代码里**
+  （`crates/meliora-playback/src/tests/*`、`crates/meliora-settings/src/lib.rs` 与 `src/stats/mod.rs`
+  各自的 `mod tests`、`src/logging.rs` 的 `non_tty_stderr_still_writes_to_log_file`）；生产代码里是零，
+  2026-12-05 起由门禁 `no-lock-unwrap` 锁死「生产面为零」（剥离 `#[cfg(test)]` 块之后判定）。
 - **生产 `panic!`/`unreachable!` 二十处逐条看过**（2026-12-04）：绝大多数在同
   文件的 `#[cfg(test)]`。生产只剩四处且都是「启动期数据契约」（2026-12-05 复算；
   另有 `meliora-test-support` 的 `fixture` 里一只 `match` 兜底）：

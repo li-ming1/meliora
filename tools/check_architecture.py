@@ -1344,9 +1344,10 @@ def check_no_lock_unwrap() -> None:
 
     release 构建是 panic=abort：生产路径上一次毒化就是一次进程死亡，而毒化只
     说明「持锁线程 panic 过」，锁里的数据结构通常仍然可用——所以六 member 与 bin
-    统一走 `lock_recovered` / `read_recovered` 这类助手（唯一实现：
-    `crates/meliora-core/src/sync.rs`）。测试代码里裸 unwrap 合法（毒化即测试
-    失败，本来就要红），故只看剥离 `#[cfg(test)]` 块之后的生产部分。
+    遇到 poison 一律不 unwrap：多数经 `lock_recovered` / `read_recovered` 这类助手
+    （唯一实现：`crates/meliora-core/src/sync.rs`）取回数据继续用，少数内联成
+    `let Ok(guard) = x.lock() else { … }` 放弃这次操作。测试代码里裸 unwrap 合法
+    （毒化即测试失败，本来就要红），故只看剥离 `#[cfg(test)]` 块之后的生产部分。
     """
     for path, text in rust_files(SRC, CRATES):
         rel = path.relative_to(ROOT).as_posix()
