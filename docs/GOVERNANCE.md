@@ -145,7 +145,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 版本/edition/license 收敛到 `[workspace.package]` | 改前同一版本号在 7 个清单里各写一份，RELEASING.md 要求逐处手改 | **done** `manifest-ssot` 门禁锁死 |
 | — | 架构契约从人工 grep 升格为 CI 门禁 | 34 轮审计的边界结论此前只被手验过一次，无任何防回归 | **done** 21 条规则（§1） |
 | — | 格式约定升格为 CI 门禁 | AGENTS.md 只写「提交前跑 fmt」，本轮治理还是得补一个 `style:` 提交来追平存量 | **done** `fmt` job（`cargo fmt --all --check`，秒级） |
-| P2 | **发布产物的 profile 与「交付产物」声明不一致** | `.github/workflows/release.yml:96` 跑 `cargo build --release`（thin LTO），而 AGENTS.md 与 `build-release.cmd.example:22` 都把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）定为交付产物 | **待裁决（预算）**：改 `--profile release-fat` 每个目标多花 ~10-12 分钟构建（timeout 60min 容得下，六个目标并行），换来 ~2% 体积；不改则把「本地交付用 fat、CI 发布用 thin」写进文档消除歧义 |
+| P2 | **发布产物的 profile 与「交付产物」声明不一致** | `.github/workflows/release.yml` 的构建步是 `cargo build --release --locked`（thin LTO），而 AGENTS.md 与 `build-release.cmd.example` 都把 `target/release-fat/meliora.exe`（fat LTO，−1.98MB/−5.99%）定为交付产物 | **blocked：用户裁决（二选一，§8 #12 已记两种形态与代价）**：① CI 改 `--profile release-fat`（每个目标多花 ~10-12 分钟构建，timeout 60min 容得下，换来 ~2% 体积）；② 文档改口——AGENTS.md 不再把 `release-fat` 称为「交付产物」，交付 = CI 发布的 thin。现状是两头都叫交付（AGENTS.md 指 fat、release.yml 产 thin），#12 的重议条件已经满足，只差用户选 |
 | P3 | `Missing definition for ACTION_IMPORT_PLAYLIST` 构建告警 | 该键定义在 `src/ui/library.rs:505`（正常代码，非宏体内），裸引用在 `src/ui/settings/library.rs:238/244`；生成器只报后者 | **todo，本机不可复现**：2026-12-03 触 `build.rs` mtime 强跑生成器 + `cargo check --release --features kugou,atlas-probe`，输出零告警（该告警只在某些增量/全量生成路径出现？）。零运行时影响，不再追 |
 | P4 | `finish_drag_move` 队列/歌单两份逐字节等价实现 | `src/ui/queue.rs:1769` ↔ `src/ui/library/playlist_view.rs:674`，19 行完全一致（差异只有 `Self` 与 `cx.notify` 的上下文类型） | **todo，低收益**：抽公共函数要为两个视图类型补 trait 上界，`&mut Context<Self>` 的泛型签名比两份 19 行更难读——Deletion Test 判定「删掉这层抽象，复杂性反而消失」。真正的风险是两份漂移，目前由「改了 dragging 相关代码同时看这两处」的人工纪律盖住 |
 | P4 | UI 间距令牌化 | `design.rs` 有完整刻度（HAIRLINE/XS/SM/MD/LG/XL/2XL），但 MD/XL/2XL 零引用——UI 里仍有裸 `px(12.0)` 类字面量 | **todo，未立项**：纯视觉回归风险工程（改一个像素就动版式），收益是可读性而非正确性。令牌本身是书面规范，保留 |
@@ -162,6 +162,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 四道恒不触发的 `debug_assert` | `mix.rs:67/133/134`、`cpal.rs:625`、`managed_image.rs:177`、`slider.rs:350/356`（本仓只有 release 构建） | **done** `3dbd859`，并由门禁规则 7 锁死 |
 | — | LRU 序与缓存条目会失步且零测试 | `caching.rs` 195 行、`expect` 两处、无 gpui 测试基座 | **done** `8604847`：序与容量记账抽成纯代数 `LruOrder`，xorshift64 随机流×四容量×500 步压不变量 |
 | P3 | CI 只跑 `cargo check`，全量测试依赖本地 | `release.yml`/`check.yml` 均无 `cargo test`；断掉的测试只在开发者本机才暴露 | **todo，需预算裁决**：四平台全量测试的 CI 分钟数远高于 check；技术上无障碍 |
+| P3 | CI 的四个非 Windows 目标不跑 clippy | Windows 上两面 `clippy -- -D warnings` 自 `22fc835` 起全绿，但 Linux/macOS 的 cfg 分支代码从未被 clippy 看过——只在特定目标出现的未使用导入、不可达表达式这类告警无人拦截。本机虽装了 `aarch64-apple-darwin` 的 std，没有交叉 C 工具链，预演不了 | **todo，需一次 CI 试跑**：`check.yml` 矩阵步加 `cargo clippy --locked --target … --features kugou -- -D warnings`，首轮可能红（红的全是真告警）；多出的 CI 分钟与红一轮是否可接受由用户定 |
 | — | 歌单位置密度不变量的跨路径属性测试 | 数据库层无 `UNIQUE(position)`（批量平移中间态瞬时同位，约束加不上），无洞无重号只靠相对算术维持，而五条写路径（单条/批量追加含目标位、单条改位、单删、批量删）各自独立维护；既有测试全是单路径定点断言 | **done** `ac240b2`：确定性 LCG 走 80 步混合操作，每步断言位置为无洞无重号的连续区间且行序 = 模型序 |
 | — | env 开关名字归一 + 台账门禁 | 22 个名字里两个不带 `MELIORA_` 前缀（`DEVICE_PROVIDER`、`HB_DUMMY_*`——后者是前身项目 hummingbird 的遗留前缀），且 `DEVICE_PROVIDER` 是**生产**开关却未登记台账 | **done**：`MELIORA_DEVICE_PROVIDER` / `MELIORA_DUMMY_*`，由 `env-doc` 门禁锁死双向一致 |
 | — | 图片缓存清扫（pending 清理 / 卡死超时 / 退出）零测试 | 与音频缓存同型的三条清扫契约只有音频侧有测试：图片侧改坏 `Backdrop` 退役路径或卡死阈值，行为只能靠肉眼 | **done** `c1e7f56`：清扫函数改成可注入 `now`/`is_present`/注入「从不完成」，三条测试固定清扫契约，见 §6 |
@@ -441,6 +442,12 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   `ACCENT_THUMB_PX` 256、`KUGOU_SIZE_LADDER` = ["2048","1280","480"]、
   `SESSION_PERSIST_DEBOUNCE` 500ms、软/硬上限 420/500MB、`HARD_CAP_CONSECUTIVE_SAMPLES` 2、
   `SAMPLE_INTERVAL` 30s、`BACKDROP_PIPELINE_GATE` 1 名额。改这些常量时同步改 AGENTS 对应句。
+- **库内路径恒为 UTF-8**（2026-12-05 核实）：扫描器在 `discover/directory.rs` 用
+  `Utf8PathBuf::from_path_buf` 收路径，转不了的非 UTF-8 名直接记 error 跳过——所以
+  `db::get_track_by_path` 与 M3U 导入里的 `to_string_lossy()` 绑定是无损的；拿一个非
+  UTF-8 路径去查库只会落空（库里不可能有），不会错配。这和 `reveal_path_for_file_manager`
+  那处不同（那里的路径要交回操作系统，`95d9ecc` 已改走 `Path` 版）——**不要把这两处
+  也「修」成别的写法**。
 
 ### 热路径与无界增长：核实过的两件事（勿重复审计）
 
