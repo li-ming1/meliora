@@ -638,6 +638,9 @@ mod tests {
 
     #[test]
     fn album_art_batch_forces_rescan_of_recorded_files() {
+        // 本条会走到媒体 provider 查表：不先注册就只能在「别的测试恰好先跑过」时通过，
+        // 单条跑（`cargo test album_art_batch`）则会 `media providers not registered`。
+        register_test_media_providers();
         let dir = TestDir::new("watch-test");
         let file = dir.join("folder.png");
         let (tx, mut rx) = channel(1);
