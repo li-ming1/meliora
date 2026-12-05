@@ -219,6 +219,7 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | `keybinds.json` 里同一个绑定写了两遍 | macOS 行 `cmd-right`/`cmd-left`（限 macos）与 `secondary-right`/`secondary-left` 逐字段等价——gpui 的 `Keystroke::parse` 把 `secondary` 在 macOS 解析为 platform 修饰键、其余目标解析为 ctrl。另有一处风格分叉：文本输入的 `cmd-a/v/c/x`（macos）+ `ctrl-a/v/c/x`（`!macos`）四对各写两行，而同文件的应用级绑定早已用 `secondary-*` 单行写法 | **done（2026-12-05）**：删两行冗余，四对合并为 `secondary-a/v/c/x`（76 → 70 行）。行为基线：按 gpui 的解析口径把改前/改后在 macos / linux / windows 上展开成有效绑定集合，「只在旧版」「只在新版」均为空集（macOS 另少 2 条同一绑定的重复登记）。`json-actions` 加重复绑定检查防回归 |
 | — | 「缺键回落英文」在复数词条上有个洞 | `tr_load!` 只丢弃**整条全空**的词条；部分空的复数词条是活的，运行时复数分支把它解析成空串后直接返回、不走回落 → 该计数档是空标签。九门语言当前零例，但任何一次补翻译（本表「七语言词条缺口」）都可能手滑写出 | **done（2026-12-05）**：门禁规则 25 `i18n-plurals`，反证见 §1；比对结论见 §3 |
 | — | 固定种子 LCG 有 6 份手抄 | 同一段 Knuth MMIX 常数出现在 6 个测试模块里，取法四种（整个状态 / 高 32 位 / 再截成字节 / 带取模），常数还分带下划线与不带下划线两种写法——按常数 grep 会漏掉一份 | **done（2026-12-05）**：`meliora_test_support::Lcg`（`next_u64` / `next_u32` / `next_u8` / `next_below` / `chance` / `bytes`）是唯一一份，6 处改引用。序列用金标准钉死（§6），各处既有的金标准哈希与基准字节流逐位不变、一个都没改。xorshift 族（播放 harness、去噪噪声）是造噪声不是造操作流，用途不同不合并 |
+| — | 原子替换文件有 10 份手写实现，对「rename 前要不要落盘」理解不一 | 9 个文件各写一遍「写临时文件 → rename 就位」：设置（两处）、凭据、播放会话、app_data、音频缓存 6 份有 `sync_all`，流映射缓存、封面缓存、整曲下载、扫描检查点 4 份没有。其中三份的注释把「rename 前先落盘」叫作「全仓原子写标准」，但标准只活在各自的副本里——同一个缺陷（NTFS 上 rename 的元数据可先于数据落盘，断电后读到截断文件）被分别发现、分别修了三遍（`05fa66cc41` / `a212dad067` / `20600b088a`），另外四份始终没轮到 | **done（2026-12-05）**：收敛为 `crates/meliora-core/src/atomic_file.rs`——整块字节 `write`、拿得到 writer 的流式写入 `StagedFile`（不调 `finish` 就 drop 即放弃，`Drop` 清临时文件）、句柄不归它管的流式收尾 `commit`。落盘→关句柄→rename 的次序由构造保证；10 处全部迁移，4 处补上 rename 前落盘；调用点净 −88 行，新模块 378 行（约 200 行测试、35 行模块文档）。唯一不走它的替换是更新器的 `swap_install`（带回滚的两次改名，模块文档写明）。取舍见 §8 #17，不变量见 §6 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
@@ -734,6 +735,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 拖动推送合并闸的三条规则：到点且值变才推、这次拖动推过且尾值不同才补、reset 清账——4000 步随机操作流下与按书面规则推演的模型逐条一致 | `crates/meliora-ui-core/src/components/drag_push_gate.rs`（`randomized_operations_match_the_written_rules`） | 改坏其一（flush 忘了要求「推过」、admit 忘了去重）⇒ 旋钮/频段图/滑条同时多推或少推一拍：多推 = 白跑 DSP 链与多余的播放命令，少推 = 松手后的最终值永远到不了配置 |
 | 专辑展示歌手只认明确的 album-artist tag：曲目歌手回退值不改写已有展示名、只填空；带 tag 的曲目照旧同步 | `crates/meliora-library/src/scan/database/tests.rs`（`fallback_display_only_fills_an_empty_album_artist`、`update_metadata_untagged_track_keeps_explicit_album_artist`） | 去掉 SQL 里「非明确则保留」的分支 ⇒ 混编专辑的展示歌手取决于扫描顺序：后写的不带 tag 那首把整张专辑改成自己的曲目歌手（旧 SQL 用 Python `sqlite3` 复现过：`X` 被改成 `Y`） |
 | `meliora_test_support::Lcg` 的序列与被收编的 6 份手抄逐位相同 | `crates/meliora-test-support/src/lib.rs`（`sequence_is_pinned_to_the_replaced_copies`） | 改常数或输出映射 ⇒ 依赖金标准哈希的既有测试与基准字节流全体漂移，先在这里翻，不用去猜是采样路径还是随机源动了 |
+| 原子替换文件：目标要么是旧内容、要么是完整的新内容；写入出错、提前返回、panic、rename 失败都保持目标原样且不留临时文件（64 轮随机载荷 + 6 个失败形态） | `crates/meliora-core/src/atomic_file.rs`（`mod tests`） | 清理只写在某一条错误分支里 ⇒ 其它路径在盘上积累 `*.tmp`，没人报错；两代写盘共用固定临时名 ⇒ 后到者截断前者正在写的文件 |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG：`meliora_test_support::Lcg` 是唯一一份（不引新依赖、不碰 `rand`），
@@ -809,6 +811,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 时间轴文本（mm:ss / h:mm:ss） | `crates/meliora-core/src/duration.rs` 的 `format` / `format_compact`（`crates/meliora-ui-core/src/util.rs` 只转发） | 任何界面上的时长显示；不要再内联 `{}:{:02}`（stats 页的 `1.5 h / 12 min` 是另一种产品口径，不合并） |
 | 取锁与毒化恢复 | `crates/meliora-core/src/sync.rs` 的 `*_recovered` 助手 | 新增任何 `Mutex` / `RwLock` / `Condvar` 用点一律走它（门禁 `no-lock-unwrap`） |
 | 环境开关解析 | `crates/meliora-core/src/env.rs` 的 `flag` / `num` / `num_opt` | 新增 `MELIORA_*` 开关（清单在 §4，门禁 `env-doc`）；不要在调用点本地写解析 |
+| 原子替换文件（同目录临时文件 → 落盘 → 关句柄 → rename） | `crates/meliora-core/src/atomic_file.rs` | 新增任何「写文件不能留下半截」的落盘点一律走它（整块字节 `write` / 流式 `StagedFile` / 外部 writer 收尾 `commit`），不要手写 `tmp + rename`。不建父目录、不串行化并发写（调用方带唯一后缀）。唯一例外：更新器的 `swap_install` |
 
 **在线源**
 
@@ -881,6 +884,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 14 | `no-future-dates` 判「晚于今天 + 1 天」而不是「晚于今天」 | CI 按 UTC 计日，UTC+8 的作者在 0–8 点提交的「当天」比 CI 的日期大一天，零容差会让这个时段的提交在 CI 上假红。代价：只超前一天的误标（2026-12-05 那次有 20 处）机器分不出来，靠 §3「先看系统时钟」的纪律 | 需要更严的日期纪律时（改成拿 `git log` 的提交日期比对，就不依赖墙上时钟） |
 | 15 | `no-lock-unwrap` 只拦裸 `unwrap`，不拦带参的 `_or_else` 毒化恢复 | 带参恢复是非致命的；要拦它就得按文件豁免 `crates/meliora-core/src/sync.rs` 的助手本体——违反「规则不得需要 allowlist」。代价：别处若冒出第二份手工恢复实现，规则不报（那是 SSOT 漂移，不是崩溃） | 出现第二个手工恢复点时（那时改成「`lock().unwrap_or_else(` 只许出现在 sync.rs」并接受单文件豁免） |
 | 16 | 专辑展示歌手的写入规则与 sort tag 对齐：明确的 album-artist tag 可改写，曲目歌手回退值只填空；因 tag 不同分裂出的专辑行不合并 | 旧规则「谁的展示值最后写谁」让混编专辑（部分曲目缺 album-artist tag）的展示歌手随扫描顺序翻，而 `artist_sort_tag` 早已只认明确 tag。合并分裂行要改专辑归组语义（身份键含展示名是有意设计）、动用户库里的行，收益只是少数专辑的观感；tag 改一致后一次强制重扫就会并回一行（upsert 按展示值落行，空出的旧行由 `update_track_album_cleanup` 触发器清掉） | 有用户反馈混编专辑在强制重扫后被劈成两张且无法接受时，再议「回退值并入同 (title, mbid) 的已有行」 |
+| 17 | 原子替换文件收敛成一个模块（`meliora_core::atomic_file`），靠构造保证次序，而不是补一份「写法约定」 | 10 份手写里 6 份有 rename 前落盘、4 份没有，同一个缺陷修了三遍——约定只能靠人记。被否「只给缺的 4 处补 `sync_all`」：下一个落盘点还会再抄一份、再漏一次。被否「`finish` 顺带 fsync 父目录」：Windows 上没有等价的廉价原语，被替换的 10 份也都没做，口径不扩。保持的边界：不建父目录（`NotFound` 报给调用方）、不串行化并发写同一个目标（调用方给临时名带唯一后缀，设置文件防抖带代纪） | 出现需要「写一半可续传」的大文件落盘点时——那时 `StagedFile` 需要显式的「保留临时文件」出口 |
 
 
 ## 9. 运行时拓扑（执行上下文所有权）

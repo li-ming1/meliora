@@ -157,8 +157,16 @@ pub async fn http_download_to_file(
         let _ = tokio::fs::remove_file(&tmp).await;
         return Err("downloaded file is empty".into());
     }
-    if let Err(err) = tokio::fs::rename(&tmp, dest).await {
-        let _ = tokio::fs::remove_file(&tmp).await;
+    // rename 前落盘、失败时清掉半成品——与全仓原子写同一实现（`atomic_file::commit`）。
+    // 没有 sync 时 NTFS 上 rename 的元数据可以先于数据落盘，断电后 dest 留下截断的
+    // 音频：它扩展名合法，会被扫描器当成正常曲目入库。上面的 `.part` 防的是进程
+    // 中途死亡，这一步防的是掉电。
+    let commit_dest = dest.to_path_buf();
+    let committed = crate::RUNTIME
+        .spawn_blocking(move || crate::atomic_file::commit(&tmp, &commit_dest))
+        .await
+        .unwrap_or_else(|join_err| Err(std::io::Error::other(join_err)));
+    if let Err(err) = committed {
         return Err(format!("finalize download: {err}"));
     }
     Ok(total)
@@ -178,12 +186,10 @@ static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 /// dest；损坏曲目经合法扩展名被扫描器静默入库。唯一临时路径从结构上排除
 /// 该冲突。
 fn partial_path(dest: &Path) -> PathBuf {
-    let mut path = dest.as_os_str().to_owned();
-    path.push(format!(
-        ".{}.part",
-        PART_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    PathBuf::from(path)
+    crate::atomic_file::tmp_path_for(
+        dest,
+        format!(".{}.part", PART_SEQ.fetch_add(1, Ordering::Relaxed)),
+    )
 }
 
 /// 清扫下载目录里滞留的 `.part` 残骸（进程崩溃 / 硬阀门 exit(70) 打断下载的

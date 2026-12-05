@@ -16,7 +16,6 @@ pub mod update;
 
 use std::{
     fs,
-    fs::File,
     io::Write,
     path::{Path, PathBuf},
     sync::{
@@ -28,6 +27,7 @@ use std::{
 };
 
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Global};
+use meliora_core::atomic_file::StagedFile;
 use notify::{Event, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -253,17 +253,12 @@ fn write_settings_file(
     generation: u64,
     tmp_tag: &str,
 ) -> std::io::Result<()> {
-    let tmp = path.with_extension(format!("json.tmp{tmp_tag}{generation}"));
     let bytes = serde_json::to_vec_pretty(snapshot)?;
-    // rename 前先 sync_all：断电时 NTFS 可能 rename 元数据已落而数据未刷，
-    // settings.json 会截断损坏（同 storage.rs / updater.rs 的原子写标准）。
-    File::create(&tmp)
-        .and_then(|mut file| file.write_all(&bytes).and_then(|()| file.sync_all()))
-        .and_then(|()| fs::rename(&tmp, path))
-        // 旧文件原样保留，只清理残留临时文件
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
-        })
+    // 原子写（含 rename 前落盘与失败清理）在 `meliora_core::atomic_file`。tmp 名带
+    // 代纪与来源标签：防抖不保证上一次写盘已结束，固定名会让两代写盘截断同一个
+    // tmp 交错写。
+    StagedFile::create(path, format!(".tmp{tmp_tag}{generation}"))
+        .and_then(|mut file| file.write_all(&bytes).and_then(|()| file.finish()))
         // rename 成功才登记自写字节；两通道单点覆盖
         .inspect(|_| {
             if let Ok(mut last) = SETTINGS_LAST_SELF_WRITE.lock() {
@@ -506,21 +501,13 @@ pub fn patch_desktop_lyrics_pos_on_exit(path: &Path, pos: [f64; 2]) -> bool {
     let Ok(pretty) = serde_json::to_string_pretty(&value) else {
         return false;
     };
-    // 代纪推进即补写身份：其后进锁的防抖一律视为过代弃写
+    // 代纪推进即补写身份：其后进锁的防抖一律视为过代弃写。原子写与
+    // `write_settings_file` 是同一实现（rename 前落盘、失败时目标原样并清临时文件）
     let generation = SETTINGS_SAVE_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
-    let tmp = path.with_extension(format!("json.tmpprobe{generation}"));
-    File::create(&tmp)
+    StagedFile::create(path, format!(".tmpprobe{generation}"))
         .and_then(|mut file| {
-            file.write_all(pretty.as_bytes())?;
-            // 与 write_settings_file 的原子写标准一致：rename 前先落盘，
-            // 否则断电时 NTFS 可能元数据已落而数据未刷，settings.json 截断
-            file.sync_all()?;
-            Ok(())
-        })
-        .and_then(|()| fs::rename(&tmp, path))
-        // 目标文件原样保留，只清理残留临时文件
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
+            file.write_all(pretty.as_bytes())
+                .and_then(|()| file.finish())
         })
         .is_ok()
 }

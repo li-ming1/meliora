@@ -341,14 +341,6 @@ pub fn spawn_background_cache_task(
             return;
         }
 
-        // rename 前落盘：写侧只校验 HTTP is_success，没有这一步时 rename 前
-        // 的崩溃会留下 OS 缓冲未及写回的截断条目，探不开还得等 30 天清扫。
-        if let Err(e) = writer.get_ref().sync_all().await {
-            warn!("Audio cache sync error: {e}");
-            let _ = tokio::fs::remove_file(&tmp_path).await;
-            return;
-        }
-
         drop(writer);
 
         if total_written < 1024 {
@@ -372,9 +364,20 @@ pub fn spawn_background_cache_task(
             return;
         }
 
-        if let Err(e) = tokio::fs::rename(&tmp_path, &target_path).await {
-            warn!("Audio cache rename failed: {e}");
-            let _ = tokio::fs::remove_file(&tmp_path).await;
+        // rename 前落盘、失败时清掉半截文件——与全仓原子写同一实现
+        // （`atomic_file::commit`）。写侧只校验 HTTP is_success，没有落盘这一步时
+        // 掉电会留下 OS 缓冲未及写回的截断条目，探不开还得等 30 天清扫。完整性闸
+        // 排在它前面：要丢弃的半截文件不必刷盘。
+        let committed = crate::RUNTIME
+            .spawn_blocking({
+                let tmp_path = tmp_path.clone();
+                let target_path = target_path.clone();
+                move || crate::atomic_file::commit(&tmp_path, &target_path)
+            })
+            .await
+            .unwrap_or_else(|join_err| Err(std::io::Error::other(join_err)));
+        if let Err(e) = committed {
+            warn!("Audio cache finalize failed: {e}");
             return;
         }
 

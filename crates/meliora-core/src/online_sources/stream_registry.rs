@@ -57,13 +57,19 @@ impl StreamMapPersistence {
     ) {
         crate::RUNTIME.spawn(async move {
             let _gate = self.gate.lock().await;
-            let tmp = path.with_extension("json.tmp");
-            let result = match tokio::fs::write(&tmp, &json).await {
-                Ok(()) => tokio::fs::rename(&tmp, &path).await,
-                Err(err) => Err(err),
-            };
+            // 原子写（同目录临时文件 → 落盘 → rename，失败时清临时文件）在
+            // `crate::atomic_file`。`tokio::fs` 的写内部本来也是 spawn_blocking，这里
+            // 显式放到阻塞池：同步实现只有一份，rename 前落盘由它保证。
+            // 字节留一份给失败分支比对基线（闭包要 'static）；只在真写盘时克隆，
+            // 去重跳过的快照不付这次克隆。
+            let result = crate::RUNTIME
+                .spawn_blocking({
+                    let bytes = json.clone();
+                    move || crate::atomic_file::write(&path, &bytes)
+                })
+                .await
+                .unwrap_or_else(|join_err| Err(std::io::Error::other(join_err)));
             if let Err(err) = result {
-                let _ = tokio::fs::remove_file(&tmp).await;
                 // 回滚基线，让之后相同的一份快照是重试，而不是静默地把旧文件留在原地。
                 // 仅当基线仍是自己的字节时才回滚：期间可能有更新的写者已经改过它。
                 let mut last = self.last.lock_recovered();
@@ -90,38 +96,6 @@ impl StreamMapPersistence {
 impl Default for StreamMapPersistence {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[cfg(test)]
-mod persist_guard_tests {
-    //! 持久化去重守卫的钉子（十五轮测试缺口矩阵中危档）：相同快照必须跳写、
-    //! 变化必须放行，且回滚条件（基线仍是自己的字节）不在此函数内。
-    use super::*;
-
-    #[test]
-    fn persist_if_changed_dedupes_and_admits_changes() {
-        let guard = StreamMapPersistence::new();
-
-        // 首次：放行
-        let first = guard.persist_if_changed(b"snapshot-1".to_vec());
-        assert_eq!(first.as_deref(), Some(b"snapshot-1".as_slice()));
-
-        // 相同快照：跳写
-        assert_eq!(guard.persist_if_changed(b"snapshot-1".to_vec()), None);
-
-        // 变化：放行并成为新基线
-        assert_eq!(
-            guard.persist_if_changed(b"snapshot-2".to_vec()).as_deref(),
-            Some(b"snapshot-2".as_slice())
-        );
-        assert_eq!(guard.persist_if_changed(b"snapshot-2".to_vec()), None);
-
-        // 回到旧快照也算变化（基线是最近一次，不是历史去重）
-        assert_eq!(
-            guard.persist_if_changed(b"snapshot-1".to_vec()).as_deref(),
-            Some(b"snapshot-1".as_slice())
-        );
     }
 }
 

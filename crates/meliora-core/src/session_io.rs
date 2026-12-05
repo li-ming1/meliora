@@ -6,9 +6,11 @@
 //! 逻辑（签名/cookie 合成）不在此层，也绝不合并。毒化锁恢复统一在
 //! `crate::sync`。
 
-use std::{path::Path, time::Duration};
+use std::{io::Write as _, path::Path, time::Duration};
 
 use zed_reqwest::{Client, ClientBuilder};
+
+use crate::atomic_file::{DEFAULT_TMP_SUFFIX, StagedFile};
 
 pub fn load<T: serde::de::DeserializeOwned>(path: &Path, provider: &str) -> Option<T> {
     let contents = match std::fs::read_to_string(path) {
@@ -42,46 +44,20 @@ pub fn save<T: serde::Serialize + ?Sized>(value: &T, path: &Path, provider: &str
             return;
         }
     };
-    // 先写临时文件再改名就位（与 `playback/session_storage.rs` 同一套路）：
-    // 就地 truncate + 重写，进程在写的中途死掉会留下被截断的会话文件。
-    // Windows 上 `fs::rename` 会替换已存在的目标，因此该交换在所有受支持
-    // 平台都是原子的。
-    let tmp = path.with_extension("json.tmp");
-    // 会话文件里有 token 与签名流 URL；Unix 上按 umask 默认会是 0644，
-    // 同机其他用户可读。Windows 的用户目录 ACL 已足够，保持原样。
-    #[cfg(unix)]
-    let written = {
-        use std::io::Write as _;
-        use std::os::unix::fs::OpenOptionsExt as _;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .and_then(|mut file| {
-                file.write_all(json.as_bytes())
-                    .and_then(|()| file.sync_all())
-            })
+    // 原子写（同目录临时文件 → 落盘 → rename；失败时目标原样、临时文件被清）在
+    // `crate::atomic_file`。私有创建：会话文件里有 token 与签名流 URL，Unix 上按
+    // umask 默认会是 0644、同机其他用户可读；Windows 的用户目录 ACL 已足够。
+    let staged = StagedFile::create_private(path, DEFAULT_TMP_SUFFIX)
+        .and_then(|mut file| file.write_all(json.as_bytes()).map(|()| file));
+    let staged = match staged {
+        Ok(staged) => staged,
+        Err(err) => {
+            tracing::warn!(%err, "failed to write {provider} session temp file");
+            return;
+        }
     };
-    #[cfg(not(unix))]
-    let written = {
-        use std::io::Write as _;
-        // rename 前 sync：掉电时 NTFS 可能 rename 已落而数据未刷，会话文件
-        // （含 token）会以空/截断形态被下一次启动读到并静默重置
-        std::fs::File::create(&tmp).and_then(|mut file| {
-            file.write_all(json.as_bytes())
-                .and_then(|()| file.sync_all())
-        })
-    };
-    if let Err(err) = written {
-        tracing::warn!(%err, "failed to write {provider} session temp file");
-        let _ = std::fs::remove_file(&tmp);
-        return;
-    }
-    if let Err(err) = std::fs::rename(&tmp, path) {
+    if let Err(err) = staged.finish() {
         tracing::warn!(%err, "failed to persist {provider} session");
-        let _ = std::fs::remove_file(&tmp);
     }
 }
 

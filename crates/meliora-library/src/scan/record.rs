@@ -1,5 +1,4 @@
 use std::{
-    fs::File,
     io::{Error, ErrorKind, Write},
     path::{Path, PathBuf},
     sync::Arc,
@@ -9,6 +8,7 @@ use std::{
 use async_compression::tokio::bufread::ZlibDecoder;
 use camino::Utf8PathBuf;
 use flate2::{Compression, write::ZlibEncoder};
+use meliora_core::atomic_file::{DEFAULT_TMP_SUFFIX, StagedFile};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -100,44 +100,43 @@ fn log_write_failure(stage: &str, error: &Error, failure_hint: Option<&'static s
 }
 
 /// 用 zlib 压缩 `data`，并经由临时文件原子替换 `path`，保留写入流水线那套逐阶段失败
-/// 日志。它经 `write_record_atomic` 在阻塞池上运行。
+/// 日志。它经 `write_record_atomic` 在阻塞池上运行。原子写的收尾（落盘 → 关句柄 →
+/// rename，失败时清临时文件）在 `meliora_core::atomic_file::StagedFile`：写到一半的
+/// 临时文件由它的 `Drop` 清掉，本函数的错误分支不必各写一遍。
 fn compress_write_rename(
     path: PathBuf,
     data: Vec<u8>,
     label: String,
     failure_hint: Option<&'static str>,
 ) -> Result<(), ()> {
-    let tmp_path = path.with_extension("hsr.tmp");
-
-    let file = match File::create(&tmp_path) {
-        Ok(file) => file,
+    let staged = match StagedFile::create(&path, DEFAULT_TMP_SUFFIX) {
+        Ok(staged) => staged,
         // 什么都没创建出来，因此没有临时文件需要清理
         Err(e) => {
             log_write_failure(&format!("create {label} file"), &e, failure_hint);
             return Err(());
         }
     };
-    let mut encoder = ZlibEncoder::new(file, Compression::default());
+    let mut encoder = ZlibEncoder::new(staged, Compression::default());
 
     if let Err(e) = encoder.write_all(&data) {
         log_write_failure(&format!("write {label}"), &e, failure_hint);
-        let _ = std::fs::remove_file(&tmp_path);
         return Err(());
     }
-    let file = match encoder.finish() {
-        Ok(file) => file,
+    let staged = match encoder.finish() {
+        Ok(staged) => staged,
         Err(e) => {
             log_write_failure(&format!("close {label}"), &e, failure_hint);
-            let _ = std::fs::remove_file(&tmp_path);
             return Err(());
         }
     };
-    // 改名之前先关闭句柄，这样 Windows 绝不会看到源文件仍处于打开状态
-    drop(file);
 
-    if let Err(e) = std::fs::rename(&tmp_path, path) {
-        log_write_failure(&format!("rename {label} into place"), &e, failure_hint);
-        let _ = std::fs::remove_file(&tmp_path);
+    if let Err(e) = staged.finish() {
+        log_write_failure(
+            &format!("sync or rename {label} into place"),
+            &e,
+            failure_hint,
+        );
         return Err(());
     }
     Ok(())
@@ -155,9 +154,7 @@ async fn write_record_atomic(
 
     // 10 万条记录下 zlib 占记录写入成本的约 97%，所以压缩+写入+改名这后半段放到
     // 阻塞池上跑，而不是扫描工作线程；阶段失败在函数内部记录日志（并删掉临时文件）。
-    // tmp 路径与第二次 label clone 留在 move 闭包之外：下面那条 join-panic 分支
-    // 还得做清理和日志。
-    let tmp_path = path.with_extension("hsr.tmp");
+    // 第二次 label clone 留在 move 闭包之外：下面那条 join-panic 分支还要打日志。
     let task_label = label.clone();
     match spawn_blocking(move || compress_write_rename(path, data, task_label, failure_hint)).await
     {
@@ -167,9 +164,8 @@ async fn write_record_atomic(
             }
         }
         Ok(Err(())) => {}
-        // 阻塞任务在改名前 panic——丢掉可能只写了一半的临时文件，保留旧记录
+        // 阻塞任务 panic：`StagedFile` 随栈展开被 drop，写了一半的临时文件已清掉，旧记录保留
         Err(error) => {
-            let _ = std::fs::remove_file(&tmp_path);
             error!("Could not write {label}: {:?}", error);
             if let Some(hint) = failure_hint {
                 error!("{hint}");

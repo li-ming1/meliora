@@ -1,6 +1,7 @@
 use std::{collections::HashMap, fs, path::PathBuf};
 
 use gpui::App;
+use meliora_core::atomic_file::{DEFAULT_TMP_SUFFIX, StagedFile};
 use tracing::warn;
 
 // Phase B4c（2026-11-28）：数据模型族迁 meliora-ui-core storage_data——
@@ -63,26 +64,17 @@ impl Storage {
 
     /// 把 `StorageData` 保存到文件系统
     ///
-    /// 先写同目录临时文件再 rename 原子替换（Windows 侧为
+    /// 原子替换：先写同目录临时文件、落盘，再 rename 就位（Windows 侧为
     /// MOVEFILE_REPLACE_EXISTING），断电/崩溃不会留下截断的 `app_data.json`。
     pub fn save(&self, data: &StorageData) {
-        // 临时文件放同目录保证同卷 rename；`.tmp` 后缀拼接原文件名，避开真实扩展名
-        let mut tmp_name = self.path.file_name().unwrap_or_default().to_os_string();
-        tmp_name.push(".tmp");
-        let tmp_path = self.path.with_file_name(tmp_name);
-
-        let result = fs::File::create(&tmp_path)
-            .and_then(|file| {
-                serde_json::to_writer(&file, data)
-                    .map_err(|e| e.into())
-                    .and_then(|()| file.sync_all())
-            })
-            // file 已在此前闭包结束时 drop，Windows rename 替换不受句柄阻塞
-            .and_then(|()| fs::rename(&tmp_path, &self.path));
+        // 原子写（含 rename 前落盘与失败清理）在 `meliora_core::atomic_file`
+        let result = StagedFile::create(&self.path, DEFAULT_TMP_SUFFIX).and_then(|mut file| {
+            serde_json::to_writer(&mut file, data)
+                .map_err(|e| e.into())
+                .and_then(|()| file.finish())
+        });
         if let Err(e) = result {
             warn!("could not save `AppState` {:?}", e);
-            // 旧文件原样保留，只清理残留临时文件
-            let _ = fs::remove_file(&tmp_path);
         }
     }
 

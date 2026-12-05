@@ -175,7 +175,7 @@ async fn read_cached_cover(url: &str) -> Option<Vec<u8>> {
         .filter(|bytes| !bytes.is_empty())
 }
 
-/// 写盘（先写临时文件再 rename，避免留下半截文件）；best effort。
+/// 写盘（原子替换：先写临时文件、落盘，再 rename，避免留下半截文件）；best effort。
 /// 按值收聚合字节（`Bytes` 类 clone 即引用计数），闭包直接 move 落盘，
 /// 不再为写盘整体复制一遍。
 async fn write_cached_cover(url: &str, bytes: impl AsRef<[u8]> + Send + 'static) {
@@ -192,10 +192,7 @@ async fn write_cached_cover(url: &str, bytes: impl AsRef<[u8]> + Send + 'static)
             return Ok(());
         }
         std::fs::create_dir_all(&dir)?;
-        let tmp = dir.join(format!("{file}.tmp"));
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        crate::atomic_file::write(&path, bytes.as_ref())
     });
     if write.await.is_ok() {
         super::record_write_and_prune(

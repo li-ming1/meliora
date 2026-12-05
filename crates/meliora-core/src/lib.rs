@@ -34,6 +34,7 @@ pub static MIMALLOC_PURGE_DELAY_APPLIED: std::sync::atomic::AtomicBool =
 pub static MIMALLOC_PAGE_RESET_APPLIED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+pub mod atomic_file;
 pub mod devices;
 pub mod duration;
 pub mod env;

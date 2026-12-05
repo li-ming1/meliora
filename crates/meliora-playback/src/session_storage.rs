@@ -1,7 +1,7 @@
 use std::{io::BufReader, path::PathBuf, sync::Arc};
 
 use serde::{Deserialize, Serialize};
-use tokio::{fs, io::AsyncWriteExt, sync::watch};
+use tokio::sync::watch;
 use tracing::{error, warn};
 
 use crate::{events::RepeatState, queue::QueueItemData};
@@ -72,43 +72,21 @@ impl PlaybackSessionStorageWorker {
                 }
             };
 
-            // 先写临时文件再改名就位（与 `library/scan/record.rs` 同一套路）：就地
-            // truncate + 重写，进程写到一半死掉时会留下被截断的
-            // playback_session.json。`fs::rename` 在 Windows 上可替换已存在的目标，
-            // 因此在所有受支持平台上这次交换都是原子的。
-            let tmp_path = self.file_path.with_extension("json.tmp");
-
-            let mut file = match fs::File::create(&tmp_path).await {
-                Ok(file) => file,
-                Err(e) => {
-                    error!("Unable to create playback session temp file: {}", e);
-                    continue;
-                }
-            };
-
-            if let Err(e) = file.write_all(&json).await {
-                error!("Failed to write playback session file: {}", e);
-                let _ = fs::remove_file(&tmp_path).await;
-                continue;
-            }
-            // rename 前先 sync_all（对齐 settings.rs / session_io.rs 的全仓原子写
-            // 标准）：掉电窗口内 NTFS 可能 rename 元数据已落而数据未刷，下次启动
-            // 读到截断文件即静默回落空会话。playback_session.json 承载整条队列与
-            // 播放位，是硬阀门 exit(70)/更新重启交接的兜底文件，队列不可再生；
-            // 写入由 watch 通道驱动的后台 worker 执行，无热路径，值得多付一次刷盘。
-            if let Err(e) = file.sync_all().await {
-                error!("Failed to sync playback session file: {}", e);
-                let _ = fs::remove_file(&tmp_path).await;
-                continue;
-            }
-            if let Err(e) = file.shutdown().await {
-                error!("Failed to close playback session file: {}", e);
-                let _ = fs::remove_file(&tmp_path).await;
-                continue;
-            }
-            if let Err(e) = fs::rename(&tmp_path, &self.file_path).await {
-                error!("Failed to rename playback session file into place: {}", e);
-                let _ = fs::remove_file(&tmp_path).await;
+            // 原子写（同目录临时文件 → sync_all → rename；任一步失败都保持旧会话文件
+            // 原样并清掉临时文件）在 `meliora_core::atomic_file`。playback_session.json
+            // 承载整条队列与播放位，是硬阀门 exit(70)/更新重启交接的兜底文件，队列
+            // 不可再生；写入由 watch 通道驱动的后台 worker 执行，无热路径，值得多付
+            // 一次刷盘。文件 IO 与上面的序列化同在阻塞池：循环 await 结果，写入严格
+            // 有序。
+            let path = self.file_path.clone();
+            match tokio::task::spawn_blocking(move || {
+                meliora_core::atomic_file::write(&path, &json)
+            })
+            .await
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => error!("Failed to persist playback session file: {}", e),
+                Err(e) => error!("Playback session write task failed: {}", e),
             }
         }
     }
