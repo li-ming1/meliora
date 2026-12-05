@@ -753,6 +753,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 非 UTF-8 的 `.lrc` 侧车照常入词 | `crates/meliora-library/src/scan/decode/tests.rs`（`resolve_lyrics_reads_non_utf8_sidecar`） | `read_to_string(..).ok()`（`ef49807` 之前的形态）⇒ GBK 歌词整文件拒读，静默不入库、每次重扫重复失败 |
 | 酷狗字段提取认全各端点的拼写与形态；认不出时给「未知」而不是别的字段；不可解析的整数值继续试下一个键 | `src/ui/kugou.rs`（`field_extractors_accept_every_documented_shape`）、`src/ui/online_common.rs`（`i64_field_falls_through_unparseable_candidates`、`string_field_skips_empty_and_non_string_values`） | 少认一个候选（`a63a19d` 修的八处）⇒ 那个端点的曲目静默缺字段；不可解析的值落成 0 ⇒ 拿身份哨兵（架构契约 2）去匹配别的曲目 |
 | 封面收尾的每张专辑终态由收尾前状态与本趟输入唯一决定，且与书面规格逐行一致；改写行数 = 两态差异行数、没人引用的封面行被清扫、同一输入再收尾一遍零改写（8 轮 × 12 张随机形状专辑，断言五条分支都走到） | `crates/meliora-library/src/scan/artwork/tests.rs`（`finalize_spec`、`finalize_matches_its_written_spec_for_random_states`） | 某条分支在某种初始状态下多改/漏改一行（如保留文件夹封面那条连链接为空的专辑也去改曲目、多数派并列时不取最小哈希）；值守卫与规格的行计数不一致 ⇒ 「零改写」判定失真；孤儿清扫删掉仍被引用的行（外键直接报错）或漏行 ⇒ `artwork` 表只增不减。规格与实现是两份独立写法，测试只比对两边对同一输入的答案，不读实现的中间量 |
+| 分享链接的主机匹配只认精确主机名或点分隔的真子域 | `crates/meliora-core/src/kugou/import.rs`（`hosted_requires_the_exact_host_or_a_true_subdomain`） | 退回 `url.contains(针)` ⇒ `music.163.com.evil.com`、`evilmusic.163.com`、`music.163.com@evil.com`、路径或查询串里带针的地址都被当成网易链接去跟随和解析（`hosted` 同时是短链重定向后的落点校验），无错误无日志 |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG：`meliora_test_support::Lcg` 是唯一一份（不引新依赖、不碰 `rand`），
