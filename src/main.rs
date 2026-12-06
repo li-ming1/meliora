@@ -841,7 +841,9 @@ fn spawn_memory_probe() {
                     crate::ui::components::managed_image::render_cache_shrink(
                         crate::ui::components::managed_image::RENDER_CACHE_PRESSURE_KEEP,
                     );
-                    crate::ui::components::managed_image::backdrop_cache_shrink(1);
+                    // 背景缓存传 `None`（压力路径没有"正在显示"的键）：连当前那套一起逐出——
+                    // 元素自己持 Arc，显示不受影响，而压力下唯一真能归还的是预取图。
+                    crate::ui::components::managed_image::backdrop_cache_shrink(0, None);
                 }
                 if rising {
                     let (funnel_pending_mb, _, _) =

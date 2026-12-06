@@ -535,7 +535,8 @@ impl ImmersiveView {
         // 归还——普通模式下不为看不见的背景驻留 ~16MB（"退出界面即归
         // 还"纪律的执行点）。预取记忆一并清除：收缩后记忆指向的条目可
         // 能已被逐出，残留会让下次激活误信缓存命中而漏掉重预取。
-        // 未 detach 的 Task 置空即取消。
+        // 未 detach 的 Task 置空即取消；内层 tokio 管线会 detach 跑完，它落地的
+        // 是下面 shrink 钉住的同一个键（同键替换不计新增），因此不会多驻留一套。
         self.backdrop_task = None;
         // 在途预取一并取消：否则预取完成后 backdrop_cache_insert 会把下
         // 一首的大图写回刚被 shrink(1) 收缩的缓存（异步完成时序晚于本函数
@@ -544,6 +545,12 @@ impl ImmersiveView {
         if let Some(task) = self.prefetch_task.take() {
             task.abort();
         }
+        // 收缩时钉住正在显示的那套：`backdrop_key` + 它所在槽位的目标尺寸就是
+        // 背景缓存键。不钉就是纯 LRU，会先扔掉它、留下预取图（见
+        // `backdrop_cache_shrink` 的文档）。
+        let pinned = self.backdrop_layers[self.backdrop_active]
+            .clone()
+            .filter(|(key, _, _)| self.backdrop_key.as_ref() == Some(key));
         self.backdrop_key = None;
         self.backdrop_layers = [None, None];
         self.backdrop_pending_arm = false;
@@ -553,7 +560,7 @@ impl ImmersiveView {
         // 下次 activate 的 sync_lyrics（几十 KB 驻留）；重进时镜像无条件
         // 重建，清空零行为差。
         self.parsed = None;
-        backdrop_cache_shrink(1);
+        backdrop_cache_shrink(1, pinned.as_ref().map(|(key, _, (w, h))| (key, *w, *h)));
         // 退出沉浸页时异步触发一次 mimalloc purge：大图卸载后的几十兆堆碎片立刻归还系统，
         // 杜绝退出全屏后内存数字迟迟不降。
         meliora_core::RUNTIME.spawn(async {
@@ -817,14 +824,13 @@ impl ImmersiveView {
                         .spawn({
                             let key = key.clone();
                             let pool = pool.clone();
-                            // 解码 bound 给目标长边 25% 余量：KuGou 2048 源不被
-                            // 压缩（2048 < 2400），超大本地图先 box 压到界内，
-                            // 之后只做一次 Lanczos 裁剪重采样。
-                            let bound = (target_w.max(target_h) * 5 / 4).clamp(2048, 3200);
+                            // `thumb_size` 实参在 Backdrop 模式下被忽略（目标尺寸走
+                            // `ImageCacheMode::Backdrop(Some((w, h)))` 打包进缓存键），
+                            // 解码恒为全尺寸原图，分配上限由解码器的字节限阀兜底。
                             async move {
                                 key.retrieve(
                                     pool,
-                                    bound,
+                                    0,
                                     ImageCacheMode::Backdrop(Some((target_w, target_h))),
                                 )
                                 .await

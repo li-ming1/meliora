@@ -1024,20 +1024,36 @@ fn backdrop_cache_insert(key: RenderCacheKey, image: Arc<RenderImage>) {
     }
 }
 
-/// 退出沉浸模式时收缩背景缓存：从 LRU 尾部逐出多余的成图（经回收漏斗
-/// 1s 短门放行像素与瓦片）。普通模式下沉浸页的预取图与上一首不该继续
-/// 驻留——`keep=1` 保留当前歌曲一套（重进沉浸页秒开），其余立刻让位，
-/// 省下 ~16MB 给普通界面。这是"退出界面即归还"纪律的执行点。
-pub fn backdrop_cache_shrink(keep: usize) {
+/// 退出沉浸模式/内存压力时收缩背景缓存：逐出多余的成图（经回收漏斗 1s 短门
+/// 放行像素与瓦片）。普通模式下沉浸页的预取图与上一首不该继续驻留，这是
+/// "退出界面即归还"纪律的执行点。
+///
+/// `pin` = 正在显示的那一套（键 + 目标尺寸），**永不逐出**，优先于 `keep`。
+/// 调用方必须传：本缓存的顺序是"布防顺序"而非绘制热度——当前曲目先入队、
+/// 预取下一首后入队，元素只在建立 keyed state 时查一次缓存，之后不再 touch。
+/// 纯按队头逐出会先扔掉正在显示的那套、留下从未绘制的预取图（2026-12-06 定案：
+/// 退出后仍驻留 ~15MB 预取图，而"重进秒开"反而要重付整条管线）。压力路径传
+/// `None`（它没有键可钉，元素自己持 Arc，显示不受影响）。
+pub fn backdrop_cache_shrink(keep: usize, pin: Option<(&ManagedImageKey, u32, u32)>) {
+    let pinned = pin.map(|(key, w, h)| RenderCacheKey {
+        key: key.clone(),
+        thumb: pack_backdrop_thumb(w, h),
+    });
     let mut cache = lock_backdrop_cache();
-    while cache.usage.len() > keep {
-        if let Some(oldest) = cache.usage.pop_front()
-            && let Some((old, old_bytes)) = cache.cache.remove(&oldest)
-        {
+    // 每个条目本轮最多考察一次：钉住的条目挪到队尾后不再被取到，不会死循环。
+    let mut budget = cache.usage.len();
+    while budget > 0 && cache.usage.len() > keep {
+        budget -= 1;
+        let Some(oldest) = cache.usage.pop_front() else {
+            break;
+        };
+        if pinned.as_ref() == Some(&oldest) {
+            cache.usage.push_back(oldest);
+            continue;
+        }
+        if let Some((old, old_bytes)) = cache.cache.remove(&oldest) {
             cache.bytes = cache.bytes.saturating_sub(old_bytes);
             queue_tile_drop(oldest, old);
-        } else {
-            break;
         }
     }
 }
@@ -1958,6 +1974,28 @@ mod tests {
     }
 
     /// 背景级（≥4MB）图像走 1s 短年龄门老化（2026-11-04 决议），一连串切歌不会把背景拖住；
+    /// 收缩必须钉住正在显示的那一套：缓存顺序是布防顺序（当前曲目先入队、预取
+    /// 后入队），所以队头恰好是正在显示的那套——纯队头逐出把它扔掉、留下预取图
+    /// （2026-12-06 定案：退出后 ~15MB 不回，重进还要重付整条管线）。
+    #[test]
+    fn backdrop_shrink_pins_the_displayed_entry_and_drops_the_prefetch() {
+        let (w, h) = (1920u32, 1080u32);
+        let thumb = pack_backdrop_thumb(w, h);
+        let displayed = ManagedImageKey::Album(1);
+        let prefetched = ManagedImageKey::Album(2);
+        backdrop_cache_insert(key(1, thumb), test_image());
+        backdrop_cache_insert(key(2, thumb), test_image());
+
+        backdrop_cache_shrink(1, Some((&displayed, w, h)));
+        assert!(backdrop_cache_contains(&displayed, w, h));
+        assert!(!backdrop_cache_contains(&prefetched, w, h));
+
+        // 压力路径传 `None`：连当前这套一起逐出（元素自己持 Arc，显示不受影响）。
+        backdrop_cache_insert(key(1, thumb), test_image());
+        backdrop_cache_shrink(0, None);
+        assert_eq!(backdrop_cache_stats().0, 0);
+    }
+
     /// 封面走 5s 门。短门必须始终高于沉浸页 crossfade 窗口——淡出期间旧元素（及其瓦片）
     /// 仍在绘制。
     #[test]
