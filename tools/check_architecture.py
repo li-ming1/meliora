@@ -806,6 +806,19 @@ def _string_literals(src: str) -> list[tuple[int, str]]:
     ]
 
 
+def _comment_lines(src: str) -> list[tuple[int, str]]:
+    """注释的 `(起始行号, 原文片段)`，按出现次序；跨行注释按物理行切开，每行一项。"""
+    out: list[tuple[int, str]] = []
+    for start, end, kind in _blank_spans(src):
+        if kind == "comment":
+            first = src.count("\n", 0, start)
+            out.extend(
+                (first + offset, line)
+                for offset, line in enumerate(src[start:end].split("\n"))
+            )
+    return out
+
+
 def _after_attributes(lines: list[str], index: int) -> int:
     """`lines[index]` 是属性时，返回其后第一条目行的行号（属性之间可能还夹着别的属性或文档注释）。"""
     follow = index + 1
@@ -1448,13 +1461,17 @@ _LEDGER_LINE_REF = re.compile(
 )
 _LEDGER_REF_EXISTS: dict[str, bool] = {}
 
+# Rust 注释里的同一形态：不要求反引号包裹（注释里多半是裸写）。
+_CODE_LINE_REF = re.compile(r"[\w.\-/…]+\.(?:rs|sql|yml|yaml|toml|py|md|json|txt|cmd|sh):\d+")
+
 
 def _ledger_ref_points_at_repo(path: str) -> bool:
     """行号引用的路径是否指向仓库里的真实文件。
 
     裸文件名按 `src/`、`crates/`、`tools/`、`assets/` 下有没有同名文件算；省略前缀的
     写法（`…/x.rs`）无法核对，按指向仓库处理。反证表里引用的探针文件不在仓库里，
-    所以不拦——它们的位置本来就写成 `N:`。
+    所以不拦——它们的位置本来就写成 `N:`。Rust 注释里指向上游源码的行号（gpui 的
+    `window.rs`）同理不拦。
     """
     if path not in _LEDGER_REF_EXISTS:
         if path.startswith(("…", "...")):
@@ -1470,23 +1487,36 @@ def _ledger_ref_points_at_repo(path: str) -> bool:
 
 
 def check_no_source_line_refs() -> None:
-    """台账里不得用「路径:行号」指向源码——写「文件 + 符号」。
+    """台账与 Rust 注释里不得用「路径:行号」指向仓库内的源码——写「文件 + 符号」。
 
     本文件的写法约束是「每行必须可验证」，而行号在代码挪动后静默指空。2026-12-05
-    清理时 80 处行号引用（108 个行号）里大多数已经指错（同一条记录里的符号早已下移
-    几十行），还有 3 条「扫过」记录连内容都跟着失实（路径写错、把测试函数里的线程
-    算成生产线程）。
+    清理台账时 80 处行号引用（108 个行号）里大多数已经指错（同一条记录里的符号早已
+    下移几十行），还有 3 条「扫过」记录连内容都跟着失实（路径写错、把测试函数里的
+    线程算成生产线程）。Rust 注释是同一条纪律的另一半：2026-12-06 扩面时现存 5 处
+    行号全部与现状不符（偏差 3 到 136 行，其中一处已经落进另一个函数体）。只拦指向
+    仓库内文件的引用——指向上游源码的行号无从按本仓库核对，不拦。
     """
     text = GOVERNANCE.read_text(encoding="utf-8")
     for lineno, line in enumerate(text.split("\n"), 1):
         for match in _LEDGER_LINE_REF.finditer(line):
-            path = re.split(r":\d", match.group(0), 1)[0].lstrip("`")
+            path = re.split(r":\d", match.group(0), maxsplit=1)[0].lstrip("`")
             if not path or _ledger_ref_points_at_repo(path):
                 fail(
                     "no-source-line-refs",
                     f"docs/GOVERNANCE.md:{lineno}",
                     f"{match.group(0)}（行号会静默指空，改写成「文件 + 符号」）",
                 )
+    for path, src in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        for lineno, comment in _comment_lines(src):
+            for match in _CODE_LINE_REF.finditer(comment):
+                target = re.split(r":\d", match.group(0), maxsplit=1)[0]
+                if _ledger_ref_points_at_repo(target):
+                    fail(
+                        "no-source-line-refs",
+                        f"{rel}:{lineno + 1}",
+                        f"{match.group(0)}（行号会静默指空，改写成「文件 + 符号」）",
+                    )
 
 
 # ---------------------------------------------------------------- 规则 24：SQL 对现形 schema
