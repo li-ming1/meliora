@@ -123,20 +123,22 @@ pub fn parse_lrc(content: &str) -> Option<Vec<LrcLine>> {
     // `[offset:N]`：毫秒级全局平移（正值延后），LRC 规范里唯一的元数据副作用。
     // 丢弃它会让带校准偏移的本地 .lrc 整体错位。
     if let Some(shift) = lrc_offset_ms(content) {
-        let apply = |ms: u64| {
-            if shift >= 0 {
-                ms.saturating_add(shift as u64)
-            } else {
-                ms.saturating_sub(shift.unsigned_abs())
-            }
-        };
         for line in &mut lines {
-            line.time_ms = apply(line.time_ms);
+            line.time_ms = shift_time(line.time_ms, shift);
         }
     }
 
     lines.sort_by_key(|l| l.time_ms);
     Some(lines)
+}
+
+/// 按 `[offset:N]` 平移一条行时间（正延后、负提前，早于 0 钳位）。
+pub(super) fn shift_time(ms: u64, offset: i64) -> u64 {
+    if offset >= 0 {
+        ms.saturating_add(offset as u64)
+    } else {
+        ms.saturating_sub(offset.unsigned_abs())
+    }
 }
 
 /// 读出 `[offset:±N]` 的毫秒平移量；缺失或非法时返回 `None`。

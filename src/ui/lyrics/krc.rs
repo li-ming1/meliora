@@ -23,7 +23,7 @@ use flate2::read::ZlibDecoder;
 use gpui::SharedString;
 use serde::Deserialize;
 
-use super::lrc::{LrcLine, LrcWord};
+use super::lrc::{LrcLine, LrcWord, shift_time};
 
 /// KRC 固定异或 key（前 4 字节为长度/头，之后逐一异或此表）。
 #[cfg(feature = "kugou")]
@@ -81,10 +81,18 @@ pub fn decrypt_krc(base64_content: &str) -> Option<String> {
 /// 解析 KRC 明文歌词。返回按时间排序的行列表；没有任何歌词行时返回
 /// `None`（此时调用方应回退到 LRC）。
 pub fn parse_krc(content: &str) -> Option<Vec<LrcLine>> {
-    // 第一遍：收集 `[language:]` 块里的翻译/音译。
+    // 第一遍：收集 `[language:]` 块里的翻译/音译，以及头部 `[offset:N]`。
+    // 头部的 offset 与 LRC 同义（正延后、负提前），拼词行时间需同样平移。
     let (mut translations, mut romanizations) = (None, None);
+    let mut offset_ms = 0i64;
     for line in content.lines() {
         let line = line.trim();
+        if let Some(value) = line
+            .strip_prefix("[offset:")
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            offset_ms = value.trim().parse().unwrap_or(0);
+        }
         if let Some(encoded) = line.strip_prefix("[language:") {
             let Some(encoded) = encoded.strip_suffix(']') else {
                 continue;
@@ -114,7 +122,9 @@ pub fn parse_krc(content: &str) -> Option<Vec<LrcLine>> {
         let Some((start_ms, _duration_ms, raw)) = parse_timed_line(line) else {
             continue; // 元数据 / [language:] 行
         };
-
+        // 词元时间 = 行起点 + 标签内的相对偏移，因此只平移行起点即可
+        // （两者同处一条时间线）。
+        let start_ms = shift_time(start_ms, offset_ms);
         let (mut text, mut words) = parse_words(raw, start_ms);
         // 字级数据只有在能拼回整行时才保留：消费方（歌词面板/沉浸页/桌面歌词）
         // 一旦看到 words 非空就只按字绘制，拼不回就意味有字符只会出现在 text
@@ -353,6 +363,16 @@ mod tests {
             Some("\u{4F60}\u{597D}\u{4E16}\u{754C}")
         );
         assert_eq!(lines[1].translation.as_deref(), Some("\u{5929}\u{7A7A}"));
+    }
+
+    #[test]
+    fn parse_krc_applies_header_offset_to_line_times() {
+        // 头部 `[offset:N]` 与 LRC 同义：正延后、负提前，早于 0 钳位。
+        let lines = parse_krc("[offset:250]\n[1000,500]<0,500,0>a\n").expect("parse");
+        assert_eq!(lines[0].time_ms, 1250);
+        assert_eq!(lines[0].words[0].time_ms, 1250);
+        let lines = parse_krc("[offset:-2000]\n[1000,500]a\n").expect("parse");
+        assert_eq!(lines[0].time_ms, 0);
     }
 
     #[test]
