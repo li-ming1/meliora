@@ -3,8 +3,10 @@
 //!
 //! 三条不能破的契约（细节见 `AGENTS.md` 2026-11-29 审计节）：**导航三段化**——可播性
 //! `stat` 绝不进 UI 共享的 `Arc<RwLock<..>>` 写锁；**镜像对齐双核**（5A-2）——UI 侧
-//! 队列 Vec 与 `PlaybackSessionData` 必须同一次可见；**恒等守卫后置**（REG-4）——
-//! 变更前后做逐位比对再上报。undo 与 session 去抖在子模块（`undo.rs`/`session.rs`，
+//! 队列 Vec 与 `PlaybackSessionData` 必须同一次可见；**恒等守卫**（REG-4）——多选移动
+//! 在改动前按「每个位置最后落的是哪一条」投影比对，与真的重建再逐位比对等价
+//! （`move_items_identity_check_matches_an_actual_rebuild`），恒等则不校准位置、不写
+//! 会话、不推 undo。undo 与 session 去抖在子模块（`undo.rs`/`session.rs`，
 //! `use super::*` 白盒拆分）。
 
 use std::{
@@ -18,6 +20,7 @@ use std::{
 use rand::{rng, seq::SliceRandom};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
+use tracing::warn;
 
 use crate::{events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData};
 use meliora_core::sync::RecoveredRwLock;
@@ -327,6 +330,14 @@ impl QueueManager {
             let original_queue = if shuffle && session_original_queue.len() == queue_len {
                 session_original_queue
             } else if shuffle {
+                // 镜像与队列长度不符（旧版本会话文件、外部改写过 playback_session.json）：
+                // 退回「洗牌序即原序」——关随机播放会变成一次静默的恒等重排。这是降级
+                // 而不是崩溃，但必须有痕迹，否则用户报「关不掉随机」时无从查起。
+                warn!(
+                    "会话快照的随机镜像与队列长度不符（{} vs {}），随机序退回原序",
+                    session_original_queue.len(),
+                    queue_len
+                );
                 Arc::clone(&queue)
             } else {
                 Arc::new(Vec::new())
@@ -390,9 +401,7 @@ impl QueueManager {
         let Some(position) = self.current_position() else {
             return false;
         };
-        let Ok(mut guard) = self.queue.write() else {
-            return false;
-        };
+        let mut guard = self.queue.write_recovered();
         match Arc::make_mut(&mut guard).get_mut(position) {
             Some(item) => {
                 item.replace_path(path);
@@ -417,9 +426,7 @@ impl QueueManager {
                 _ => return false,
             }
         };
-        let Ok(mut guard) = self.queue.write() else {
-            return false;
-        };
+        let mut guard = self.queue.write_recovered();
         match Arc::make_mut(&mut guard).get_mut(index) {
             Some(item) => {
                 item.replace_path(fresh);
@@ -1188,7 +1195,9 @@ impl QueueManager {
     }
 
     /// 把一个条目从一个位置移到另一个位置。与 dequeue/insert 同型，undo
-    /// 记录无条件进行。
+    /// 记录无条件进行。目标位越界按末尾钳位，与 [`Self::move_items`] 的
+    /// `to.min(len - k)` 同口径：同一个「拖到末行之下」的手势不能因为选中行数
+    /// 不同而一个静默失效、一个生效。
     pub fn move_item(&mut self, from: usize, to: usize) -> MoveResult {
         if from == to {
             return MoveResult::Unchanged;
@@ -1199,7 +1208,14 @@ impl QueueManager {
 
         let mut queue = self.queue.write_recovered();
 
-        if from >= queue.len() || to >= queue.len() {
+        if from >= queue.len() {
+            return MoveResult::Unchanged;
+        }
+
+        let to = to.min(queue.len() - 1);
+        if from == to {
+            // 钳位把目标拉回原位：与上面的 `from == to` 同样无事可做——不得留一步
+            // 看不见的 undo（Ctrl+Z 会先吃掉它），也不得多付一次会话写。
             return MoveResult::Unchanged;
         }
 
@@ -2466,6 +2482,24 @@ mod tests {
 
         assert_eq!(res, MoveItemsResult::Moved);
         assert_eq!(queue_ids(&manager), vec![3, 4, 5, 1, 2]);
+    }
+
+    /// 单条路径与 `move_items` 同口径钳位（`to.min(len - 1)`）：同一个「拖到末行之
+    /// 下」的手势不能因为选中行数不同而一个静默失效、一个生效。
+    #[test]
+    fn move_item_clamps_destination_to_end() {
+        let mut manager = manager_with_queue(vec![item(1), item(2), item(3)]);
+
+        let res = manager.move_item(0, 99);
+        assert!(matches!(res, MoveResult::Moved));
+        assert_eq!(queue_ids(&manager), vec![2, 3, 1]);
+
+        // 钳位把目标拉回原位：与 `from == to` 一样无事可做，也不得推一步看不见的 undo。
+        let undo_len = manager.undo_stack.len();
+        let res = manager.move_item(2, 3);
+        assert!(matches!(res, MoveResult::Unchanged));
+        assert_eq!(queue_ids(&manager), vec![2, 3, 1]);
+        assert_eq!(manager.undo_stack.len(), undo_len);
     }
 
     // ─── 恒等多选拖放零副作用（REG-4） ────────────────────────────────────

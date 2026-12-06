@@ -232,6 +232,15 @@ impl QueueManager {
                 previous_shuffle,
             }) => {
                 let mut queue = self.queue.write_recovered();
+
+                // 越界说明队列在记录之后被别处改过（LIFO 纪律下不可达，见该变体的
+                // 文档）：整体放弃而不是半还原——内容与光标必须同步不动，否则光标
+                // 指向的槽位与槽位里的条目错位；越界的 `Vec::remove` 在 panic=abort
+                // 构建下直接杀进程。与下面 `MovedMany` 的守门同口径。
+                if new >= queue.len() || original >= queue.len() {
+                    return Self::undo_result_from_state(&queue, self.queue_next, self.shuffle);
+                }
+
                 let queue = Arc::make_mut(&mut queue);
 
                 let item = queue.remove(new);
@@ -249,18 +258,20 @@ impl QueueManager {
                 previous_shuffle,
             }) => {
                 let mut queue = self.queue.write_recovered();
-                let queue = Arc::make_mut(&mut queue);
 
                 // 目标块里的就是被移动的条目（见 `UndoAction::MovedMany`）：整块取出，
                 // 与 pristine 下标配对后走和 `Removed` 相同的升序归并——单遍 O(n)、
-                // 零克隆。块越界说明队列在记录之后被别处改过：沿用旧实现的守卫语义，
-                // 不还原、不 panic。
+                // 零克隆。块越界说明队列在记录之后被别处改过：整体放弃（内容与光标都
+                // 不动，见 `Moved` 分支的同一守门），不 panic。
                 let block_end = destination.saturating_add(indices.len());
-                if block_end <= queue.len() {
-                    let mut moved: SmallVec<[(usize, QueueItemData); 1]> = SmallVec::new();
-                    moved.extend(indices.into_iter().zip(queue.drain(destination..block_end)));
-                    Self::undo_reinsert_items(queue, moved);
+                if block_end > queue.len() {
+                    return Self::undo_result_from_state(&queue, self.queue_next, self.shuffle);
                 }
+
+                let queue = Arc::make_mut(&mut queue);
+                let mut moved: SmallVec<[(usize, QueueItemData); 1]> = SmallVec::new();
+                moved.extend(indices.into_iter().zip(queue.drain(destination..block_end)));
+                Self::undo_reinsert_items(queue, moved);
 
                 self.queue_next = previous_queue_next;
                 self.shuffle = previous_shuffle;
@@ -304,7 +315,7 @@ mod tests {
         DequeueManyResult, MoveItemsResult, QueueManager,
         tests::{QueueManagerState, item, manager_with_queue, queue_ids, snapshot},
     };
-    use super::UndoResult;
+    use super::{UndoAction, UndoResult};
 
     fn assert_undo_round_trip(manager: &mut QueueManager, before: QueueManagerState) {
         let undo = manager.undo_last_action();
@@ -353,6 +364,34 @@ mod tests {
         manager.dequeue(1);
 
         assert_undo_round_trip(&mut manager, before);
+    }
+
+    /// 下标失效的 undo 记录（记录之后队列被别处改过）必须整体放弃：内容、光标与随机态
+    /// 一个都不动。LIFO 纪律下不可达，但失败方向必须是「什么都不做」——半还原会让光标
+    /// 指向别的条目，越界的 `Vec::remove` 在 panic=abort 下直接杀进程。
+    #[test]
+    fn stale_move_undo_entries_abandon_the_whole_restore() {
+        let mut manager = manager_with_queue(vec![item(1), item(2), item(3)]);
+        manager.set_position(2);
+        let before = snapshot(&manager);
+
+        manager.undo_stack.push_back(UndoAction::Moved {
+            original: 99,
+            new: 0,
+            previous_queue_next: 1,
+            previous_shuffle: true,
+        });
+        assert!(!matches!(manager.undo_last_action(), UndoResult::None));
+        assert_eq!(snapshot(&manager), before);
+
+        manager.undo_stack.push_back(UndoAction::MovedMany {
+            indices: vec![0, 1],
+            destination: 99,
+            previous_queue_next: 1,
+            previous_shuffle: true,
+        });
+        assert!(!matches!(manager.undo_last_action(), UndoResult::None));
+        assert_eq!(snapshot(&manager), before);
     }
 
     #[test]
