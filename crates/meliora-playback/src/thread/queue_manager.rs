@@ -1563,7 +1563,7 @@ mod tests {
     };
     use crate::{events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData};
     use meliora_settings::playback::PlaybackSettings;
-    use meliora_test_support::TestDir;
+    use meliora_test_support::{Lcg, TestDir};
 
     #[derive(Debug, Clone, PartialEq)]
     pub(super) struct QueueManagerState {
@@ -1660,21 +1660,11 @@ mod tests {
         }
 
         let mut manager = manager_with_queue((0..5).map(item).collect());
-        let mut seed: u64 = 0x5eed_1234;
-        fn pick(seed: &mut u64, bound: usize) -> usize {
-            *seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            if bound == 0 {
-                0
-            } else {
-                ((*seed >> 33) as usize) % bound
-            }
-        }
+        let mut rng = Lcg::new(0x5eed_1234);
         for step in 0..300 {
-            let a = pick(&mut seed, manager.len());
-            let b = pick(&mut seed, manager.len());
-            let op = match pick(&mut seed, 9) {
+            let a = rng.next_below(manager.len() as u64) as usize;
+            let b = rng.next_below(manager.len() as u64) as usize;
+            let op = match rng.next_below(9) {
                 0 => {
                     manager.next(true);
                     "next"
