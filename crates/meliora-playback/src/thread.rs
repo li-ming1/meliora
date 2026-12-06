@@ -396,7 +396,8 @@ impl PlaybackThread {
             self.no_progress_cycles = 0;
         }
 
-        // 冲刷防抖的队列会话快照：批量变更合并成每个防抖窗口一次全队列快照。
+        // 冲刷本轮挂起的会话快照：同一轮命令批量里的多次变更合并成一次。不看防抖
+        // 窗口——下一步线程可能挂起，脏快照不能留到挂起之后。
         self.queue.flush_pending_session();
 
         self.process_metadata_update();

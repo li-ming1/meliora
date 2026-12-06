@@ -1248,6 +1248,30 @@ impl QueueManager {
         res
     }
 
+    /// 批量移动是否会原样落回：把 `indices`（升序、互异、均在队列内）处的条目取出、
+    /// 再从 `insert_at` 起连续插回，结果与原队列逐位内容相等。它和「真的重建一遍、
+    /// 再跟快照逐位比对」是同一个判定，只是放在改动之前做——不必另持一份整队快照。
+    /// 持着快照，随后的 `Arc::make_mut` 就必然深拷整队（10 万项约 7.65 ms，2026-12-06
+    /// 实测，见 `report_session_snapshot_costs`），而 `move_items` 全程握着 UI 队列
+    /// 面板/歌词面板每帧要读的写锁。
+    fn move_items_is_identity(
+        queue: &[QueueItemData],
+        indices: &[usize],
+        insert_at: usize,
+    ) -> bool {
+        // 未被移动的条目在原队列里的下标，升序：它们按序填满目标块之外的位置
+        let mut kept_sources = (0..queue.len()).filter(|idx| indices.binary_search(idx).is_err());
+        let block = insert_at..insert_at + indices.len();
+        (0..queue.len()).all(|position| {
+            let lands = if block.contains(&position) {
+                indices[position - insert_at]
+            } else {
+                kept_sources.next().expect("保留项恰好填满块外的位置")
+            };
+            queue[lands] == queue[position]
+        })
+    }
+
     /// 把多个条目移到同一个目标位置。
     ///
     /// `indices`（升序）处的条目先被移除，再从 `to` 起连续插回。目标 `to` 指的是
@@ -1277,11 +1301,26 @@ impl QueueManager {
             };
         }
 
-        let previous_queue_next = self.queue_next;
-        let previous_shuffle = self.shuffle;
-
         // `to` 是移除后队列里的插入位置（调用方会为超出主源下标的额外移除做补偿）
         let insert_at = to.min(queue.len() - indices.len());
+
+        // 恒等守卫：选中块拖回自己的间隙时，移动产出与原队列完全相同的序列（queue.rs
+        // 四边界测试钉住的坐标层恒等形状，含尾部钳位变体）——与单选 from==to→Unchanged
+        // 对称：不校准位置、不写会话、不推 undo，否则 Ctrl+Z 会先吃掉一步看不见的
+        // 动作，且每次原位拖放多付一次防抖会话写。比对走 QueueItemData::PartialEq
+        // （db_id/db_album_id/path 内容相等，刻意排除 uid）：本函数只重排既有条目、不换
+        // 内容，内容序列相同即用户视角无变化；同内容相邻项互换落入恒等分支属有意接受
+        // （视觉与会话快照均无差异）。判定按「每个位置上最后落的是哪一条」投影后逐位
+        // 比对（`move_items_is_identity`，与真的重建再比等价，由
+        // `move_items_identity_check_matches_an_actual_rebuild` 钉住），天然命中全部恒等
+        // 形状——不是按坐标推演，那会漏掉同内容条目互换的形状。恒等拖放零副作用。
+        if Self::move_items_is_identity(&queue, &indices, insert_at) {
+            drop(queue);
+            return MoveItemsResult::Unchanged;
+        }
+
+        let previous_queue_next = self.queue_next;
+        let previous_shuffle = self.shuffle;
 
         // 单遍重建替代逐项 remove+insert（与 dequeue_many 同型）：旧实现对
         // 每个移动项各做一次 O(n) memmove（k 项即 O(k×n)），全程持有 UI 队列
@@ -1290,8 +1329,6 @@ impl QueueManager {
         // 只记 pristine 升序下标（撤销时还原的就是放回队列的这些条目，缘由见该
         // 变体的文档）。
         let move_set: FxHashSet<usize> = indices.iter().copied().collect();
-        // 恒等守卫的基准快照：整队 Arc 引用计数递增，零拷贝；重建后与之比对。
-        let before = Arc::clone(&queue);
         {
             let queue = Arc::make_mut(&mut queue);
             let mut kept = Vec::with_capacity(queue.len() - move_set.len());
@@ -1305,21 +1342,6 @@ impl QueueManager {
             }
             kept.splice(insert_at..insert_at, moved);
             *queue = kept;
-        }
-
-        // 恒等守卫（后置判定）：选中块拖回自己的间隙时，分区重建产出与原队列
-        // 完全相同的序列（queue.rs 四边界测试钉住的坐标层恒等形状，含尾部钳位
-        // 变体）——与单选 from==to→Unchanged 对称：不校准位置、不写会话、不推
-        // undo，否则 Ctrl+Z 会先吃掉一步看不见的动作，且每次原位拖放多付一次
-        // 防抖会话写。选后置逐位比对而非前置坐标推演：天然命中全部恒等形状，
-        // 而判错形状的代价是吞真 undo，宁保守勿激进。比对放在 persist 之前，
-        // 恒等拖放零副作用。比对走 QueueItemData::PartialEq（db_id/db_album_id/
-        // path 内容相等，刻意排除 uid）：本函数只重排既有条目、不换内容，内容
-        // 序列相同即用户视角无变化；同内容相邻项互换落入恒等分支属有意接受
-        // （视觉与会话快照均无差异）。
-        if **queue == *before {
-            drop(queue);
-            return MoveItemsResult::Unchanged;
         }
 
         // 校准当前位置
@@ -2047,6 +2069,49 @@ mod tests {
             states, 60,
             "状态数：可播性 2 × 队列长 0..=4 的光标位之和 (1+2+3+4+5) × 随机开关 2"
         );
+    }
+
+    /// 恒等判定与「真的重建一遍再逐位比对」等价：随机队列（内容只有 3 种——同内容条目
+    /// 互换落进恒等分支是有意接受的形状）、随机下标集与目标位，两种判法必须同真同假。
+    #[test]
+    fn move_items_identity_check_matches_an_actual_rebuild() {
+        let missing = PathBuf::from("/meliora-prop-missing");
+        let mut rng = Lcg::new(0x5EED_2026_1206);
+        let (mut cases, mut identities) = (0usize, 0usize);
+        for _ in 0..4_000 {
+            let len = rng.next_below(9) as usize;
+            let queue: Vec<QueueItemData> = (0..len)
+                .map(|i| prop_item((i % 3) as i64 + 1, &missing))
+                .collect();
+            let indices: Vec<usize> = (0..len).filter(|_| rng.chance(45)).collect();
+            if indices.len() < 2 {
+                continue;
+            }
+            let to = rng.next_below(len as u64 + 3) as usize;
+            let insert_at = to.min(len - indices.len());
+
+            let mut rebuilt: Vec<QueueItemData> = queue
+                .iter()
+                .enumerate()
+                .filter(|(idx, _)| !indices.contains(idx))
+                .map(|(_, item)| item.clone())
+                .collect();
+            rebuilt.splice(
+                insert_at..insert_at,
+                indices.iter().map(|&idx| queue[idx].clone()),
+            );
+
+            cases += 1;
+            let identity = QueueManager::move_items_is_identity(&queue, &indices, insert_at);
+            assert_eq!(
+                identity,
+                rebuilt == queue,
+                "queue={queue:?} indices={indices:?} insert_at={insert_at}"
+            );
+            identities += usize::from(identity);
+        }
+        assert!(cases >= 1_500, "用例数 {cases}");
+        assert!(identities >= 200, "恒等形状只出现 {identities} 次");
     }
 
     /// 成本探针：多选移动在千 / 万 / 十万项队列上的单次耗时（默认 #[ignore]）。

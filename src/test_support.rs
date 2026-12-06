@@ -616,13 +616,13 @@ mod scale_probe {
         }
     }
 
-    /// 会话快照的真实单价：`send_session_with_queue` 每次**深拷贝整条队列**
-    /// 再序列化落盘（`queue_manager/session.rs` 顶部那条注释承认这点，并用
-    /// 500ms 前缘防抖把突发压成"每窗口一次快照"）。本机歌单只有 20 项，
-    /// 所以"随机播放全部 10 万曲"那档从来没人量过：一次快照 = 一次
-    /// O(队列) 深拷贝（发生在喂音频环的那条线程上）+ 一次几十 MB 序列化。
-    /// 这条给出 clone / serialize / bytes 三个数，用来判那个极端场景是否
-    /// 会吃掉 250ms 的环余量。默认 #[ignore]（100k 档要分配几十 MB）。
+    /// 会话快照的真实单价。队列写时复制之后，`send_session_with_queue` 在播放线程
+    /// 上只是引用计数递增；贵的是存储 worker 每次通知都要把整条队列序列化并重写
+    /// 一遍文件，而挂起的快照每轮循环末尾都会冲刷（不看防抖窗口）。本机歌单只有
+    /// 20 项，所以"随机播放全部 10 万曲"那档从来没人量过：一次发送 = 一次几十 MB
+    /// 序列化 + 一次落盘。这条给出 clone / serialize / bytes 三个数（clone 一列是
+    /// 写时复制之前的旧单价，留作对照），用来判那个极端场景是否会吃掉 250ms 的
+    /// 环余量。默认 #[ignore]（100k 档要分配几十 MB）。
     /// `cargo test --release --features kugou report_session_snapshot -- --ignored --nocapture`
     #[tokio::test]
     #[ignore = "cost probe: session snapshot clone + serialize at queue scale, explicit run only"]
