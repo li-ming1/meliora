@@ -129,15 +129,20 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
 - **健基线**（1.100.1）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
-  = **898 passed / 31 ignored / 0 failed**（八个测试二进制，2026-12-05 晚实测；Idle + 2 核下编译 16–22 分钟）。
-  较 880 的 +18：`meliora_test_support::Lcg` 四条（test-support 测试目标 0 → 4）、
+  = **916 passed / 31 ignored / 0 failed**（八个测试二进制：bin 153 / core 207 / library 243 /
+  playback 159 / settings 30 / test-support 4 / ui-core 120；2026-12-06 实测；Idle + 2 核下编译 16–22 分钟）。
+  较 898 的 +18 分两段。**+16（2026-12-05 夜）**：表格预取分块查询与单行查询的列集对齐 1、
+  命令行解析 1、酷狗字段提取 3（bin 148 → 153）；图像解码上限 2、分享链接主机匹配 1（core 202 → 205）；
+  歌单整体替换 3、歌单位置隔离与分块上限 2、封面收尾规格属性测试 1、封面离群 1、.lrc 侧车 1
+  （library 235 → 243）。**+2（2026-12-06）**：酷狗同曲判定的真值表与流注册表身份规则各一条（core 205 → 207）。
+  898 → 之前那一段的构成：`meliora_test_support::Lcg` 四条（test-support 测试目标 0 → 4）、
   `meliora_core::atomic_file` 十一条（Windows 面；core 192 → 202，含删除一条与
   `persist_tests` 重复的流映射去重测试）、封面收尾回归三条（`meliora-library` 232 → 235）、
   退出尾笔交接一条（bin 147 → 148）。864 → 880 那 +16 的构成：`meliora_core::env` 非 UTF-8 口径 1、
   `strip_verbatim_prefix_path` 三条、专辑展示名守卫 1、拖动推送合并闸 9（`meliora-ui-core` 111 → 120）、
   专辑展示名写入规则 2。
 - **CI 作业面清单**（`.github/workflows/check.yml`，2026-12-05 现状）：
-  `font-subset-check`（字形子集完整）/ `architecture-gate`（25 条规则）/ `fmt`
+  `font-subset-check`（字形子集完整）/ `architecture-gate`（26 条规则）/ `fmt`
   （`cargo fmt --all --check`）/ `check`（四非 Windows 目标 × kugou·default 双面，
   另加两个不阻塞的 clippy 面）。
   **故意没有 `cargo test`**——那需要 Windows runner 与 ~30 分钟编译，属预算裁决
@@ -234,6 +239,22 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
+- **`#[allow(...)]` 属性清单：无需改动**（2026-12-06，全仓 36 处逐处看过）：
+  `clippy::too_many_arguments` 13（版式辅助函数的参数个数）、`dead_code` 6（全部带说明：
+  `mi_stats_t` 的全布局镜像、只为给 watcher 保活的字段、完整刻度的模块级放开、测试里的
+  对照类型）、`needless_range_loop` 4、`type_complexity` 3、`let_underscore_future` 2（丢弃
+  JoinHandle 即脱离托管）、`manual_async_fn` 2（trait 契约要求 `Send` future，只有 RPITIT
+  形态能表达）、`type_alias_bounds` 2，`manual_dangling_ptr`（已注明是误报）、
+  `arc_with_non_send_sync`、`non_camel_case_types`（FFI 声明）、`unused_assignments`（选择
+  网络的固有形态）各 1。没有一处压的是真问题。不加门禁：判断「这个 allow 是否合理」
+  要逐处理解代码，写不成不需要 allowlist 的规则。
+- **生产代码里的 `unsafe`：不加「必须写 SAFETY 注释」的规则**（2026-12-06）：生产面的
+  unsafe 出现共 141 处——块/表达式 107、`unsafe fn` 声明 17、FFI 声明 8、objc2 属性 7、
+  `unsafe impl` 2。九成以上是无前置条件的薄 FFI 包装（`GetLastError`、`AppendMenuW`、
+  `RoInitialize` 这类；`src/tray/windows.rs` 33 处、`src/controllers/macos.rs` 17 处）；非
+  平凡的几处（mimalloc 统计结构的堆上归零缓冲、WinRT 套间选择、`NSView` 指针解引用）
+  附近的中文注释已写明缘由。强制逐处写 `// SAFETY:` 会得到上百行「无前置条件」——正是
+  AGENTS.md 注释规范明令不写的 filler。改到某个 unsafe 块时照旧就地写缘由。
 - **日期标注必须取自系统时钟**（2026-12-05）：前两轮把日期整体写超前 1~2 天
   （27 处，`c2de898` 按 `git blame` 追平）。写「某日实测」之前先跑 `date`（或看
   `git log -1 --format=%ad`），不要按对话轮次推算。未来日期由门禁 `no-future-dates`
@@ -768,7 +789,7 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 非 UTF-8 的 `.lrc` 侧车照常入词 | `crates/meliora-library/src/scan/decode/tests.rs`（`resolve_lyrics_reads_non_utf8_sidecar`） | `read_to_string(..).ok()`（`ef49807` 之前的形态）⇒ GBK 歌词整文件拒读，静默不入库、每次重扫重复失败 |
 | 酷狗字段提取认全各端点的拼写与形态；认不出时给「未知」而不是别的字段；不可解析的整数值继续试下一个键 | `src/ui/kugou.rs`（`field_extractors_accept_every_documented_shape`）、`src/ui/online_common.rs`（`i64_field_falls_through_unparseable_candidates`、`string_field_skips_empty_and_non_string_values`） | 少认一个候选（`a63a19d` 修的八处）⇒ 那个端点的曲目静默缺字段；不可解析的值落成 0 ⇒ 拿身份哨兵（架构契约 2）去匹配别的曲目 |
 | 封面收尾的每张专辑终态由收尾前状态与本趟输入唯一决定，且与书面规格逐行一致；改写行数 = 两态差异行数、没人引用的封面行被清扫、同一输入再收尾一遍零改写（8 轮 × 12 张随机形状专辑，断言五条分支都走到） | `crates/meliora-library/src/scan/artwork/tests.rs`（`finalize_spec`、`finalize_matches_its_written_spec_for_random_states`） | 某条分支在某种初始状态下多改/漏改一行（如保留文件夹封面那条连链接为空的专辑也去改曲目、多数派并列时不取最小哈希）；值守卫与规格的行计数不一致 ⇒ 「零改写」判定失真；孤儿清扫删掉仍被引用的行（外键直接报错）或漏行 ⇒ `artwork` 表只增不减。规格与实现是两份独立写法，测试只比对两边对同一输入的答案，不读实现的中间量 |
-| 分享链接的主机匹配只认精确主机名或点分隔的真子域 | `crates/meliora-core/src/kugou/import.rs`（`hosted_requires_the_exact_host_or_a_true_subdomain`） | 退回 `url.contains(针)` ⇒ `music.163.com.evil.com`、`evilmusic.163.com`、`music.163.com@evil.com`、路径或查询串里带针的地址都被当成网易链接去跟随和解析（`hosted` 同时是短链重定向后的落点校验），无错误无日志 |
+| 分享链接的主机匹配只认精确主机名或点分隔的真子域 | `crates/meliora-core/src/kugou/import.rs`（`hosted_requires_the_exact_host_or_a_true_subdomain`） | 退回 `url.contains(针)` ⇒ `music.163.com.evil.com`、`evilmusic.163.com`、`music.163.com@evil.com`、路径或查询串里带针的地址都被当成网易链接去跟随和解析（`hosted` 同时是短链重定向后的落点校验），无错误无日志。**反证实测（2026-12-06）**：把 `hosted` 退回大小写不敏感的 `host.contains(针)`，全量 `--no-fail-fast` 同跑后红在第一条反向用例（`music.163.com.evil.com` 被识别为落在网易主机上），其余测试二进制全绿 |
 | 命令行解析与旧 clap 语义一致：特殊参数先遇到谁就是谁、短旗标可连写且第一个字母决定打印什么、`-` 是路径值、非 UTF-8 参数原样进 `PathBuf`、`--` 之后的参数一律按路径收、空串以未知参数报错 | `src/ui/app.rs`（`cli_parsing_keeps_the_clap_semantics`） | 手写解析把 `--` 与 `-hV` 都当成未知参数（`299a07b` 取代 clap 时引入，2026-12-05 修掉）⇒ 文件名以 `-` 开头时唯一的传法（`meliora -- -x.flac`）以退出码 2 被拒，而注释写着「语义对齐旧 clap」；判定原先内联在读环境变量并直接退出进程的函数里，没有可测的纯函数。对齐口径的依据：用 `299a07b` 之前的那份 clap 定义（clap 4.6.6，`Option<Vec<PathBuf>>` 位置参数）实测 25 组输入，退出码与输出类别逐组相同 |
 | 酷狗同曲判定只认非 0 且相等的 `mix_song_id`；流注册表的三条身份规则（登记时逐出、刷新时沿用、按 URL 回溯）都不让 0 哨兵互相匹配 | `crates/meliora-core/src/online_sources/kugou.rs`（`same_track_never_matches_the_zero_sentinel`、`registry_identity_rules_ignore_the_zero_sentinel`）、`src/ui/kugou.rs`（`zero_mix_song_id_never_matches`） | 同曲判定丢掉 `!= 0` 守卫 ⇒ 任意两条无 id 的曲目被当成同一首：后取回的 URL 写到别的歌的队列行上（播错音频）、登记一首逐掉所有别的无 id 条目、刷新沿用到别的歌的专辑、回溯解析到别的曲目，无错误无日志 |
 
