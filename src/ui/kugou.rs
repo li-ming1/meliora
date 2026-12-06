@@ -32,6 +32,7 @@ use crate::ui::{
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::{
     kugou,
+    online_sources::kugou::same_kugou_track,
     toasts::{Toast, emit_toast},
 };
 use meliora_playback::queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData};
@@ -518,15 +519,14 @@ async fn fetch_play_url(
     .await
 }
 
-/// 队列去重的同曲判定：条目身份是酷狗且 `mix_song_id` 与目标曲目相等。0 是端点
-/// 省略 id 时的哨兵（与流注册表同语义，见 `online_sources::kugou::remember_online_track`
-/// 的逐条守卫），绝不能参与匹配：否则任意两条无 id 曲目会互配，后取回的 URL 经
-/// `replace_path` 写到别的歌的队列行上、播错音频。
+/// 队列去重的同曲判定：条目身份是酷狗且与目标曲目同曲（`same_kugou_track`，0 哨兵的
+/// 口径只在那一处）。绝不能让 0 参与匹配：否则任意两条无 id 曲目会互配，后取回的 URL
+/// 经 `replace_path` 写到别的歌的队列行上、播错音频。
 fn queue_item_is_same_kugou_track(id: &OnlineIdentity, mix_song_id: i64) -> bool {
     matches!(
         id,
         OnlineIdentity::Kugou { mix_song_id: existing, .. }
-            if *existing != 0 && *existing == mix_song_id
+            if same_kugou_track(*existing, mix_song_id)
     )
 }
 

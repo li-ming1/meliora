@@ -217,6 +217,37 @@ fn stream_map() -> &'static RwLock<Vec<StreamMapEntry>> {
 /// 基线绝不能与其他 provider 共享，否则去重跳写与失败回滚会互相误伤。
 static STREAM_MAP_PERSISTENCE: StreamMapPersistence = StreamMapPersistence::new();
 
+/// 两个 `mix_song_id` 是否指同一曲目。0 是端点省略 id 的哨兵，永不相等：把它当真键，
+/// 任意两条无 id 的曲目就会互配——后取回的 URL 写到别的歌的队列行上、按 id 取到别的
+/// 歌的专辑、逐掉所有其他无 id 的条目。全仓的同曲判定只在这里写一次（队列去重与流
+/// 注册表的逐出 / 回溯 / 沿用都调它）。
+pub fn same_kugou_track(a: i64, b: i64) -> bool {
+    a != 0 && a == b
+}
+
+/// 登记 `(url, mix_song_id)` 时既有条目 `entry` 是否让位：同一条 URL 的旧登记，或同曲
+/// 的更早登记。0 哨兵只按 URL 让位。
+fn superseded_by(entry: &StreamMapEntry, url: &str, mix_song_id: i64) -> bool {
+    entry.url == url || same_kugou_track(mix_song_id, entry.mix_song_id)
+}
+
+/// `entries` 里 `mix_song_id` 这首曲目的在册条目；多条时取最靠上的（最新登记）。
+/// 0 哨兵恒取不到。
+fn registered_entry(entries: &[StreamMapEntry], mix_song_id: i64) -> Option<&StreamMapEntry> {
+    entries
+        .iter()
+        .find(|e| same_kugou_track(mix_song_id, e.mix_song_id))
+}
+
+/// `entries` 里对应流 URL `path` 的在册条目：先认逐字节相同的 URL，再认嵌在 URL 里的
+/// `mixsongid`。0 哨兵恒不按 id 匹配。
+fn entry_for_path<'a>(entries: &'a [StreamMapEntry], path: &str) -> Option<&'a StreamMapEntry> {
+    let path_mix = mixsongid_in_url(path);
+    entries.iter().find(|entry| {
+        entry.url == path || path_mix.is_some_and(|id| same_kugou_track(id, entry.mix_song_id))
+    })
+}
+
 /// 记下 `url`（一条酷狗流）属于 `track`：同一曲目最新的条目放最上面，并逐出同一曲目更早的
 /// URL。
 pub fn remember_online_track(url: String, track: KugouTrackInfo) {
@@ -226,9 +257,7 @@ pub fn remember_online_track(url: String, track: KugouTrackInfo) {
         let mut guard = stream_map().write_recovered();
         // 0 表示端点省略了 id。把它当成真键会逐掉所有其他无 id 的曲目，所以未知 id 的条目
         // 只按 URL 去重，永不被 id 匹配（见 online_track_matching_path）。
-        guard.retain(|e| {
-            e.url != url && (track.mix_song_id == 0 || e.mix_song_id != track.mix_song_id)
-        });
+        guard.retain(|e| !superseded_by(e, &url, track.mix_song_id));
         guard.insert(0, StreamMapEntry::from((url, track)));
         guard.truncate(STREAM_MAP_CAP);
     }
@@ -259,16 +288,10 @@ pub fn remember_online_track(url: String, track: KugouTrackInfo) {
 /// （统计侧 `identify_path`）拿到空 album，upsert 再把库里正确的专辑抹成空串——该曲
 /// 从按专辑统计消失。`remember_online_track` 以最新条目置顶，同曲（同 mix_song_id）
 /// 旧条目在重登记发生**之前**取用、尚未被逐出，取到的就是原始注册的值；0 是端点
-/// 省略 id 的哨兵，不得按 id 匹配（会抓到别的歌的专辑），无旧条目时返回空串。
+/// 省略 id 的哨兵，不得按 id 匹配（会抓到别的歌的专辑），无旧条目时调用方得到 `None`。
 fn previous_track_entry(mix_song_id: i64) -> Option<StreamMapEntry> {
-    if mix_song_id == 0 {
-        return None;
-    }
-    stream_map()
-        .read_recovered()
-        .iter()
-        .find(|e| e.mix_song_id == mix_song_id)
-        .cloned()
+    let guard = stream_map().read_recovered();
+    registered_entry(&guard, mix_song_id).cloned()
 }
 
 /// 若 `path` 是经本应用到达的流，返回为它记下的在线曲目。匹配先用嵌在 URL 里的
@@ -277,15 +300,8 @@ fn previous_track_entry(mix_song_id: i64) -> Option<StreamMapEntry> {
 /// 与产生它的 URL 不同也仍能解析出来。
 pub fn online_track_matching_path(path: &Path) -> Option<KugouTrackInfo> {
     let path_str = path.to_string_lossy();
-    let path_mix = mixsongid_in_url(&path_str);
     let guard = stream_map().read_recovered();
-    guard
-        .iter()
-        .find(|entry| {
-            entry.url == path_str.as_ref()
-                || path_mix.is_some_and(|id| id != 0 && id == entry.mix_song_id)
-        })
-        .map(StreamMapEntry::to_track)
+    entry_for_path(&guard, &path_str).map(StreamMapEntry::to_track)
 }
 
 /// 酷狗流 URL 以 `_mx<digits>_` 的形式内嵌 mixsong id（例如 `..._pi2_mx29048099_qu128_...`）。
@@ -951,6 +967,76 @@ impl super::OnlineSourceProvider for KugouSource {
             ),
         );
         Some(url)
+    }
+}
+
+#[cfg(test)]
+mod registry_identity_tests {
+    use super::*;
+
+    fn entry(url: &str, mix_song_id: i64) -> StreamMapEntry {
+        StreamMapEntry {
+            url: url.to_string(),
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            duration: 0,
+            hash: String::new(),
+            mix_song_id,
+            album_id: 0,
+            cover_url: String::new(),
+        }
+    }
+
+    /// 同曲判定只认非 0 且相等：0 是端点省略 id 的哨兵，两条无 id 的曲目（0 对 0）绝不互配。
+    #[test]
+    fn same_track_never_matches_the_zero_sentinel() {
+        for (a, b) in [(0, 0), (0, 42), (42, 0), (42, 43), (-7, 7)] {
+            assert!(!same_kugou_track(a, b), "{a} 与 {b} 不该被判为同曲");
+        }
+        assert!(same_kugou_track(42, 42));
+        assert!(same_kugou_track(-7, -7));
+    }
+
+    /// 流注册表的三条身份规则（登记时逐出、刷新时沿用、按 URL 回溯）都不得让 0 哨兵互相
+    /// 匹配。退回「按 id 相等」的形态时，任意两条无 id 的曲目会被当成同一首：登记一首会
+    /// 逐掉所有别的无 id 条目、刷新沿用到别的歌的专辑、回溯解析到别的曲目，无错误无日志。
+    #[test]
+    fn registry_identity_rules_ignore_the_zero_sentinel() {
+        let entries = [
+            entry("u1", 7),
+            entry("u2", 7),
+            entry("u3", 0),
+            entry("u4", 0),
+        ];
+
+        // 逐出：同曲的更早登记与同一条 URL 让位；无 id 的条目只按 URL 让位
+        let kept = |url: &str, mix_song_id: i64| -> Vec<&str> {
+            entries
+                .iter()
+                .filter(|e| !superseded_by(e, url, mix_song_id))
+                .map(|e| e.url.as_str())
+                .collect()
+        };
+        assert_eq!(kept("u9", 7), ["u3", "u4"]);
+        assert_eq!(kept("u9", 8), ["u1", "u2", "u3", "u4"]);
+        assert_eq!(kept("u3", 0), ["u1", "u2", "u4"]);
+        assert_eq!(kept("u9", 0), ["u1", "u2", "u3", "u4"]);
+
+        // 沿用：0 取不到任何条目（在册条目的 id 也是 0 时同样取不到）；多条取最靠上的
+        assert!(registered_entry(&entries, 0).is_none());
+        assert_eq!(
+            registered_entry(&entries, 7).map(|e| e.url.as_str()),
+            Some("u1")
+        );
+        assert!(registered_entry(&entries, 8).is_none());
+
+        // 回溯：逐字节相同的 URL，或 URL 里嵌的 mixsongid 与在册 id 相等；`_mx0_` 不按 id 匹配
+        let hit = |path: &str| entry_for_path(&entries, path).map(|e| e.url.as_str());
+        assert_eq!(hit("u3"), Some("u3"));
+        assert_eq!(hit("http://cdn/x_pi2_mx7_qu128_.m4a"), Some("u1"));
+        assert_eq!(hit("http://cdn/x_pi2_mx9_qu128_.m4a"), None);
+        assert_eq!(hit("http://cdn/x_pi2_mx0_qu128_.m4a"), None);
     }
 }
 

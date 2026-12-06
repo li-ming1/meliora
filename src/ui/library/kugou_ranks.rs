@@ -32,6 +32,7 @@ use crate::ui::{
     theme::Theme,
 };
 use meliora_core::kugou;
+use meliora_core::online_sources::kugou::same_kugou_track;
 use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
 
 const TRACKS_PER_PAGE: i64 = 30;
@@ -756,7 +757,7 @@ impl KugouRanksView {
             let current = info.current_track.read(cx);
             let is_same = current.as_ref().is_some_and(|ct| {
                 crate::ui::kugou::online_track_matching_path(ct.get_path()).is_some_and(|t| {
-                    (t.mix_song_id != 0 && t.mix_song_id == focus_track.mix_song_id)
+                    same_kugou_track(t.mix_song_id, focus_track.mix_song_id)
                         || (!t.hash.is_empty() && t.hash == focus_track.hash)
                 })
             });

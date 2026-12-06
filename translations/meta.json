@@ -823,7 +823,7 @@
   },
   "KUGOU_DAILY_RECOMMEND": {
     "context": "kugou_ranks.rs",
-    "definedIn": "src/ui/library/kugou_ranks.rs:459",
+    "definedIn": "src/ui/library/kugou_ranks.rs:460",
     "plural": false,
     "description": null
   },
@@ -1021,13 +1021,13 @@
   },
   "KUGOU_NO_RANKS": {
     "context": "kugou_ranks.rs",
-    "definedIn": "src/ui/library/kugou_ranks.rs:226",
+    "definedIn": "src/ui/library/kugou_ranks.rs:227",
     "plural": false,
     "description": null
   },
   "KUGOU_NO_RECOMMEND": {
     "context": "kugou_ranks.rs",
-    "definedIn": "src/ui/library/kugou_ranks.rs:290",
+    "definedIn": "src/ui/library/kugou_ranks.rs:291",
     "plural": false,
     "description": null
   },
@@ -1039,7 +1039,7 @@
   },
   "KUGOU_NO_VIP": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:214",
+    "definedIn": "src/ui/kugou.rs:215",
     "plural": false,
     "description": null
   },
@@ -1129,13 +1129,13 @@
   },
   "KUGOU_RECOMMEND_LIST_VIEW": {
     "context": "kugou_ranks.rs",
-    "definedIn": "src/ui/library/kugou_ranks.rs:493",
+    "definedIn": "src/ui/library/kugou_ranks.rs:494",
     "plural": false,
     "description": null
   },
   "KUGOU_RECOMMEND_STAGE_VIEW": {
     "context": "kugou_ranks.rs",
-    "definedIn": "src/ui/library/kugou_ranks.rs:512",
+    "definedIn": "src/ui/library/kugou_ranks.rs:513",
     "plural": false,
     "description": null
   },
@@ -1171,13 +1171,13 @@
   },
   "KUGOU_VIP_CLAIMED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:185",
+    "definedIn": "src/ui/kugou.rs:186",
     "plural": false,
     "description": null
   },
   "KUGOU_VIP_CLAIM_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:200",
+    "definedIn": "src/ui/kugou.rs:201",
     "plural": false,
     "description": null
   },
@@ -1189,7 +1189,7 @@
   },
   "KUGOU_VIP_TILL": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:245",
+    "definedIn": "src/ui/kugou.rs:246",
     "plural": false,
     "description": null
   },
@@ -2515,13 +2515,13 @@
   },
   "KUGOU_IMPORT_NETEASE_BAD_RESPONSE": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:244",
+    "definedIn": "src/kugou/import.rs:243",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_NETEASE_FETCH_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:284",
+    "definedIn": "src/kugou/import.rs:283",
     "plural": false,
     "description": null
   },
@@ -2533,19 +2533,19 @@
   },
   "KUGOU_IMPORT_NETEASE_NO_SONGS": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:302",
+    "definedIn": "src/kugou/import.rs:301",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_NETEASE_PARSE_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:235",
+    "definedIn": "src/kugou/import.rs:234",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_NETEASE_REQUEST_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:219",
+    "definedIn": "src/kugou/import.rs:218",
     "plural": false,
     "description": null
   },
@@ -2557,31 +2557,31 @@
   },
   "KUGOU_IMPORT_QQ_FETCH_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:541",
+    "definedIn": "src/kugou/import.rs:540",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_QQ_NO_ID": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:451",
+    "definedIn": "src/kugou/import.rs:450",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_QQ_NO_SONGS": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:485",
+    "definedIn": "src/kugou/import.rs:484",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_RESPONSE_READ_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:227",
+    "definedIn": "src/kugou/import.rs:226",
     "plural": false,
     "description": null
   },
   "KUGOU_IMPORT_SHORTLINK_FAILED": {
     "context": "import.rs",
-    "definedIn": "src/kugou/import.rs:157",
+    "definedIn": "src/kugou/import.rs:156",
     "plural": false,
     "description": null
   },
