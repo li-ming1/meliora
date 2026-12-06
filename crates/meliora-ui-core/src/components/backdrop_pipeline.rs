@@ -262,7 +262,15 @@ fn median9(w: [u8; 9]) -> u8 {
 /// 保留不动）；本轮是 bit-exact 单核替换、去噪段单列计时，恰是当初想要的
 /// 证据形态。
 pub(super) fn denoise_rgba(image: &mut image::RgbaImage) {
-    let threads = backdrop_pipeline_threads(image.height());
+    // 小面积退化到串行：8 路 spawn 的固定开销（Windows 每线程数十 µs 级，合计
+    // ~0.3-0.5ms）在 25 万像素以下压过去噪本身，还多分配一整幅目标缓冲。输出
+    // 与线程数无关（`parallel_denoise_matches_serial_bit_exactly` 逐字节钉住）。
+    let pixels = image.width() as usize * image.height() as usize;
+    let threads = if pixels < 256 * 1024 {
+        1
+    } else {
+        backdrop_pipeline_threads(image.height())
+    };
     denoise_rgba_with_threads(image, threads);
 }
 
