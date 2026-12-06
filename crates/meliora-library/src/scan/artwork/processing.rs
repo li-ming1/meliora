@@ -235,4 +235,56 @@ impl ArtworkProcessor {
             }
         }
     }
+
+    /// 把一批哈希回到「未知」：`mark_resolved` 标成 `Existing` 的依据是
+    /// `ArtIdCache` 里本扫描写入的行，事务回滚后那些行已经不存在，继续相信
+    /// `Existing` 会让后续同哈希文件跳过解码、也查不到行（封面静默消失）。
+    pub fn forget(&self, ids: &ArtIdCache) {
+        let mut states = self.states.lock_recovered();
+        for hash in ids.keys() {
+            states.remove(hash);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::decode::{ArtSource, RawArt};
+    use xxhash_rust::xxh3::xxh3_64;
+
+    fn scanned(bytes: &[u8]) -> ScannedArt {
+        let bytes: Box<[u8]> = bytes.into();
+        ScannedArt {
+            hash: xxh3_64(&bytes),
+            raw: Some(RawArt::Owned(bytes)),
+            processed: None,
+            source: ArtSource::Embedded,
+        }
+    }
+
+    /// 回滚后必须重新可解码：这是 `forget` 存在的全部理由。
+    #[test]
+    fn forget_makes_rolled_back_hashes_decodable_again() {
+        let processor = ArtworkProcessor::new([]);
+        let ids: ArtIdCache = [(xxh3_64(&[1u8, 2, 3, 4][..]), Some(7))]
+            .into_iter()
+            .collect();
+
+        processor.mark_resolved(
+            &FileArt {
+                embedded: Some(scanned(&[1, 2, 3, 4])),
+                folder: None,
+                representative: true,
+            },
+            &ids,
+        );
+        // 被当成「行已存在」：不再解码（`prepare` 会先拿走原始字节，用新副本）。
+        let mut art = scanned(&[1, 2, 3, 4]);
+        assert!(processor.prepare(&mut art).is_none());
+
+        processor.forget(&ids);
+        let mut art = scanned(&[1, 2, 3, 4]);
+        assert!(processor.prepare(&mut art).is_some());
+    }
 }

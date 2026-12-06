@@ -494,10 +494,11 @@ impl<'a> ScanExecution<'a> {
     /// 缓存，再加 `PendingCommitState` 把两个待处理列表与记录/断点配对。各站点只在
     /// `CommitOptions` 上不同，借用布线本身没有可写的选择。
     async fn run_commit_batch(&mut self, options: CommitOptions) {
-        commit_batch(
+        let committed = commit_batch(
             self.context.pool,
             &mut self.tx,
             &mut self.artist_matcher,
+            &self.active.artwork_processor,
             &mut self.active.caches,
             PendingCommitState {
                 pending_commit: &mut self.pending_commit,
@@ -508,6 +509,12 @@ impl<'a> ScanExecution<'a> {
             options,
         )
         .await;
+        // `Some(false)` = COMMIT 被拒，整批曲目被丢弃，必须计入 `transaction`
+        // （`ScanFailures` 的文档承诺了这条），否则用户只看到「扫描完成」的
+        // toast、库里静静少了这一批。`None` = 没有事务，BEGIN 失败时已计过数。
+        if committed == Some(false) {
+            self.failures.transaction += 1;
+        }
     }
 
     async fn commit_final_batch(&mut self) {
@@ -951,14 +958,18 @@ struct CommitOptions {
 }
 
 /// 冲刷待处理歌手、提交并更新记录。失败时清掉未提交的缓存。
+///
+/// 返回 `Some(true)` = 提交成功；`Some(false)` = COMMIT 被拒（整批丢弃）；
+/// `None` = 本来就没有事务（BEGIN 失败时已单独计数，调用方不得重复计）。
 async fn commit_batch<'tx, 'state>(
     pool: &SqlitePool,
     tx: &mut Option<sqlx::Transaction<'tx, sqlx::Sqlite>>,
     artist_matcher: &mut ArtistMatcher,
+    artwork_processor: &ArtworkProcessor,
     caches: &mut WriteCaches,
     state: PendingCommitState<'state>,
     options: CommitOptions,
-) {
+) -> Option<bool> {
     // 没有事务（早先的 BEGIN 失败）就没有可冲刷的目标：丢弃这一批，让这些文件
     // 交给下一次扫描重试。
     let Some(mut tx) = tx.take() else {
@@ -969,7 +980,7 @@ async fn commit_batch<'tx, 'state>(
             state.pending_commit,
             state.pending_relocations,
         );
-        return;
+        return None;
     };
 
     if let Err(e) = flush_album_artists(&mut tx, artist_matcher, &mut caches.pending_albums).await {
@@ -979,6 +990,7 @@ async fn commit_batch<'tx, 'state>(
         error!("Failed to recompute track artists: {:?}", e);
     }
 
+    let mut committed = true;
     match tx.commit().await {
         Ok(()) => {
             if options.update_checkpoint {
@@ -999,7 +1011,11 @@ async fn commit_batch<'tx, 'state>(
             }
         }
         Err(e) => {
+            committed = false;
             error!("Failed to commit {} transaction: {:?}", options.label, e);
+            // 回滚后这批 `art_ids` 指向的行已不存在：必须先让处理器忘掉这些
+            // 哈希（否则后续同哈希文件信 `Existing`），再清艺术/专辑缓存。
+            artwork_processor.forget(&caches.art_ids);
             clear_failed_batch(
                 artist_matcher,
                 caches,
@@ -1018,6 +1034,8 @@ async fn commit_batch<'tx, 'state>(
         )
         .await;
     }
+
+    Some(committed)
 }
 
 #[allow(clippy::too_many_arguments)]
