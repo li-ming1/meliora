@@ -966,3 +966,35 @@ async fn mixed_playlist_mutations_keep_positions_a_contiguous_run() {
 
     assert!(!model.is_empty(), "80 步随机操作后歌单不应为空");
 }
+
+/// `playlist_item` / `lyrics` 的 `ON DELETE CASCADE` 靠 `PRAGMA foreign_keys=ON`
+/// 生效，而该 pragma 由 sqlx 连接选项的默认值打开（SQLite 自身的默认是 OFF）。
+/// 升级 sqlx 或给连接选项加 `.foreign_keys(false)` 都会让级联静默失效：删曲后
+/// 歌单里留下指向不存在曲目的孤儿行。用真实的级联行为钉住，而不是只看 pragma 值。
+#[tokio::test]
+async fn deleting_track_cascades_to_playlist_items_and_lyrics() {
+    let (dir, pool) = crate::testing::create_test_pool("meliora-fk-cascade-test").await;
+    let path = dir.utf8_join("Track.flac");
+    let mut conn = pool.acquire().await.unwrap();
+    crate::testing::insert_metadata(
+        &mut conn,
+        &crate::testing::track_metadata("Album", "Artist", "Track", 1),
+        &path,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    crate::testing::add_track_to_playlist(&pool, &path, "Playlist").await;
+    sqlx::query("INSERT INTO lyrics (track_id, content) SELECT id, 'x' FROM track")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(crate::testing::count_rows(&pool, "playlist_item").await, 1);
+    assert_eq!(crate::testing::count_rows(&pool, "lyrics").await, 1);
+
+    sqlx::query("DELETE FROM track").execute(&pool).await.unwrap();
+
+    assert_eq!(crate::testing::count_rows(&pool, "playlist_item").await, 0);
+    assert_eq!(crate::testing::count_rows(&pool, "lyrics").await, 0);
+}
