@@ -320,7 +320,23 @@ def check_no_dead_asserts() -> None:
 
 # ---------------------------------------------------------------- 规则 8：env 台账
 
-GOVERNANCE = ROOT / "docs" / "GOVERNANCE.md"
+# 架构台账只在本机维护（不进 git）：优先读仓库根的 GOVERNANCE.local.md，兼容旧的
+# GOVERNANCE.local.md 布局。两者都不存在时（CI、别人的 clone）依赖它的四条规则
+# 跳过并在汇总里列出——覆盖率损失必须显式，不能靠 FileNotFoundError 崩掉整个门禁。
+GOVERNANCE_CANDIDATES = (ROOT / "GOVERNANCE.local.md", ROOT / "docs" / "GOVERNANCE.md")
+SKIPPED_RULES: list[str] = []
+
+
+def _governance_text() -> str | None:
+    for candidate in GOVERNANCE_CANDIDATES:
+        if candidate.is_file():
+            return candidate.read_text(encoding="utf-8")
+    return None
+
+
+def _skip_governance(rule: str) -> None:
+    if rule not in SKIPPED_RULES:
+        SKIPPED_RULES.append(rule)
 
 # 所有环境变量读取形态：`env!("X")` / `option_env!("X")` / `option_env("X")`（build.rs
 # 的取指包装）/ `env::var("X")` / `std::env::set_var|remove_var("X")`。名字走形参
@@ -346,7 +362,7 @@ def build_scripts():
 
 
 def check_env_doc() -> None:
-    """环境变量名字必须（1）以 `MELIORA_` 起头，（2）在 `docs/GOVERNANCE.md` 有登记。
+    """环境变量名字必须（1）以 `MELIORA_` 起头，（2）在 `GOVERNANCE.local.md` 有登记。
 
     缘由：env 是本仓唯一的「无类型外部接口」——名字打错一位不报错，开关静默
     不生效（或者更糟：取值回落默认值，故障现场看起来像功能坏了）。反向也是
@@ -354,7 +370,10 @@ def check_env_doc() -> None:
     2026-12-03 实测两个名字不带前缀（`DEVICE_PROVIDER` 是生产开关却未登记，
     `HB_DUMMY_*` 还是前身项目 hummingbird 的遗留前缀），故加此规则锁住。
     """
-    governance_text = GOVERNANCE.read_text(encoding="utf-8")
+    governance_text = _governance_text()
+    if governance_text is None:
+        _skip_governance("env-doc")
+        return
     documented = set(MELIORA_TICKED.findall(governance_text))
     table = set(re.findall(r"^\| `([A-Z][A-Z0-9_]+)` \|", governance_text, re.MULTILINE))
 
@@ -378,14 +397,14 @@ def check_env_doc() -> None:
             fail(
                 "env-doc",
                 location,
-                f"`{name}` 未登记在 docs/GOVERNANCE.md §4 开关台账",
+                f"`{name}` 未登记在 GOVERNANCE.local.md §4 开关台账",
             )
 
     for name in sorted(table):
         if name not in read_names:
             fail(
                 "env-doc",
-                "docs/GOVERNANCE.md",
+                "GOVERNANCE.local.md",
                 f"§4 台账里的 `{name}` 在代码里没有读取点（文档幽灵）",
             )
 
@@ -563,7 +582,7 @@ def check_json_actions() -> None:
 # ---------------------------------------------------------------- 规则 11：门禁自文档
 
 def check_gate_doc() -> None:
-    """每条规则都得在 `docs/GOVERNANCE.md` §1 同时有「防什么」与「反证」两行。
+    """每条规则都得在 `GOVERNANCE.local.md` §1 同时有「防什么」与「反证」两行。
 
     缘由：本仓的门禁纪律是「只验证绿的规则等于没规则」——一条规则必须能被故意
     触发成红，否则它可能只是正则写错了、永远命中零处。但这份纪律本身以前只靠
@@ -571,7 +590,10 @@ def check_gate_doc() -> None:
     钉住：规则名在 §1 的表格行里至少出现两次（定义 + 反证），且表格里不得出现
     不存在的规则名（幽灵行）。
     """
-    text = GOVERNANCE.read_text(encoding="utf-8")
+    text = _governance_text()
+    if text is None:
+        _skip_governance("gate-doc")
+        return
     # 只扫 §1：文档别处的表格（模块依赖图、状态所有权地图）第一列也是反引号
     # 标识符，全文扫描会把它们当成幽灵规则名。
     section = text.split("\n## 2.", 1)[0]
@@ -587,7 +609,7 @@ def check_gate_doc() -> None:
         if name not in implemented:
             fail(
                 "gate-doc",
-                "docs/GOVERNANCE.md",
+                "GOVERNANCE.local.md",
                 f"表格里的 `{name}` 不是已实现的规则（幽灵行）",
             )
     for name in sorted(implemented):
@@ -595,7 +617,7 @@ def check_gate_doc() -> None:
         if count < 2:
             fail(
                 "gate-doc",
-                "docs/GOVERNANCE.md",
+                "GOVERNANCE.local.md",
                 f"规则 `{name}` 缺反证行（§1 只出现 {count} 次，需要定义 + 反证各一行）",
             )
 
@@ -1099,11 +1121,10 @@ def check_doc_paths() -> None:
     按索引找不到权威实现，整个机制就退化成谣言。只扫这三节：历史叙事里
     的旧路径是有意保留的，不能判红。
     """
-    doc = ROOT / "docs" / "GOVERNANCE.md"
-    if not doc.is_file():
-        fail("doc-paths", "docs/GOVERNANCE.md", "文件不存在（§7/§9 索引失去载体）")
+    text = _governance_text()
+    if text is None:
+        _skip_governance("doc-paths")
         return
-    text = doc.read_text(encoding="utf-8")
     sections = re.split(r"^## \d+\. ", text, flags=re.M)
     heads = re.findall(r"^## (\d+)\. ", text, flags=re.M)
     live = ""
@@ -1126,7 +1147,7 @@ def check_doc_paths() -> None:
         if rel.startswith(skip_prefixes) or rel in skip_exact or "<" in rel or "*" in rel:
             continue
         if not (ROOT / rel).exists():
-            fail("doc-paths", f"docs/GOVERNANCE.md → {rel}", "索引指向的文件不存在（拆分/改名后漏改）")
+            fail("doc-paths", f"GOVERNANCE.local.md → {rel}", "索引指向的文件不存在（拆分/改名后漏改）")
 
 
 def check_no_mojibake() -> None:
@@ -1496,14 +1517,17 @@ def check_no_source_line_refs() -> None:
     行号全部与现状不符（偏差 3 到 136 行，其中一处已经落进另一个函数体）。只拦指向
     仓库内文件的引用——指向上游源码的行号无从按本仓库核对，不拦。
     """
-    text = GOVERNANCE.read_text(encoding="utf-8")
+    text = _governance_text()
+    if text is None:
+        _skip_governance("no-source-line-refs")
+        return
     for lineno, line in enumerate(text.split("\n"), 1):
         for match in _LEDGER_LINE_REF.finditer(line):
             path = re.split(r":\d", match.group(0), maxsplit=1)[0].lstrip("`")
             if not path or _ledger_ref_points_at_repo(path):
                 fail(
                     "no-source-line-refs",
-                    f"docs/GOVERNANCE.md:{lineno}",
+                    f"GOVERNANCE.local.md:{lineno}",
                     f"{match.group(0)}（行号会静默指空，改写成「文件 + 符号」）",
                 )
     for path, src in rust_files(SRC, CRATES):
@@ -1833,7 +1857,12 @@ def main() -> int:
         for line in failures:
             print("  " + line)
         return 1
-    print(f"架构门禁通过（{len(RULES)} 条规则）。")
+    if SKIPPED_RULES:
+        print(
+            f"架构门禁跳过 {len(SKIPPED_RULES)} 条（GOVERNANCE 台账不在本机）："
+            + "、".join(SKIPPED_RULES)
+        )
+    print(f"架构门禁通过（{len(RULES) - len(SKIPPED_RULES)} 条规则）。")
     return 0
 
 

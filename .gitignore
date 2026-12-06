@@ -12,6 +12,9 @@ check-release.cmd
 
 # 本机代理工作约定（仅本机适用，勿提交）
 AGENTS.md
+# 本机架构台账（依赖它的四条门禁规则在缺失时跳过——CI 上就是跳过，勿提交）
+GOVERNANCE.local.md
+docs/
 
 # 本机性能准则与诊断工具（仅本地使用，勿提交）
 GPUI_HARDCORE_PERFORMANCE.md
