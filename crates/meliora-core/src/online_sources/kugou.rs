@@ -861,7 +861,9 @@ pub fn invalidate_liked_cache() {
     set_guard.clear();
     LIKED_GENERATION.fetch_add(1, Ordering::Relaxed);
     // fileids 清空与 INIT=false 收进同一段 set 写守卫（fileids 嵌套内层，锁序
-    // set→fileids 与 store 同序；全仓普查仅此两处嵌套取锁，无其它锁序）。
+    // set→fileids 与 store 同序）。嵌套取锁共三处：这里、store_liked_entries
+    // 与 `ui/kugou.rs` 的 unlike 落地段（2026-12-06 普查，三处同序，别在
+    // 别处引入 fileids→set 的反序）。
     let mut fileids_guard = liked_fileids().write_recovered();
     fileids_guard.clear();
     LIKED_SET_INIT.store(false, Ordering::Relaxed);
