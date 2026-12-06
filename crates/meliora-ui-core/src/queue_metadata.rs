@@ -135,21 +135,6 @@ pub fn queue_loaded_duration(cx: &App, item: &QueueItemData) -> Option<i64> {
     entity.read(cx).as_ref()?.duration
 }
 
-/// 清空该条目槽位的内容（空壳与它的 uid 键仍留在表里），于是条目再次经
-/// [`queue_ui_data`] 解析时数据会被重新取回。
-pub fn queue_drop_data(cx: &mut App, item: &QueueItemData) {
-    let Some(entity) = cx
-        .try_global::<QueueMetadataStore>()
-        .and_then(|store| store.0.get(&item.uid()).cloned())
-    else {
-        return;
-    };
-    entity.update(cx, |m, cx| {
-        *m = None;
-        cx.notify();
-    });
-}
-
 /// 只保留 uid 在 `live` 里的槽位（队列面板的 `rescan_views_and_summary` 传入
 /// 当前队列条目的 uid 集合）；其余全部丢弃，从而释放那些实体句柄。取
 /// `&mut App`，因为 gpui 没有能用 `&App` 修改 `Global` 的路径。

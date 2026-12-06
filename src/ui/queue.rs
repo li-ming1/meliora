@@ -238,11 +238,6 @@ impl QueueItem {
         drag_ledger: Entity<InternalDragLedger>,
     ) -> Entity<Self> {
         cx.new(move |cx| {
-            cx.on_release(|m: &mut QueueItem, cx| {
-                queue_metadata::queue_drop_data(cx, &m.item);
-            })
-            .detach();
-
             let queue = cx.global::<Models>().queue.clone();
             cx.observe(&queue, |this: &mut QueueItem, queue, cx| {
                 let position = queue.read(cx).position;
@@ -1310,11 +1305,10 @@ impl Render for Queue {
             let mut i = 0;
             while i < self.pending_durations.len() {
                 let idx = self.pending_durations[i];
-                // 实体读取保持响应式依赖（元数据落地即刷新摘要）；但行被滚动
-                // 修剪后 on_release 会清空仍在线条目的实体内容，而加载器早已
-                // 同帧写过原子 known_duration——只看实体会让 pending 永不收
-                // 敛、摘要在下次内容变化 rescan 前少计该曲时长。实体空时退回
-                // 原子兜底（loader 同帧写两侧，不会双计）。
+                // 实体读取保持响应式依赖（元数据落地即刷新摘要）；行实体被
+                // 滚动修剪不再是“条目离开队列”（旁表不再在释放时清空载荷），
+                // 但槽位在首次播种前、或载荷尚未落地时依旧为空——这时退回
+                // 原子 `known_duration` 兜底（loader 同帧写两侧，不会双计）。
                 let secs = queue.get(idx).and_then(|item| {
                     queue_metadata::queue_loaded_duration(cx, item)
                         .or_else(|| item.known_duration())
@@ -1862,6 +1856,14 @@ impl Queue {
     }
 
     fn compute_follow_target(&self, cx: &App) -> FollowTarget {
+        // 契约 2：`queue.position` 的 0 是双义值（停止哨兵 vs 队头在播）。
+        // 停止后 position 保留陈旧下标，而任何移位队列的改动都会发
+        // QueuePositionChanged → 跟随标记置位；不守播放态就会把面板滚到
+        // 一行与当前曲目无关的位置（旧订阅器模式见 `QueueItem::render`）。
+        if *cx.global::<PlaybackInfo>().playback_state.read(cx) == PlaybackState::Stopped {
+            return FollowTarget::NoScrollNeeded;
+        }
+
         let queue = cx.global::<Models>().queue.read(cx);
         let position = queue.position;
         let queue_len = queue.data.read_recovered().len();
