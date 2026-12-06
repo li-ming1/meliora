@@ -129,9 +129,11 @@ CI 在 `.github/workflows/check.yml` 的 `architecture-gate` job 里强制跑同
 - **`--lib` 在纯 bin 包不存在**（`error: no library targets found`），根包用 `--bin meliora`。
 - **全量测试必须带 `--workspace`**（`cargo test --tests` 只作用于默认包，member 的 1/2 测试会静默不跑）。
 - **健基线**（1.100.1）：`cargo test --release --features kugou,atlas-probe,alloc-guard --workspace --tests`
-  = **916 passed / 31 ignored / 0 failed**（八个测试二进制：bin 153 / core 207 / library 243 /
-  playback 159 / settings 30 / test-support 4 / ui-core 120；2026-12-06 实测；Idle + 2 核下编译 16–22 分钟）。
-  较 898 的 +18 分两段。**+16（2026-12-05 夜）**：表格预取分块查询与单行查询的列集对齐 1、
+  = **919 passed / 32 ignored / 0 failed**（八个测试二进制：bin 153 / core 207 / library 243 /
+  playback 162 / settings 30 / test-support 4 / ui-core 120；2026-12-06 实测；Idle + 2 核下编译 16–22 分钟）。
+  较 898 的 +18 分两段。**+3（2026-12-06 稍晚，playback 159 → 162）**：批量编辑与单条形式一致性、
+  批量移动恒等守卫与真实重建的等价性、批量移动的 undo 保留移动之后路径各一条（另加一条 `#[ignore]`
+  的 `move_items` 规模成本探针，被忽略项 31 → 32 即它）。**+16（2026-12-05 夜）**：表格预取分块查询与单行查询的列集对齐 1、
   命令行解析 1、酷狗字段提取 3（bin 148 → 153）；图像解码上限 2、分享链接主机匹配 1（core 202 → 205）；
   歌单整体替换 3、歌单位置隔离与分块上限 2、封面收尾规格属性测试 1、封面离群 1、.lrc 侧车 1
   （library 235 → 243）。**+2（2026-12-06）**：酷狗同曲判定的真值表与流注册表身份规则各一条（core 205 → 207）。
