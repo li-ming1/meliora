@@ -8,7 +8,12 @@ use crate::{events::RepeatState, queue::QueueItemData};
 
 /// 队列快照在播放线程与本 worker 之间以 `Arc` 共享：发送会话只加引用计数，
 /// 不会深拷贝 10 万条队列；worker 序列化自己那一份引用，不阻塞后续发送。
+///
+/// 缺字段一律回落 `Default`：会话文件总是用户上一次运行的二进制写出的，降级后再
+/// 升级会读到缺新字段的旧文件——按字段必填会让整条队列（不可再生）陪一次解析失败
+/// 变空，而缺字段的语义本来就是“那个特性当时尚不存在”（`playing` 的旧口径已如此）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PlaybackSessionData {
     pub queue: Arc<Vec<QueueItemData>>,
     pub original_queue: Arc<Vec<QueueItemData>>,
@@ -186,6 +191,36 @@ mod tests {
         assert_eq!(session.queue_position, expected.queue_position);
         assert_eq!(session.shuffle, expected.shuffle);
         assert_eq!(session.repeat, expected.repeat);
+    }
+
+    /// 旧版本写下的会话文件缺新字段时，整条队列仍必须恢复（缺的字段取默认值），
+    /// 而不是因一次解析失败退化成空会话。
+    #[test]
+    fn load_tolerates_missing_fields() {
+        let dir = create_test_dir();
+        let path = dir.join("session.json");
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "queue": [{
+                    "db_id": 7,
+                    "db_album_id": 1,
+                    "path": r"C:\Music\artist\album\track-7.flac",
+                }],
+                "queue_position": 0,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let session = PlaybackSessionStorageWorker::load(&path);
+
+        assert_eq!(session.queue.len(), 1);
+        assert_eq!(session.queue_position, Some(0));
+        assert!(session.original_queue.is_empty());
+        assert!(!session.shuffle);
+        assert_eq!(session.repeat, RepeatState::NotRepeating);
+        assert!(!session.playing);
     }
 
     /// GPUI_HARDCORE §31 的启动路径实测依据：`load` 在首帧之前跑在主线程上，所以
