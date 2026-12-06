@@ -993,7 +993,10 @@ async fn deleting_track_cascades_to_playlist_items_and_lyrics() {
     assert_eq!(crate::testing::count_rows(&pool, "playlist_item").await, 1);
     assert_eq!(crate::testing::count_rows(&pool, "lyrics").await, 1);
 
-    sqlx::query("DELETE FROM track").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM track")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     assert_eq!(crate::testing::count_rows(&pool, "playlist_item").await, 0);
     assert_eq!(crate::testing::count_rows(&pool, "lyrics").await, 0);
