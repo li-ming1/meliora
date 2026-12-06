@@ -862,8 +862,8 @@ impl QueueManager {
     /// （首次消费自愈）。
     ///
     /// identity 含每曲唯一的 hash，全等匹配不做哨兵展开（mix_song_id==0 的
-    /// 哨兵语义针对按 id 单独匹配的场景，见 ui/kugou.rs queue_item_is_same_
-    /// kugou_track）。
+    /// 哨兵语义只属于按 id 单独匹配的场景，唯一实现是
+    /// `meliora_core::online_sources::kugou::same_kugou_track`，队列去重也走它）。
     #[cfg(feature = "online_sources")]
     fn reconcile_original_queue_paths(&mut self) {
         if !self.shuffle {

@@ -219,8 +219,8 @@ static STREAM_MAP_PERSISTENCE: StreamMapPersistence = StreamMapPersistence::new(
 
 /// 两个 `mix_song_id` 是否指同一曲目。0 是端点省略 id 的哨兵，永不相等：把它当真键，
 /// 任意两条无 id 的曲目就会互配——后取回的 URL 写到别的歌的队列行上、按 id 取到别的
-/// 歌的专辑、逐掉所有其他无 id 的条目。全仓的同曲判定只在这里写一次（队列去重与流
-/// 注册表的逐出 / 回溯 / 沿用都调它）。
+/// 歌的专辑、逐掉所有其他无 id 的条目。全仓的同曲判定只在这里写一次（队列去重、
+/// 榜单在播判定与流注册表的逐出 / 回溯 / 沿用都调它）。
 pub fn same_kugou_track(a: i64, b: i64) -> bool {
     a != 0 && a == b
 }

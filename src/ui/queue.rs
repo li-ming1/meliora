@@ -1515,7 +1515,7 @@ impl Render for Queue {
 
                             if is_internal {
                                 // 回调内需再读一次投放目标来定补偿边界：handle_track_drop_multi
-                                // 在回调返回之后才 end_drag 清空它（drag_drop.rs:726→730）。
+                                // 先读走目标，回调返回之后才在收尾处 end_drag 清空它。
                                 let drop_manager = this.drag_drop_manager.clone();
                                 let drag_ledger = this.drag_ledger.clone();
                                 handle_track_drop_multi(
@@ -1980,7 +1980,7 @@ mod tests {
     use std::{path::Path, sync::Arc};
 
     /// 模拟 queue_manager::move_items 的"先移除全部选中、再从 to 起连续插回"语义
-    /// （queue_manager.rs:1119 契约；含超出尾端的钳位）。
+    /// （`queue_manager::move_items` 的契约；含超出尾端的钳位）。
     fn apply_multi_move(len: usize, selected: &[usize], to: usize) -> Vec<usize> {
         let queue: Vec<usize> = (0..len).collect();
         let mut kept: Vec<usize> = Vec::with_capacity(queue.len());

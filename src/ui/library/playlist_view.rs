@@ -5,7 +5,7 @@
 //! 增删之后，行会显示上一次内容（缓存与表格共用 `library_table::RowCache`，容量 1024 条）。
 //! `SQL_BIND_CHUNK`（900）是分块绑定口径：整张歌单一次性取需按它下切，任何单条语句不得
 //! 超过 SQLite 的宿主参数上限（占位符由 `meliora_library::db::in_placeholders` 生成）。
-//! `finish_drag_move` 与 `src/ui/queue.rs:1769` 是 19 行同形实现，§2 P4 已判定不合并。
+//! `finish_drag_move` 与 `src/ui/queue.rs` 的同名函数同形，§2 P4 已判定不合并。
 use std::{
     cell::Cell,
     rc::Rc,

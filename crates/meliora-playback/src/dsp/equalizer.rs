@@ -126,7 +126,7 @@ impl Biquad {
             a2: a2 / a0,
         };
         // 按构造极点就在单位圆内。用裸 `assert!` 而不是 `debug_assert!`：本仓只有
-        // release 构建，后者永不触发（同 managed_image.rs:698 的教训）；构造只在
+        // release 构建，后者永不触发（教训同 managed_image 的 render_cache_insert）；构造只在
         // 配置变更时发生，两次浮点比较的成本可忽略。
         assert!(
             coeffs.a2.abs() < 1.0,
