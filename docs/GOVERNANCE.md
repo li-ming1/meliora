@@ -236,10 +236,12 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
 | — | 手写命令行解析与旧 clap 语义有出入 | `299a07b` 用手写解析取代 clap 时把 `--` 当成未知参数（退出码 2）、连写短旗标（`-hV`）同样被拒，而注释写着「语义对齐旧 clap」；判定内联在读环境变量并直接退出进程的函数里，没有可测的纯函数 | **done（2026-12-05）**：判定抽成 `parse_cli`（纯函数，结果四态）；用 `299a07b` 之前的那份 clap 定义（clap 4.6.6）实测 25 组输入，按实测结果补齐 `--`、连写短旗标、空串报错三点；测试见 §6 |
 | — | 酷狗同曲判定（`mix_song_id` 的 0 哨兵）手写了 5 处 | `same_kugou_track` 之前，「非 0 且相等」这条规则分别写在 `crates/meliora-core/src/online_sources/kugou.rs` 的流注册表三处（登记时逐出、刷新时沿用、按 URL 回溯）、`src/ui/kugou.rs` 的队列去重、`src/ui/library/kugou_ranks.rs` 的在播判定里；只有队列去重那一处有测试，流注册表三处直接读写进程级全局注册表（初始化时读真实数据目录、登记会落盘），没有可测的纯函数 | **done（2026-12-06）**：规则收敛为 `same_kugou_track`（唯一实现）；流注册表的三条身份规则抽成 `&[StreamMapEntry]` 上的纯函数 `superseded_by` / `registered_entry` / `entry_for_path`；五个调用点全部改走它；真值表与三条规则的用例见 §6 |
 | — | Rust 注释里的「路径:行号」引用不在门禁检查面内 | 台账那一侧 2026-12-05 已清并锁死，注释这一侧同样的写法还有 5 处指向仓库内文件，行号全部已与现状不符（偏差 3~136 行）：`src/ui/queue.rs` 测试模块里引的 `queue_manager.rs` 第 1119 行如今落在 `dequeue_many` 的重建循环里（它指的 `move_items` 在第 1255 行），`crates/meliora-core/src/media.rs` 引的 `http_source.rs` 第 79 行与真身（第 59 行）差 20 行，另三处偏 3~11 行 | **done（2026-12-06）**：5 处全部改写为「文件 + 符号」（`3e33abd`，纯注释——抹掉注释后的 token 列表与改前逐项相同，不触发编译）；门禁 `no-source-line-refs` 扩到 Rust 注释（含测试区与文档注释），只拦指向仓库内文件的引用，反证见 §1。范围外：本机 gitignore 的 `GPUI_HARDCORE_PERFORMANCE.md` 不上 CI；AGENTS.md 与 `patches/UPSTREAM_NOTES.md` 里余下的行号引用指向上游 gpui 源码，或是有意保留的历史记录 |
+| P3 | 批量移动的撤销把 URL 刷新盖回旧值 | `UndoAction::MovedMany` 随栈留存整批条目**原件**，而 `move_items` 放回队列的是**克隆体**——两者同 uid 同内容（`QueueItemData` 的 `Clone` 复制 uid），载荷纯属多余，却带来三处代价：① 移动之后落到队列侧的路径刷新（换曲刷新、`replace_current_path` / `replace_next_path`）在撤销时被原件的旧路径盖回；当前曲在场时 `thread.rs` 的 undo 比对 `engine.current_path() != current_path` 成立，拿过期链接重开在播曲目。② 每条记录驻留 k 项直到被逐出——`UNDO_REMOVED_ITEM_CAP` 只管 `Removed`，批移是同型的第二个驻留口子。③ 移动本身在 UI 每帧要读的写锁内多付 k 次 clone。单条路径的 `Moved` 一直只记下标，所以这也是「单条 ≡ 批量」的一个反例。附带：`move_items` 的委托判定在归一之前，`[a, a]` 与 `[a]` 在目标位越界时行为不同（前者钳位、后者 `Unchanged`） | **done（2026-12-06）**：`MovedMany` 只记 pristine 升序下标与目标位，撤销时把目标块里的活条目取出、走 `undo_reinsert_items` 归位；`move_items` 按值放回（不再 clone）；归一后不足两个下标才委托单条。**改前红、改后绿**：两条测试先在生产代码未动的树上全链跑过一遍（`--no-fail-fast`），分别红在「撤销后仍是刷新的 URL」（实得旧路径）与「重复下标的批量移动 vs 单条」（`Moved` 对 `Unchanged`）上，其余 916 条全绿 |
 
 ## 3. 扫过、判定「无需改动」的（避免下个 agent 重做同类调查）
 
-- **`#[allow(...)]` 属性清单：无需改动**（2026-12-06，全仓 36 处逐处看过）：
+- **`#[allow(...)]` 属性清单：无需改动**（2026-12-06，普查时全仓 36 处逐处看过；同日
+  新增 1 处见末尾）：
   `clippy::too_many_arguments` 13（版式辅助函数的参数个数）、`dead_code` 6（全部带说明：
   `mi_stats_t` 的全布局镜像、只为给 watcher 保活的字段、完整刻度的模块级放开、测试里的
   对照类型）、`needless_range_loop` 4、`type_complexity` 3、`let_underscore_future` 2（丢弃
@@ -247,7 +249,9 @@ struct literal，且只在**单个** feature 组合下暴露。判据由门禁 `
   形态能表达）、`type_alias_bounds` 2，`manual_dangling_ptr`（已注明是误报）、
   `arc_with_non_send_sync`、`non_camel_case_types`（FFI 声明）、`unused_assignments`（选择
   网络的固有形态）各 1。没有一处压的是真问题。不加门禁：判断「这个 allow 是否合理」
-  要逐处理解代码，写不成不需要 allowlist 的规则。
+  要逐处理解代码，写不成不需要 allowlist 的规则。**同日新增**：`clippy::large_enum_variant`
+  1 处——`UndoAction` 的 `Removed` 变体四百六十多字节，此前被同样大的 `MovedMany` 掩着，
+  后者改成只记下标（§2）后才露出来；不装箱的理由写在该枚举的文档里。
 - **生产代码里的 `unsafe`：不加「必须写 SAFETY 注释」的规则**（2026-12-06）：生产面的
   unsafe 出现共 141 处——块/表达式 107、`unsafe fn` 声明 17、FFI 声明 8、objc2 属性 7、
   `unsafe impl` 2。九成以上是无前置条件的薄 FFI 包装（`GetLastError`、`AppendMenuW`、
@@ -792,6 +796,8 @@ TTL/AGE/WINDOW/CHUNK/SIZE/THRESHOLD/HEADROOM），不同名字同组的有 10 �
 | 分享链接的主机匹配只认精确主机名或点分隔的真子域 | `crates/meliora-core/src/kugou/import.rs`（`hosted_requires_the_exact_host_or_a_true_subdomain`） | 退回 `url.contains(针)` ⇒ `music.163.com.evil.com`、`evilmusic.163.com`、`music.163.com@evil.com`、路径或查询串里带针的地址都被当成网易链接去跟随和解析（`hosted` 同时是短链重定向后的落点校验），无错误无日志。**反证实测（2026-12-06）**：把 `hosted` 退回大小写不敏感的 `host.contains(针)`，全量 `--no-fail-fast` 同跑后红在第一条反向用例（`music.163.com.evil.com` 被识别为落在网易主机上），其余测试二进制全绿 |
 | 命令行解析与旧 clap 语义一致：特殊参数先遇到谁就是谁、短旗标可连写且第一个字母决定打印什么、`-` 是路径值、非 UTF-8 参数原样进 `PathBuf`、`--` 之后的参数一律按路径收、空串以未知参数报错 | `src/ui/app.rs`（`cli_parsing_keeps_the_clap_semantics`） | 手写解析把 `--` 与 `-hV` 都当成未知参数（`299a07b` 取代 clap 时引入，2026-12-05 修掉）⇒ 文件名以 `-` 开头时唯一的传法（`meliora -- -x.flac`）以退出码 2 被拒，而注释写着「语义对齐旧 clap」；判定原先内联在读环境变量并直接退出进程的函数里，没有可测的纯函数。对齐口径的依据：用 `299a07b` 之前的那份 clap 定义（clap 4.6.6，`Option<Vec<PathBuf>>` 位置参数）实测 25 组输入，退出码与输出类别逐组相同 |
 | 酷狗同曲判定只认非 0 且相等的 `mix_song_id`；流注册表的三条身份规则（登记时逐出、刷新时沿用、按 URL 回溯）都不让 0 哨兵互相匹配 | `crates/meliora-core/src/online_sources/kugou.rs`（`same_track_never_matches_the_zero_sentinel`、`registry_identity_rules_ignore_the_zero_sentinel`）、`src/ui/kugou.rs`（`zero_mix_song_id_never_matches`） | 同曲判定丢掉 `!= 0` 守卫 ⇒ 任意两条无 id 的曲目被当成同一首：后取回的 URL 写到别的歌的队列行上（播错音频）、登记一首逐掉所有别的无 id 条目、刷新沿用到别的歌的专辑、回溯解析到别的曲目，无错误无日志 |
+| 批量移动的撤销只还原顺序，不盖回移动之后落在队列侧的路径刷新 | `crates/meliora-playback/src/thread/queue_manager/undo.rs`（`undo_move_items_keeps_paths_refreshed_after_the_move`） | 撤销载荷留存条目原件时，「移动 → URL 刷新 → 撤销」把过期链接写回队列；当前曲在场时线程拿它重开在播曲目 |
+| 队列编辑的批量路径退化到一个下标时，与单条路径逐位一致（返回值、队列、镜像、光标、undo 栈、撤销往返） | `crates/meliora-playback/src/thread/queue_manager.rs`（`batch_queue_edits_agree_with_their_single_item_forms`：穷举队列长 0~4 × 光标 × 随机开关 × 可播性共 60 个状态，批量入参含重复、混越界、乱序三种形态，另加「操作之后刷新某条的路径再撤销」一维） | 两条路径各自演化：批量侧的光标口径或撤销载荷与单条侧不同，无错误无日志（历史上出过一次——`move_item` 用 `saturating_sub`，没在播放时凭空造出当前曲目） |
 
 **扩展方式**：不变量写成属性测试的断言，反例形态写进 `///` 注释（注释只放契约与为什么）。
 随机操作用固定种子 LCG：`meliora_test_support::Lcg` 是唯一一份（不引新依赖、不碰 `rand`），

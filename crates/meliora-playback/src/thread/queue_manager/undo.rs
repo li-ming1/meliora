@@ -9,6 +9,12 @@ use super::*;
 
 #[derive(Debug, Clone)]
 /// 存放各类队列变更之逆操作的类型，用于撤销队列改动。
+///
+/// `Removed` 变体带着两个内联容量为 1 的 `SmallVec`，比其余变体大四百多字节。
+/// `clippy::large_enum_variant` 此前被同样大的 `MovedMany` 掩着，后者改成只记下标
+/// 后才露出来。不装箱：这个枚举只住在上限 30 条的 undo 栈里、每次操作按值移动
+/// 两三次，几百字节的移动无关紧要，装箱反而给每次删除多一次分配。
+#[allow(clippy::large_enum_variant)]
 pub enum UndoAction {
     /// 队列被一整批新条目替换，载荷是替换前的队列状态。快照以 `Arc` 共享：
     /// 拷进撤销栈绝不能把 10 万条队列深拷贝 30 遍；若快照还被别处持有，
@@ -50,8 +56,14 @@ pub enum UndoAction {
         previous_queue_next: usize,
         previous_shuffle: bool,
     },
+    /// 队列内多条目被移动。只记 pristine 升序下标与目标位，不留存条目载荷：目标块
+    /// 里的就是被移动的条目（`QueueItemData` 的 `Clone` 复制 uid，克隆体与原件同
+    /// uid 同内容），撤销时把它们取出归位即可。留存原件有两处代价——撤销时把移动
+    /// 之后落到队列侧的路径刷新 / 元数据回写盖回旧值（单条路径的 `Moved` 一直还原
+    /// 活队列里的条目，没有这个问题），以及每条记录驻留整批条目直到被逐出（与
+    /// `Removed` 受 `UNDO_REMOVED_ITEM_CAP` 约束是同一类驻留）。
     MovedMany {
-        items: SmallVec<[(usize, QueueItemData); 2]>,
+        indices: Vec<usize>,
         destination: usize,
         previous_queue_next: usize,
         previous_shuffle: bool,
@@ -231,7 +243,7 @@ impl QueueManager {
                 Self::undo_result_from_state(queue, self.queue_next, self.shuffle)
             }
             Some(UndoAction::MovedMany {
-                items,
+                indices,
                 destination,
                 previous_queue_next,
                 previous_shuffle,
@@ -239,35 +251,16 @@ impl QueueManager {
                 let mut queue = self.queue.write_recovered();
                 let queue = Arc::make_mut(&mut queue);
 
-                // 单遍重建替代逐项 remove+insert（与 dequeue_many/move_items
-                // 同型）：旧实现对每个移动项各做一次 O(n) memmove（k 项即
-                // O(k×n)），全程持有 UI 队列面板/歌词面板每帧读取的同一把写
-                // 锁。move_items 记录 pristine 升序 (idx, item)：一次 drain
-                // 重排——目标块内的克隆件让位，payload 原件按 pristine 索引
-                // 归位，其余项照序保留，整体 O(n)。
-                let mut moved = items.into_vec();
-                moved.sort_unstable_by_key(|(idx, _)| *idx);
-                let block_end = destination.saturating_add(moved.len());
-                let mut moved = moved.into_iter().peekable();
-                let mut restored = Vec::with_capacity(queue.len());
-                for (post_idx, q_item) in queue.drain(..).enumerate() {
-                    while moved.peek().is_some_and(|(idx, _)| *idx <= restored.len()) {
-                        let (_, item) = moved.next().expect("just peeked");
-                        restored.push(item);
-                    }
-                    if post_idx >= destination && post_idx < block_end {
-                        continue;
-                    }
-                    restored.push(q_item);
+                // 目标块里的就是被移动的条目（见 `UndoAction::MovedMany`）：整块取出，
+                // 与 pristine 下标配对后走和 `Removed` 相同的升序归并——单遍 O(n)、
+                // 零克隆。块越界说明队列在记录之后被别处改过：沿用旧实现的守卫语义，
+                // 不还原、不 panic。
+                let block_end = destination.saturating_add(indices.len());
+                if block_end <= queue.len() {
+                    let mut moved: SmallVec<[(usize, QueueItemData); 1]> = SmallVec::new();
+                    moved.extend(indices.into_iter().zip(queue.drain(destination..block_end)));
+                    Self::undo_reinsert_items(queue, moved);
                 }
-                // 整块落在队尾等场景下 pristine 索引尚未轮到的余项在此按序
-                // 补齐；越界项沿用旧实现的守卫语义丢弃（不 panic）。
-                for (idx, item) in moved {
-                    if idx <= restored.len() {
-                        restored.push(item);
-                    }
-                }
-                *queue = restored;
 
                 self.queue_next = previous_queue_next;
                 self.shuffle = previous_shuffle;
@@ -648,6 +641,42 @@ mod tests {
         drop(queue);
         assert_eq!(manager.queue_next, 6);
         assert!(!manager.shuffle);
+    }
+
+    /// 回归：批量移动的撤销只还原顺序，不得把移动之后落到队列侧的路径刷新盖回旧值。
+    /// undo 载荷此前留存整批条目**原件**，而 `move_items` 放回队列的是**克隆体**；撤销时
+    /// 「原件归位」把旧路径写了回去——在线流在「移动 → URL 刷新 → 撤销」里拿到的新 URL
+    /// 被过期链接取代，当前曲在场时线程还会拿它重开在播曲目。单条路径的 `Moved` 一直
+    /// 只记下标、还原活队列里的条目，没有这个问题。
+    #[test]
+    fn undo_move_items_keeps_paths_refreshed_after_the_move() {
+        let mut manager = manager_with_queue(vec![item(1), item(2), item(3), item(4)]);
+        manager.move_items(vec![0, 1], 2);
+        assert_eq!(queue_ids(&manager), vec![3, 4, 1, 2]);
+
+        let fresh = std::path::PathBuf::from("http://stream.example/fresh-1.mp3");
+        {
+            let mut guard = manager.queue.write().expect("queue lock");
+            let entries = Arc::make_mut(&mut guard);
+            let idx = entries
+                .iter()
+                .position(|item| item.get_db_id() == Some(1))
+                .expect("the moved item is in the queue");
+            entries[idx].replace_path(fresh.clone());
+        }
+
+        assert!(matches!(
+            manager.undo_last_action(),
+            UndoResult::OkNoCurrent { .. }
+        ));
+
+        assert_eq!(queue_ids(&manager), vec![1, 2, 3, 4]);
+        let queue = manager.queue.read().expect("queue lock");
+        assert_eq!(
+            queue[0].get_path(),
+            &fresh,
+            "撤销只还原顺序，刷新后的 URL 必须保留"
+        );
     }
 
     #[test]

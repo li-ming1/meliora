@@ -1251,24 +1251,14 @@ impl QueueManager {
     /// 把多个条目移到同一个目标位置。
     ///
     /// `indices`（升序）处的条目先被移除，再从 `to` 起连续插回。目标 `to` 指的是
-    /// 移除之后的最终位置（即首个被移动条目应当落到的下标）。
+    /// 移除之后的最终位置（即首个被移动条目应当落到的下标），超出末尾时钳位。
+    /// 越界下标被忽略；归一（滤越界、排序、去重）后不足两个下标时，这条调用要么
+    /// 无事可做，要么整条委托给 [`Self::move_item`]——批量路径退化成单条时不另有一
+    /// 套语义。
     pub fn move_items(&mut self, mut indices: Vec<usize>, to: usize) -> MoveItemsResult {
         if indices.is_empty() {
             return MoveItemsResult::Unchanged;
         }
-        if indices.len() == 1 {
-            let result = self.move_item(indices[0], to);
-            return match result {
-                MoveResult::Moved => MoveItemsResult::Moved,
-                MoveResult::MovedCurrent { new_position } => {
-                    MoveItemsResult::MovedCurrent { new_position }
-                }
-                MoveResult::Unchanged => MoveItemsResult::Unchanged,
-            };
-        }
-
-        let previous_queue_next = self.queue_next;
-        let previous_shuffle = self.shuffle;
 
         let mut queue = self.queue.write_recovered();
 
@@ -1276,37 +1266,44 @@ impl QueueManager {
         indices.sort_unstable();
         indices.dedup();
 
-        if indices.is_empty() {
+        if indices.len() < 2 {
             drop(queue);
-            return MoveItemsResult::Unchanged;
+            return match indices.first().map(|&from| self.move_item(from, to)) {
+                None | Some(MoveResult::Unchanged) => MoveItemsResult::Unchanged,
+                Some(MoveResult::Moved) => MoveItemsResult::Moved,
+                Some(MoveResult::MovedCurrent { new_position }) => {
+                    MoveItemsResult::MovedCurrent { new_position }
+                }
+            };
         }
+
+        let previous_queue_next = self.queue_next;
+        let previous_shuffle = self.shuffle;
 
         // `to` 是移除后队列里的插入位置（调用方会为超出主源下标的额外移除做补偿）
         let insert_at = to.min(queue.len() - indices.len());
 
         // 单遍重建替代逐项 remove+insert（与 dequeue_many 同型）：旧实现对
-        // 每个移动项各做一次 O(n) memmove（k 项即 O(k×n) 含逐项 clone），全程
-        // 持有 UI 队列面板/歌词面板每帧读取的同一把写锁。drain 一次分区，
-        // moved 保持 pristine 升序整块 splice 回目标位置；undo 记录的仍是
-        // pristine 升序 (idx, item)，契约不变。
+        // 每个移动项各做一次 O(n) memmove（k 项即 O(k×n)），全程持有 UI 队列
+        // 面板/歌词面板每帧读取的同一把写锁。drain 一次分区，被移动的条目按值
+        // 整块放回目标位置——不 clone；undo 也不留存条目载荷，`UndoAction::MovedMany`
+        // 只记 pristine 升序下标（撤销时还原的就是放回队列的这些条目，缘由见该
+        // 变体的文档）。
         let move_set: FxHashSet<usize> = indices.iter().copied().collect();
-        let mut original_items: SmallVec<[(usize, QueueItemData); 2]> = SmallVec::new();
         // 恒等守卫的基准快照：整队 Arc 引用计数递增，零拷贝；重建后与之比对。
         let before = Arc::clone(&queue);
         {
             let queue = Arc::make_mut(&mut queue);
             let mut kept = Vec::with_capacity(queue.len() - move_set.len());
+            let mut moved = Vec::with_capacity(indices.len());
             for (pristine_idx, item) in queue.drain(..).enumerate() {
                 if move_set.contains(&pristine_idx) {
-                    original_items.push((pristine_idx, item));
+                    moved.push(item);
                 } else {
                     kept.push(item);
                 }
             }
-            kept.splice(
-                insert_at..insert_at,
-                original_items.iter().map(|(_, item)| item.clone()),
-            );
+            kept.splice(insert_at..insert_at, moved);
             *queue = kept;
         }
 
@@ -1339,7 +1336,7 @@ impl QueueManager {
                     }
                 }
                 if insert_at <= new_current {
-                    new_current += original_items.len();
+                    new_current += indices.len();
                 }
 
                 if new_current != current {
@@ -1359,7 +1356,7 @@ impl QueueManager {
         self.persist_session_with_queue();
 
         self.push_undo_action(UndoAction::MovedMany {
-            items: original_items,
+            indices,
             destination: insert_at,
             previous_queue_next,
             previous_shuffle,
@@ -1552,14 +1549,17 @@ impl QueueManager {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, RwLock};
+    use std::{
+        path::{Path, PathBuf},
+        sync::{Arc, RwLock},
+    };
 
     use serde_json::json;
     use tokio::sync::watch;
 
     use super::{
-        DequeueManyResult, DequeueResult, JumpResult, MoveItemsResult, MoveResult, QueueManager,
-        QueueNavigationResult, Reshuffled, UndoResult,
+        DequeueManyResult, DequeueResult, InsertResult, JumpResult, MoveItemsResult, MoveResult,
+        QueueManager, QueueNavigationResult, Reshuffled, UndoResult,
     };
     use crate::{events::RepeatState, queue::QueueItemData, session_storage::PlaybackSessionData};
     use meliora_settings::playback::PlaybackSettings;
@@ -1703,6 +1703,376 @@ mod tests {
                 }
             };
             check(&manager, &format!("step {step} ({op})"));
+        }
+    }
+
+    /// 变形测试的条目。`path` 是否真实存在决定它可不可播（`path_playable` 对本地路径查
+    /// 存在性），好让「移除当前曲目后找下一可播项」的两个分支都被走到；条目之间靠
+    /// `db_id` 区分，路径可以相同。
+    fn prop_item(id: i64, path: &Path) -> QueueItemData {
+        serde_json::from_value::<QueueItemData>(json!({
+            "db_id": id,
+            "db_album_id": id / 10,
+            "path": path,
+        }))
+        .expect("valid queue item")
+    }
+
+    /// 两条路径的返回值类型不同（`DequeueResult` / `DequeueManyResult` 等），归一到
+    /// 同一形状再比。
+    #[derive(Debug, PartialEq)]
+    enum Outcome {
+        Unchanged,
+        Removed(usize),
+        RemovedCurrent(Option<PathBuf>),
+        Moved,
+        MovedCurrent(usize),
+        Inserted(usize),
+        InsertedMovedCurrent(usize, usize),
+    }
+
+    impl From<DequeueResult> for Outcome {
+        fn from(result: DequeueResult) -> Self {
+            match result {
+                DequeueResult::Removed { new_position } => Self::Removed(new_position),
+                DequeueResult::RemovedCurrent { new_path } => Self::RemovedCurrent(new_path),
+                DequeueResult::Unchanged => Self::Unchanged,
+            }
+        }
+    }
+
+    impl From<DequeueManyResult> for Outcome {
+        fn from(result: DequeueManyResult) -> Self {
+            match result {
+                DequeueManyResult::Removed { new_position } => Self::Removed(new_position),
+                DequeueManyResult::RemovedCurrent { new_path } => Self::RemovedCurrent(new_path),
+                DequeueManyResult::Unchanged => Self::Unchanged,
+            }
+        }
+    }
+
+    impl From<MoveResult> for Outcome {
+        fn from(result: MoveResult) -> Self {
+            match result {
+                MoveResult::Moved => Self::Moved,
+                MoveResult::MovedCurrent { new_position } => Self::MovedCurrent(new_position),
+                MoveResult::Unchanged => Self::Unchanged,
+            }
+        }
+    }
+
+    impl From<MoveItemsResult> for Outcome {
+        fn from(result: MoveItemsResult) -> Self {
+            match result {
+                MoveItemsResult::Moved => Self::Moved,
+                MoveItemsResult::MovedCurrent { new_position } => Self::MovedCurrent(new_position),
+                MoveItemsResult::Unchanged => Self::Unchanged,
+            }
+        }
+    }
+
+    impl From<InsertResult> for Outcome {
+        fn from(result: InsertResult) -> Self {
+            match result {
+                InsertResult::Inserted { first_index } => Self::Inserted(first_index),
+                InsertResult::InsertedMovedCurrent {
+                    first_index,
+                    new_position,
+                } => Self::InsertedMovedCurrent(first_index, new_position),
+                InsertResult::Unchanged => Self::Unchanged,
+            }
+        }
+    }
+
+    /// 管理器的全部可观察状态：队列与镜像（uid + 内容）、光标、随机开关、undo 栈深度。
+    #[derive(Debug, Clone, PartialEq)]
+    struct Observed {
+        queue: Vec<(u64, QueueItemData)>,
+        mirror: Vec<(u64, QueueItemData)>,
+        queue_next: usize,
+        shuffle: bool,
+        undo_depth: usize,
+    }
+
+    fn observe(manager: &QueueManager) -> Observed {
+        let state = snapshot(manager);
+        Observed {
+            queue: state.queue.iter().map(|i| (i.uid(), i.clone())).collect(),
+            mirror: state
+                .original_queue
+                .iter()
+                .map(|i| (i.uid(), i.clone()))
+                .collect(),
+            queue_next: state.queue_next,
+            shuffle: state.shuffle,
+            undo_depth: manager.undo_stack.len(),
+        }
+    }
+
+    /// 与 `source` 逐位相同的另一个管理器。随机播放开着时，队列顺序与镜像取自源
+    /// 管理器的快照——各自 toggle 的话真实 RNG 会洗出两个不同的顺序。
+    fn twin_of(source: &QueueManager) -> QueueManager {
+        let state = snapshot(source);
+        let (storage_tx, _storage_rx) = watch::channel(PlaybackSessionData::default());
+        QueueManager::new(
+            Arc::new(RwLock::new(state.queue.clone())),
+            PlaybackSettings::default(),
+            PlaybackSessionData {
+                original_queue: state.original_queue.clone(),
+                queue_position: QueueManager::cursor_index(state.queue.len(), state.queue_next),
+                shuffle: state.shuffle,
+                ..PlaybackSessionData::default()
+            },
+            storage_tx,
+        )
+    }
+
+    /// 模拟在线流 URL 刷新落在队列侧（换曲刷新 / `replace_next_path` 的同款写回）。
+    fn refresh_path_of(manager: &QueueManager, id: i64, fresh: &Path) {
+        let mut guard = manager.queue.write().expect("queue lock");
+        let entries = Arc::make_mut(&mut guard);
+        if let Some(item) = entries.iter_mut().find(|item| item.get_db_id() == Some(id)) {
+            item.replace_path(fresh.to_path_buf());
+        }
+    }
+
+    /// `UndoResult` 没有 `PartialEq`，拿 Debug 输出当比较键。
+    fn undo_shape(result: &UndoResult) -> String {
+        format!("{result:?}")
+    }
+
+    /// 批量路径退化到一个下标时，必须与单条路径逐位一致：返回值、队列、镜像、光标、
+    /// undo 栈，以及随后的撤销。`dequeue` / `move_item` 的注释都写着「与批量路径的
+    /// 语义一致」，这条一致性破过一次
+    /// （`move_item_when_nothing_playing_does_not_start_playback` 就是那次回归的用例），
+    /// 此前却没有任何测试把两条路径放在同一初始状态上直接比。
+    ///
+    /// `refresh` 那一维：操作之后、撤销之前把某一条目的路径换成新 URL，再看撤销——
+    /// 撤销只该还原顺序，不该把刷新盖回旧值。
+    #[test]
+    fn batch_queue_edits_agree_with_their_single_item_forms() {
+        fn agree(
+            source: &QueueManager,
+            label: &str,
+            single: impl FnOnce(&mut QueueManager) -> Outcome,
+            batch: impl FnOnce(&mut QueueManager) -> Outcome,
+            refresh: Option<(i64, PathBuf)>,
+        ) {
+            let before = observe(source);
+            let (mut a, mut b) = (twin_of(source), twin_of(source));
+            let (single_result, batch_result) = (single(&mut a), batch(&mut b));
+            assert_eq!(single_result, batch_result, "{label}: 返回值");
+            assert_eq!(observe(&a), observe(&b), "{label}: 操作后的状态");
+
+            let mut expected = before.clone();
+            if let Some((id, fresh)) = &refresh {
+                // 条目已被这次操作移除时刷新落空（它不在队列里），撤销还原的自然是旧路径
+                let present = a
+                    .queue
+                    .read()
+                    .expect("queue lock")
+                    .iter()
+                    .any(|item| item.get_db_id() == Some(*id));
+                if present {
+                    for manager in [&mut a, &mut b] {
+                        refresh_path_of(manager, *id, fresh);
+                    }
+                    for (_, item) in &mut expected.queue {
+                        if item.get_db_id() == Some(*id) {
+                            item.replace_path(fresh.clone());
+                        }
+                    }
+                }
+            }
+            let (single_undo, batch_undo) = (a.undo_last_action(), b.undo_last_action());
+            assert_eq!(
+                undo_shape(&single_undo),
+                undo_shape(&batch_undo),
+                "{label}: 撤销结果"
+            );
+            assert_eq!(observe(&a), observe(&b), "{label}: 撤销后的状态");
+            assert_eq!(
+                observe(&a),
+                expected,
+                "{label}: 撤销后应回到操作前（只多出路径刷新）"
+            );
+        }
+
+        let playable = std::env::current_exe().expect("test executable path");
+        let missing = PathBuf::from("/meliora-prop-missing");
+        let mut states = 0usize;
+        for all_playable in [true, false] {
+            let base = if all_playable { &playable } else { &missing };
+            for len in 0..=4usize {
+                for shuffle in [false, true] {
+                    for cursor in 0..=len {
+                        states += 1;
+                        let mut source = manager_with_queue(
+                            (1..=len as i64)
+                                .map(|id| prop_item(id, &base.join(format!("{id}.flac"))))
+                                .collect(),
+                        );
+                        if shuffle {
+                            source.toggle_shuffle();
+                            source.undo_stack.clear();
+                        }
+                        if cursor > 0 {
+                            source.set_position(cursor - 1);
+                        }
+                        let fresh = PathBuf::from("http://stream.example/fresh.mp3");
+                        let refreshed = if len == 0 {
+                            0
+                        } else {
+                            i64::try_from(cursor % len + 1).expect("small")
+                        };
+                        for refresh in [None, Some((refreshed, fresh.clone()))] {
+                            for i in 0..=len {
+                                agree(
+                                    &source,
+                                    &format!("dequeue {i}"),
+                                    |m| Outcome::from(m.dequeue(i)),
+                                    |m| Outcome::from(m.dequeue_many(vec![i])),
+                                    refresh.clone(),
+                                );
+                                agree(
+                                    &source,
+                                    &format!("dequeue {i}，重复下标"),
+                                    |m| Outcome::from(m.dequeue(i)),
+                                    |m| Outcome::from(m.dequeue_many(vec![i, i])),
+                                    refresh.clone(),
+                                );
+                                agree(
+                                    &source,
+                                    &format!("dequeue {i}，混一个越界下标"),
+                                    |m| Outcome::from(m.dequeue(i)),
+                                    |m| Outcome::from(m.dequeue_many(vec![i, len + 3])),
+                                    refresh.clone(),
+                                );
+                                agree(
+                                    &source,
+                                    &format!("dequeue {i}，乱序混越界下标"),
+                                    |m| Outcome::from(m.dequeue(i)),
+                                    |m| Outcome::from(m.dequeue_many(vec![len + 3, i])),
+                                    refresh.clone(),
+                                );
+                            }
+                            for from in 0..len {
+                                for to in 0..=len {
+                                    agree(
+                                        &source,
+                                        &format!("move {from}->{to}"),
+                                        |m| Outcome::from(m.move_item(from, to)),
+                                        |m| Outcome::from(m.move_items(vec![from], to)),
+                                        refresh.clone(),
+                                    );
+                                    agree(
+                                        &source,
+                                        &format!("move {from}->{to}，重复下标"),
+                                        |m| Outcome::from(m.move_item(from, to)),
+                                        |m| Outcome::from(m.move_items(vec![from, from], to)),
+                                        refresh.clone(),
+                                    );
+                                    agree(
+                                        &source,
+                                        &format!("move {from}->{to}，混一个越界下标"),
+                                        |m| Outcome::from(m.move_item(from, to)),
+                                        |m| Outcome::from(m.move_items(vec![from, len + 3], to)),
+                                        refresh.clone(),
+                                    );
+                                    agree(
+                                        &source,
+                                        &format!("move {from}->{to}，乱序混越界下标"),
+                                        |m| Outcome::from(m.move_item(from, to)),
+                                        |m| Outcome::from(m.move_items(vec![len + 3, from], to)),
+                                        refresh.clone(),
+                                    );
+                                }
+                            }
+                            for position in 0..=len + 2 {
+                                let fresh_item = prop_item(1_000 + position as i64, base);
+                                agree(
+                                    &source,
+                                    &format!("insert @{position}"),
+                                    |m| Outcome::from(m.insert_item(position, fresh_item.clone())),
+                                    |m| {
+                                        Outcome::from(
+                                            m.insert_items(position, vec![fresh_item.clone()]),
+                                        )
+                                    },
+                                    refresh.clone(),
+                                );
+                            }
+                            let queued = prop_item(2_000, base);
+                            agree(
+                                &source,
+                                "queue_item",
+                                |m| Outcome::Inserted(m.queue_item(queued.clone())),
+                                |m| Outcome::Inserted(m.queue_items(vec![queued.clone()])),
+                                refresh.clone(),
+                            );
+                            agree(
+                                &source,
+                                "queue_items 单元素 ≡ insert_item 末尾",
+                                |m| Outcome::Inserted(m.queue_items(vec![queued.clone()])),
+                                |m| Outcome::from(m.insert_item(len, queued.clone())),
+                                refresh.clone(),
+                            );
+                            agree(
+                                &source,
+                                "空批删除",
+                                |_m| Outcome::Unchanged,
+                                |m| Outcome::from(m.dequeue_many(Vec::new())),
+                                refresh.clone(),
+                            );
+                            agree(
+                                &source,
+                                "空批移动",
+                                |_m| Outcome::Unchanged,
+                                |m| Outcome::from(m.move_items(Vec::new(), 0)),
+                                refresh.clone(),
+                            );
+                            agree(
+                                &source,
+                                "空批插入",
+                                |_m| Outcome::Unchanged,
+                                |m| Outcome::from(m.insert_items(0, Vec::new())),
+                                refresh.clone(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            states, 60,
+            "状态数：可播性 2 × 队列长 0..=4 的光标位之和 (1+2+3+4+5) × 随机开关 2"
+        );
+    }
+
+    /// 成本探针：多选移动在千 / 万 / 十万项队列上的单次耗时（默认 #[ignore]）。
+    /// `move_items` 全程持有 UI 队列面板/歌词面板每帧要读的写锁，锁内工作量直接决定
+    /// 拖放落下那一帧卡不卡。夹具的会话接收端是丢弃的，所以量到的不含「会话快照还
+    /// 活着时的写时复制」。`cargo test --release --features kugou,atlas-probe,alloc-guard
+    /// --workspace --tests report_move_items_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore = "cost probe: move_items at queue scale, explicit run only"]
+    fn report_move_items_costs() {
+        for n in [1_000usize, 10_000, 100_000] {
+            let mut manager = manager_with_queue((0..n as i64).map(item).collect());
+            let mut samples: Vec<f64> = Vec::new();
+            for round in 0..12u64 {
+                let from = 2 * round as usize;
+                let started = std::time::Instant::now();
+                let result = manager.move_items(vec![from, from + 1], n / 2);
+                samples.push(started.elapsed().as_secs_f64() * 1e6);
+                assert_eq!(result, MoveItemsResult::Moved, "探针的每一轮都必须是真移动");
+            }
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "move_items n={n} p50_us={:.0} max_us={:.0}",
+                samples[samples.len() * 50 / 100],
+                samples[samples.len() - 1],
+            );
         }
     }
 
