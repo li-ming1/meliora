@@ -115,7 +115,13 @@ pub fn parse_krc(content: &str) -> Option<Vec<LrcLine>> {
             continue; // 元数据 / [language:] 行
         };
 
-        let (mut text, words) = parse_words(raw, start_ms);
+        let (mut text, mut words) = parse_words(raw, start_ms);
+        // 字级数据只有在能拼回整行时才保留：消费方（歌词面板/沉浸页/桌面歌词）
+        // 一旦看到 words 非空就只按字绘制，拼不回就意味有字符只会出现在 text
+        // 里而被静默丢掉（如行首未包在 <> 里的正文、字面的 `<`）。
+        if words.iter().map(|w| w.text.len()).sum::<usize>() != text.len() {
+            words.clear();
+        }
         let translation = translations.as_ref().and_then(|list| {
             list.get(line_index)
                 .and_then(|entry| entry.first())
@@ -321,6 +327,15 @@ mod tests {
         assert_eq!(lines[0].words[0].text, "\u{4F60}\u{597D}");
         assert_eq!(lines[0].words[1].time_ms, 500);
         assert_eq!(lines[0].words[1].text, "\u{4E16}\u{754C}");
+    }
+
+    #[test]
+    fn parse_krc_drops_words_when_they_cannot_rebuild_the_line() {
+        // 行首未包在 <> 里的正文字符只在 text 里；words 非空时消费方只按字
+        // 绘制，不丢字级数据就会出现行首文字消失。
+        let lines = parse_krc("[0,2000]前导字<0,500,0>唱\n").expect("parse should succeed");
+        assert_eq!(lines[0].text, "前导字唱");
+        assert!(lines[0].words.is_empty());
     }
 
     #[test]

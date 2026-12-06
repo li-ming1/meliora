@@ -120,8 +120,31 @@ pub fn parse_lrc(content: &str) -> Option<Vec<LrcLine>> {
         return None;
     }
 
+    // `[offset:N]`：毫秒级全局平移（正值延后），LRC 规范里唯一的元数据副作用。
+    // 丢弃它会让带校准偏移的本地 .lrc 整体错位。
+    if let Some(shift) = lrc_offset_ms(content) {
+        let apply = |ms: u64| {
+            if shift >= 0 {
+                ms.saturating_add(shift as u64)
+            } else {
+                ms.saturating_sub(shift.unsigned_abs())
+            }
+        };
+        for line in &mut lines {
+            line.time_ms = apply(line.time_ms);
+        }
+    }
+
     lines.sort_by_key(|l| l.time_ms);
     Some(lines)
+}
+
+/// 读出 `[offset:±N]` 的毫秒平移量；缺失或非法时返回 `None`。
+fn lrc_offset_ms(content: &str) -> Option<i64> {
+    content.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("[offset:")?.strip_suffix(']')?;
+        value.trim().parse::<i64>().ok()
+    })
 }
 
 /// 判断字符是否为中日韩（CJK）统一表意文字或假名、韩文音节。
@@ -242,18 +265,23 @@ pub fn interpolate_missing_words(lines: &mut [LrcLine]) {
         let mut current_offset = start_ms;
         let mut words = Vec::with_capacity(count);
 
+        let line_end = start_ms + duration_ms;
         for (idx, token) in tokens.into_iter().enumerate() {
             let w = weights[idx];
             let raw_dur = (duration_ms as f32 * (w / total_weight)).round() as u64;
-            let word_dur = raw_dur.max(60);
+            // 下限只能到 1ms：快句（词多、句短）按 60ms 算会把整句总时长顶
+            // 出行尾，后半句的字在句内永远等不到高亮。
+            let word_dur = raw_dur.max(1);
+            // 取整累计可能略越句尾：收回句内，别拖到下一句开始之后。
+            let word_end = (current_offset + word_dur).min(line_end);
 
             words.push(LrcWord {
                 time_ms: current_offset,
-                duration_ms: word_dur,
+                duration_ms: word_end.saturating_sub(current_offset),
                 text: token.into(),
             });
 
-            current_offset += word_dur;
+            current_offset = word_end;
         }
 
         lines[i].words = words;
@@ -347,6 +375,46 @@ mod tests {
                 (3_000, "Third".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn parse_lrc_applies_offset_metadata() {
+        // 正值延后、负值提前；提前到负数的时间钳到 0 而不是回绕。
+        let later = parse_lrc("[offset:500]\n[00:01.00]a\n").unwrap();
+        assert_eq!(later[0].time_ms, 1_500);
+
+        let earlier = parse_lrc("[offset:-500]\n[00:01.00]a\n").unwrap();
+        assert_eq!(earlier[0].time_ms, 500);
+
+        let clamped = parse_lrc("[offset:-5000]\n[00:01.00]a\n").unwrap();
+        assert_eq!(clamped[0].time_ms, 0);
+    }
+
+    #[test]
+    fn interpolated_words_stay_within_the_line() {
+        // 20 个字塞进 800ms 的快句：逐字下限若按 60ms 算，总时长会顶到
+        // 1200ms，后半句的字在句内永远等不到高亮。
+        let mut lines = vec![
+            super::LrcLine {
+                time_ms: 1_000,
+                text: "一二三四五六七八九十一二三四五六七八九十".into(),
+                translation: None,
+                words: Vec::new(),
+            },
+            super::LrcLine {
+                time_ms: 2_050,
+                text: "下一句".into(),
+                translation: None,
+                words: Vec::new(),
+            },
+        ];
+        interpolate_missing_words(&mut lines);
+
+        let words = &lines[0].words;
+        assert_eq!(words.len(), 20);
+        let last = words.last().unwrap();
+        assert!(last.time_ms + last.duration_ms <= 1_800);
+        assert!(words.windows(2).all(|w| w[0].time_ms <= w[1].time_ms));
     }
 
     #[test]
