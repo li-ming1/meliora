@@ -50,7 +50,7 @@ jobs:
 
   # 架构契约静态门禁：纯 Python 标准库，无工具链、无编译，秒级。
   # 规则清单与契约出处见 tools/check_architecture.py 顶部注释与
-  # docs/GOVERNANCE.md。本地等价命令：python tools/check_architecture.py
+  # GOVERNANCE.local.md。本地等价命令：python tools/check_architecture.py
   architecture-gate:
     name: Check architecture contracts
     runs-on: ubuntu-latest

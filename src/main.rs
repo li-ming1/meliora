@@ -2,7 +2,7 @@
 //!
 //! 只放装配与平台胶水——业务规则归 member，页面逻辑归 `src/ui/`。新增
 //! 「先启动谁再启动谁」的依赖时，同步更新这里的顺序注释与
-//! `docs/GOVERNANCE.md` §9 的运行时拓扑表。
+//! `GOVERNANCE.local.md` §9 的运行时拓扑表。
 
 // Windows：打开应用时不显示控制台窗口
 #![cfg_attr(

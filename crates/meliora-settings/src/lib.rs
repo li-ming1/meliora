@@ -4,7 +4,7 @@
 //! 边界：不依赖任何上层模块；侧效应（UI 派发、实时推送）经
 //! `register_side_effects` 由 bin 启动时注入，本 member 不认识 Entity/Window。
 //! bin 的 `src/ui/storage.rs`（`app_data.json` 的 UI 布局态）刻意不在本层。
-//! 保存管线契约（字节基线、代纪复查、flush 等待）见 `docs/GOVERNANCE.md` §1/§3；
+//! 保存管线契约（字节基线、代纪复查、flush 等待）见 `GOVERNANCE.local.md` §1/§3；
 //! 允许的依赖边由 `tools/check_architecture.py` 的 `layering` 规则强制。
 
 pub mod equalizer;
