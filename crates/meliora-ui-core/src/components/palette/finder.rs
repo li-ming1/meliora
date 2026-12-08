@@ -4,6 +4,7 @@
 //! 具体业务面板（命令、歌单、榜单）只提供数据和动作，不自行实现匹配与滚动。
 use std::{cell::Cell, marker::PhantomData, rc::Rc, sync::Arc, time::Duration};
 
+use crate::design::{SPACE_SM, SPACE_XS};
 use cntp_i18n::{I18nString, tr, trn};
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, EventEmitter, FontWeight,
@@ -843,7 +844,7 @@ where
             .image_cache(meliora_cache("finder-cache", 50))
             .id("finder")
             .flex()
-            .p(px(4.0))
+            .p(SPACE_XS)
             .when(total_items == 0, move |el| {
                 let theme = cx.global::<Theme>();
                 let is_searching = !query_text.trim().is_empty();
@@ -962,7 +963,7 @@ fn render_header(header: &I18nString, cx: &mut App) -> AnyElement {
     div()
         .w_full()
         .px(px(10.0))
-        .py(px(4.0))
+        .py(SPACE_XS)
         .text_xs()
         .font_weight(FontWeight::BOLD)
         .text_color(theme.text_secondary)
@@ -1291,13 +1292,13 @@ where
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text_secondary)
-                        .mr(px(8.0))
+                        .mr(SPACE_SM)
                         .child(text),
                     FinderItemLeft::Icon(icon_name) => {
                         use crate::components::icons::icon_shared;
                         div()
                             .child(icon_shared(icon_name).w(px(16.0)).h(px(16.0)))
-                            .mr(px(8.0))
+                            .mr(SPACE_SM)
                     }
                     FinderItemLeft::Image(image_path) => div()
                         .rounded(px(2.0))
@@ -1306,7 +1307,7 @@ where
                         .w(px(16.0))
                         .h(px(16.0))
                         .flex_shrink_0()
-                        .mr(px(8.0))
+                        .mr(SPACE_SM)
                         .child(img(image_path).w(px(16.0)).h(px(16.0)).rounded(px(2.0))),
                 })
             })
@@ -1323,7 +1324,7 @@ where
                 div_outer.child(
                     div()
                         .ml_auto()
-                        .px(px(8.0))
+                        .px(SPACE_SM)
                         .py(px(2.0))
                         .rounded(px(5.0))
                         .border_1()

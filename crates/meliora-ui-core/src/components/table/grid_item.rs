@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::design::SPACE_SM;
 use gpui::{prelude::FluentBuilder, *};
 
 use super::{
@@ -106,7 +107,7 @@ where
             .h_full()
             .flex()
             .flex_col()
-            .p(px(8.0))
+            .p(SPACE_SM)
             .rounded_lg()
             .id(self.id.clone());
 

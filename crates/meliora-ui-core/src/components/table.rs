@@ -6,6 +6,7 @@
 //! 会全部命中空缓存、一屏几十次查询。网格形态上走到 `uniform_grid`，因此虚拟化/过绘
 //! 统一在那边；表格形态自己算可见区间。
 //! 改列/排序/可见性都必须走 `persist_settings` 同一条路，否则重开窗口就回退。
+use crate::design::{SPACE_MD, SPACE_XS};
 mod column_resize_handle;
 pub mod grid_item;
 pub mod table_data;
@@ -645,7 +646,7 @@ where
                     .flex_basis(px(0.0))
                     .min_w(px(MIN_COLUMN_WIDTH))
                     .h(px(TABLE_HEADER_HEIGHT))
-                    .px(px(12.0))
+                    .px(SPACE_MD)
                     .py(px(6.0))
                     .when(!T::has_images() && i == 0, |div| div.pl(px(18.0)))
                     .text_sm()
@@ -668,7 +669,7 @@ where
                                     CHEVRON_DOWN
                                 })
                                 .size(ICON_SM)
-                                .ml(px(4.0))
+                                .ml(SPACE_XS)
                                 .flex_shrink_0()
                                 .my_auto(),
                             )

@@ -6,7 +6,7 @@
 //! - 行的 UI 元数据一律经 `queue_metadata` 旁表取句柄（同一 uid 恒同句柄），本文件不持有
 //!   每槽的 `QueueItemUIData`。
 //! - `queue.position == 0` 是双义值（停止哨兵 vs 队头在播），消费处必须加播放态守卫。
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_MD};
 use crate::ui::{
     availability::is_track_path_available,
     components::{
@@ -1380,7 +1380,7 @@ impl Render for Queue {
                     .w_full()
                     .py(px(11.0))
                     .pl(px(18.0))
-                    .pr(px(12.0))
+                    .pr(SPACE_MD)
                     .flex()
                     .items_center()
                     .border_b_1()

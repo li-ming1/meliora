@@ -5,6 +5,7 @@ use gpui::{
     Window, deferred, div, prelude::FluentBuilder, px,
 };
 
+use crate::design::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::storage_data::DEFAULT_SIDEBAR_WIDTH;
 use crate::{components::icons::icon, design::ICON_MD, theme::Theme};
 
@@ -347,13 +348,13 @@ impl RenderOnce for SidebarItem {
                             .absolute()
                             .left_full()
                             .top_0()
-                            .ml(px(8.0))
+                            .ml(SPACE_SM)
                             .bg(theme.elevated_background)
                             .border_1()
                             .border_color(theme.elevated_border_color)
                             .rounded(px(theme.radius_md))
                             .shadow_md()
-                            .px(px(12.0))
+                            .px(SPACE_MD)
                             .pt(px(6.0))
                             .pb(px(6.0))
                             .text_sm()
@@ -393,7 +394,7 @@ impl RenderOnce for SidebarSeparator {
 
         div()
             .w_full()
-            .my(px(4.0))
+            .my(SPACE_XS)
             .border_b_1()
             .border_color(theme.border_color)
     }

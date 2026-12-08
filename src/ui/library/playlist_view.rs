@@ -60,7 +60,7 @@ use meliora_library::{
 use meliora_playback::queue::QueueItemData;
 
 use super::track_item::TrackPlaylistInfo;
-use crate::ui::design::ICON_LG;
+use crate::ui::design::{ICON_LG, SPACE_MD};
 
 actions!(playlist, [Export, Import]);
 
@@ -850,7 +850,7 @@ impl Render for PlaylistView {
                                             .flex()
                                             .items_end()
                                             .justify_between()
-                                            .gap(px(12.0))
+                                            .gap(SPACE_MD)
                                             .w_full()
                                             .child(playback_controls(
                                                 "playlist",
@@ -884,7 +884,7 @@ impl Render for PlaylistView {
                                             .child(
                                                 div()
                                                     .flex()
-                                                    .gap(px(12.0))
+                                                    .gap(SPACE_MD)
                                                     .items_stretch()
                                                     .when(!is_custom_sort, |this| {
                                                         this.child(

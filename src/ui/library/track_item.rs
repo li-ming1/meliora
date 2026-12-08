@@ -15,7 +15,7 @@ use crate::ui::models::{
 };
 use crate::ui::util::{format_duration, vinyl_side_label};
 
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_MD, SPACE_XS};
 use crate::ui::{
     components::{context::context, table::table_data::elevated_menu_element},
     library::context_menus::{PlaylistMenuInfo, TrackContextMenuContext, play_from_track_listing},
@@ -315,7 +315,7 @@ impl Render for TrackItem {
                                         div()
                                             .w(px(22.0))
                                             .h(px(22.0))
-                                            .mr(px(12.0))
+                                            .mr(SPACE_MD)
                                             .my_auto()
                                             .rounded(px(theme.radius_sm))
                                             .bg(theme.album_art_background)
@@ -346,7 +346,7 @@ impl Render for TrackItem {
                                         .text_ellipsis()
                                         .overflow_x_hidden()
                                         .flex_shrink(1.0)
-                                        .ml(px(12.0))
+                                        .ml(SPACE_MD)
                                         .when(show_artist_name, |this| {
                                             this.when_some(
                                                 self.track.artist_names.clone(),
@@ -360,7 +360,7 @@ impl Render for TrackItem {
                                         .my_auto()
                                         .rounded_sm()
                                         .ml(px(10.0))
-                                        .p(px(4.0))
+                                        .p(SPACE_XS)
                                         .child(
                                             icon(if is_liked { STAR_FILLED } else { STAR })
                                                 .size(ICON_SM)

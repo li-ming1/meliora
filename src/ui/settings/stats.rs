@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDate};
 use cntp_i18n::tr;
 use gpui::{
@@ -629,7 +630,7 @@ impl StatsSettings {
                     .rounded(px(theme.radius_lg))
                     .shadow_md()
                     .hover(|s| s.border_color(theme.button_primary))
-                    .px(px(16.0))
+                    .px(SPACE_LG)
                     .py(px(14.0))
                     .child(
                         div()
@@ -792,14 +793,14 @@ impl StatsSettings {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(SPACE_SM)
             .w_full()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(SPACE_SM)
                     .child(
                         div()
                             .text_size(px(12.0))
@@ -854,13 +855,13 @@ impl StatsSettings {
     }
 
     fn render_top(&mut self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab_row = div().flex().flex_row().gap(px(4.0)).children(
+        let tab_row = div().flex().flex_row().gap(SPACE_XS).children(
             [TopTab::Tracks, TopTab::Artists, TopTab::Albums].map(|tab| {
                 self.pill(tab.id(), tab.label(), self.top_tab == tab, theme)
                     .on_click(cx.listener(move |this, _, _, cx| this.switch_tab(tab, cx)))
             }),
         );
-        let range_row = div().flex().flex_row().gap(px(4.0)).children(
+        let range_row = div().flex().flex_row().gap(SPACE_XS).children(
             [TopRange::Week, TopRange::Month, TopRange::All].map(|range| {
                 self.pill(range.id(), range.label(), self.top_range == range, theme)
                     .on_click(cx.listener(move |this, _, _, cx| this.switch_range(range, cx)))
@@ -879,7 +880,7 @@ impl StatsSettings {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .gap(SPACE_SM)
                 .w_full()
                 .h(px(26.0))
                 .rounded(px(4.0))
@@ -941,7 +942,7 @@ impl StatsSettings {
         if self.top_items.is_empty() {
             rows = rows.child(
                 div()
-                    .pt(px(4.0))
+                    .pt(SPACE_XS)
                     .text_size(px(12.0))
                     .text_color(theme.text_disabled)
                     .child(tr!("STATS_EMPTY")),
@@ -951,7 +952,7 @@ impl StatsSettings {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(SPACE_SM)
             .w_full()
             .child(
                 div()
@@ -988,8 +989,8 @@ impl StatsSettings {
         };
         div()
             .id(id)
-            .px(px(12.0))
-            .py(px(4.0))
+            .px(SPACE_MD)
+            .py(SPACE_XS)
             .rounded_full()
             .bg(bg)
             .border_1()
@@ -1135,7 +1136,7 @@ impl Render for HoursChart {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(SPACE_SM)
             .w_full()
             .child(
                 div()

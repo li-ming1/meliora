@@ -6,7 +6,7 @@
 //! 滚动走 250ms 动画 + `LIST_OVERDRAW_PX`（40）过绘：过绘量小于一屏时快速滚动会看到空白。
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
-use crate::ui::design::ICON_MD;
+use crate::ui::design::{ICON_MD, SPACE_MD, SPACE_SM};
 use cntp_i18n::tr;
 use gpui::*;
 use prelude::FluentBuilder;
@@ -637,7 +637,7 @@ impl ReleaseView {
         div()
             .id("release-like")
             .rounded_sm()
-            .p(px(8.0))
+            .p(SPACE_SM)
             .when(has_tracks, |this| {
                 this.cursor_pointer()
                     .hover(|this| this.bg(theme.button_secondary_hover))
@@ -727,8 +727,8 @@ impl ReleaseView {
             .flex_col()
             .text_sm()
             .ml(px(18.0))
-            .pt(px(12.0))
-            .pb(px(12.0))
+            .pt(SPACE_MD)
+            .pb(SPACE_MD)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.text_secondary)
             .when_some(self.release_info.clone(), |this, release_info| {

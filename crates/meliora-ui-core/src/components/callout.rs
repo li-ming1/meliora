@@ -7,7 +7,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::design::ICON_LG;
+use crate::design::{ICON_LG, SPACE_MD, SPACE_SM};
 use crate::{components::icons::icon, theme::Theme};
 
 #[derive(IntoElement)]
@@ -61,7 +61,7 @@ impl RenderOnce for Callout {
                         .flex()
                         .h_full()
                         .border_r_1()
-                        .p(px(8.0))
+                        .p(SPACE_SM)
                         .border_color(theme.callout_border)
                         .child(icon(the_icon).size(ICON_LG)),
                 )
@@ -73,7 +73,7 @@ impl RenderOnce for Callout {
                     .w_full()
                     .flex_shrink(1.0)
                     .pt(px(6.0))
-                    .pl(px(12.0))
+                    .pl(SPACE_MD)
                     .pb(px(9.0))
                     .gap(px(3.0))
                     .overflow_hidden()
@@ -101,7 +101,7 @@ impl RenderOnce for Callout {
                         .flex()
                         .ml_auto()
                         .items_end()
-                        .p(px(12.0))
+                        .p(SPACE_MD)
                         .children(self.children),
                 )
             })

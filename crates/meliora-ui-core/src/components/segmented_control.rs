@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::design::ICON_MD;
+use crate::design::{ICON_MD, SPACE_SM};
 use gpui::{
     App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
@@ -106,7 +106,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SegmentedControl<T> {
                 .flex()
                 .items_center()
                 .justify_center()
-                .px(px(8.0))
+                .px(SPACE_SM)
                 .pt(px(3.0))
                 .pb(px(2.0))
                 .text_xs()

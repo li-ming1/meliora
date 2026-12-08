@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::design::ICON_MD;
+use crate::design::{ICON_MD, SPACE_SM, SPACE_XS};
 use cntp_i18n::tr;
 use gpui::{
     Anchor, App, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -171,7 +171,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Dropdown<T> {
                 .rounded(px(theme.radius_md))
                 .shadow_md()
                 .p(px(3.0))
-                .mt(px(4.0))
+                .mt(SPACE_XS)
                 .track_focus(focus_handle)
                 // 弹层是"从固定集合里选一个值"的选项列表，不是命令菜单。
                 .role(gpui::Role::ListBox)
@@ -318,7 +318,7 @@ pub fn dropdown<T: Clone + PartialEq + 'static>(id: impl Into<ElementId>) -> Dro
         on_change: None,
         div: div()
             .px(px(10.0))
-            .py(px(8.0))
+            .py(SPACE_SM)
             .text_sm()
             .border_1()
             .rounded(px(4.0))
@@ -326,7 +326,7 @@ pub fn dropdown<T: Clone + PartialEq + 'static>(id: impl Into<ElementId>) -> Dro
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(8.0))
+            .gap(SPACE_SM)
             .w(px(150.0)),
     }
 }

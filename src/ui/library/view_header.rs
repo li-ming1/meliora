@@ -4,6 +4,7 @@
 use gpui::*;
 use prelude::FluentBuilder;
 
+use crate::ui::design::{SPACE_MD, SPACE_SM};
 use crate::ui::theme::Theme;
 
 #[derive(IntoElement)]
@@ -50,9 +51,9 @@ impl RenderOnce for ViewHeader {
                 div()
                     .min_h(px(48.0))
                     .w_full()
-                    .py(px(12.0))
+                    .py(SPACE_MD)
                     .pl(px(18.0))
-                    .pr(px(12.0))
+                    .pr(SPACE_MD)
                     .flex()
                     .justify_between()
                     .items_center()
@@ -60,7 +61,7 @@ impl RenderOnce for ViewHeader {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(SPACE_SM)
                             .min_w(px(0.0))
                             .when_some(self.left, |d, el| d.child(el))
                             .child(

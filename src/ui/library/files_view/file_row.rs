@@ -15,6 +15,7 @@ use gpui::{prelude::FluentBuilder, *};
 use rustc_hash::FxHasher;
 use smallvec::SmallVec;
 
+use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::ui::{
     availability::{BATCH_ACTION_TICKET, available_paths, is_track_path_available},
     components::{
@@ -367,12 +368,12 @@ impl Render for FileRowItem {
                     .h_full()
                     .border_l_1()
                     .border_color(guide_color)
-                    .ml(px(12.0))
+                    .ml(SPACE_MD)
             }))
             .child(
                 div()
                     .flex_shrink_0()
-                    .ml(px(8.0))
+                    .ml(SPACE_SM)
                     .h_full()
                     .flex()
                     .items_center()
@@ -395,7 +396,7 @@ impl Render for FileRowItem {
                     .flex_shrink_0()
                     .w(px(ART_SIZE))
                     .h(px(ART_SIZE))
-                    .ml(px(4.0))
+                    .ml(SPACE_XS)
                     .mr(px(if track_ref.is_some() { 9.0 } else { 6.0 }))
                     .flex()
                     .items_center()
@@ -440,7 +441,7 @@ impl Render for FileRowItem {
                     .text_sm()
                     .child(name),
             )
-            .pr(px(8.0))
+            .pr(SPACE_SM)
             .on_click(move |ev: &ClickEvent, _win, cx| {
                 let modifiers = ev.modifiers();
                 let ctrl = modifiers.control || modifiers.platform;

@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
+use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::online_track_row::{error_line, muted_line};
 use cntp_i18n::{tr, trn};
 use futures::{StreamExt as _, stream};
@@ -776,9 +777,9 @@ impl KugouPlaylistsView {
             .id(("kugou-playlist", index))
             .flex()
             .items_center()
-            .gap(px(12.0))
-            .px(px(4.0))
-            .py(px(8.0))
+            .gap(SPACE_MD)
+            .px(SPACE_XS)
+            .py(SPACE_SM)
             .pl(px(6.0))
             .border_b_1()
             .border_color(theme.border_color)
@@ -799,7 +800,7 @@ impl KugouPlaylistsView {
                     .text_xs()
                     .text_color(theme.text_secondary)
                     .ml_auto()
-                    .pl(px(8.0))
+                    .pl(SPACE_SM)
                     .flex_shrink(0.0)
                     .child(kugou_track_count(playlist.count)),
             )
@@ -886,7 +887,7 @@ impl Render for KugouPlaylistsView {
         let overview_ready = self.selected.is_none()
             && matches!(&self.playlists, PlaylistsState::Ready(playlists) if !playlists.is_empty());
 
-        let mut content = div().flex().flex_col().pb(px(24.0));
+        let mut content = div().flex().flex_col().pb(SPACE_XL);
 
         if self.selected.is_some() {
             // 已打开歌单的曲目列表
@@ -923,7 +924,7 @@ impl Render for KugouPlaylistsView {
                             div()
                                 .text_sm()
                                 .text_color(theme.text_secondary)
-                                .py(px(24.0))
+                                .py(SPACE_XL)
                                 .child(tr!(
                                     "KUGOU_LOGIN_REQUIRED",
                                     "Log in to KuGou in Settings to see your playlists."
@@ -1049,9 +1050,9 @@ impl Render for KugouPlaylistsView {
                     .flex_col()
                     .flex_grow(1.0)
                     .min_h(px(0.0))
-                    .px(px(16.0))
-                    .pt(px(4.0))
-                    .pb(px(24.0))
+                    .px(SPACE_LG)
+                    .pt(SPACE_XS)
+                    .pb(SPACE_XL)
                     .child(
                         div()
                             .relative()
@@ -1139,7 +1140,7 @@ impl KugouPlaylistsView {
                 div()
                     .w(px(420.0))
                     .flex_col()
-                    .gap(px(12.0))
+                    .gap(SPACE_MD)
                     .p(px(20.0))
                     .child(
                         div()
@@ -1163,7 +1164,7 @@ impl KugouPlaylistsView {
                     .child(
                         div()
                             .flex()
-                            .gap(px(8.0))
+                            .gap(SPACE_SM)
                             .justify_end()
                             .child(
                                 button()

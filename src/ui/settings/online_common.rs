@@ -8,6 +8,7 @@ use gpui::{
     SharedString, Styled, div, img, prelude::FluentBuilder, px,
 };
 
+use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::{
     ui::components::managed_image::queue_orphan_tile_drop,
     ui::{
@@ -327,11 +328,11 @@ pub(crate) fn render_qr_modal<H: QrLoginHost>(
             div()
                 .w(px(380.0))
                 .max_w_full()
-                .p(px(24.0))
+                .p(SPACE_XL)
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(12.0))
+                .gap(SPACE_MD)
                 .child(
                     div()
                         .text_size(px(18.0))
@@ -368,7 +369,7 @@ pub(crate) fn render_qr_modal<H: QrLoginHost>(
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.0))
+                        .gap(SPACE_SM)
                         .when(qr.phase == QrPhase::Expired, |this| {
                             this.child(
                                 button()

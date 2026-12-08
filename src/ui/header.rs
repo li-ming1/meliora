@@ -3,7 +3,7 @@ use super::{
     models::Models,
     theme::Theme,
 };
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::ui::{
     components::{
         icons::{ARROW_LEFT, ARROW_RIGHT, FOLDER_BOLT, FOLDER_SEARCH, SEARCH, icon},
@@ -128,11 +128,11 @@ impl Render for Header {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(collapsed, |this| this.pl(px(8.0)))
+                    .when(collapsed, |this| this.pl(SPACE_SM))
                     // 不是图标：品牌标识，尺寸独立于 ICON_*。
                     .child(img("!bundled:images/logo.png").size(px(20.0)).rounded_sm())
                     .when(!collapsed, |this| {
-                        this.gap(px(8.0)).pl(px(14.0)).child(
+                        this.gap(SPACE_SM).pl(px(14.0)).child(
                             div()
                                 .text_color(theme.text)
                                 .font_weight(FontWeight::BOLD)
@@ -161,7 +161,7 @@ impl Render for Header {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.0))
+                .gap(SPACE_XS)
                 .child(nav_buttons())
                 .child(self.scan_status.clone()),
         );
@@ -210,7 +210,7 @@ impl Render for ScanStatus {
             .when_some(scan_icon, |this, scan_icon| {
                 this.child(
                     div()
-                        .mr(px(8.0))
+                        .mr(SPACE_SM)
                         .pt(px(5.0))
                         .h_full()
                         .child(icon(scan_icon).size(ICON_SM)),
@@ -295,7 +295,7 @@ pub fn search_bar(cx: &App) -> impl IntoElement {
         .justify_between()
         .w(px(310.0))
         .h(px(32.0))
-        .px(px(12.0))
+        .px(SPACE_MD)
         .rounded_full()
         .border_1()
         .border_color(theme.border_color)
@@ -313,7 +313,7 @@ pub fn search_bar(cx: &App) -> impl IntoElement {
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(SPACE_SM)
                 .child(icon(SEARCH).size(ICON_SM).text_color(theme.text_secondary))
                 .child(
                     div()

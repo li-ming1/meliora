@@ -6,6 +6,7 @@
 //! 不直接调播放接口）——快捷键与按钮由此收敛到同一条执行路径。`swallow_press` 用于把子控件的
 //! 按下事件吃掉，避免冒泡到外层的展开/折叠。信息区（封面/标题/收藏）拆在 `info_section`，
 //! 改布局先看它。
+use crate::ui::design::{SPACE_LG, SPACE_SM, SPACE_XS};
 mod info_section;
 mod replaygain;
 
@@ -275,7 +276,7 @@ impl Render for PlaybackSection {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(SPACE_XS)
                     .child(
                         transport_button(
                             "header-prev-button",
@@ -528,8 +529,8 @@ impl Render for Scrubber {
         let window_width = window.viewport_size().width;
 
         div()
-            .pl(px(16.0))
-            .pr(px(16.0))
+            .pl(SPACE_LG)
+            .pr(SPACE_LG)
             .flex_grow(1.0)
             .flex()
             .flex_col()
@@ -546,7 +547,7 @@ impl Render for Scrubber {
                     .mb(px(6.0))
                     .child(
                         div()
-                            .mr(px(8.0))
+                            .mr(SPACE_SM)
                             .line_height(rems(1.0))
                             .text_color(theme.text)
                             .child(position_text),
@@ -555,7 +556,7 @@ impl Render for Scrubber {
                         this.child(
                             div()
                                 .line_height(rems(1.0))
-                                .pl(px(8.0))
+                                .pl(SPACE_SM)
                                 .border_l(px(1.0))
                                 .border_color(theme.border_color)
                                 .text_color(theme.text_secondary)
@@ -713,7 +714,7 @@ impl Render for SecondaryControls {
                 .child(
                     div()
                         .id("volume-container")
-                        .mx(px(4.0))
+                        .mx(SPACE_XS)
                         .flex_1()
                         .min_w(px(50.0))
                         .hoverable_tooltip(build_volume_tooltip(self.info.volume.clone()))
@@ -754,7 +755,7 @@ impl Render for SecondaryControls {
                     div()
                         .h(px(20.0))
                         .w(px(1.0))
-                        .mt(px(4.0))
+                        .mt(SPACE_XS)
                         .mx(px(6.0))
                         .bg(theme.border_color),
                 )

@@ -3,6 +3,7 @@
 //! 契约（改前读 AGENTS.md「2026-09-27 泄漏定案」）：强调度到字号的映射必须量化到四档网格，
 //! 行高与 padding 同档——`lerp(22, 25, emphasis)` 这类连续插值会让每帧产生新字形键，
 //! 把永不逐出的 subpixel 图集页单向推高（10-15MB/曲）。滚动跟随同理走整像素 snap。
+use crate::ui::design::SPACE_LG;
 pub(crate) mod krc;
 pub(crate) mod lrc;
 
@@ -1034,7 +1035,7 @@ impl Render for Lyrics {
                         .w_full()
                         .overflow_y_scroll()
                         .track_scroll(&scroll_handle)
-                        .px(px(16.0))
+                        .px(SPACE_LG)
                         .py(px(14.0))
                         .text_size(px(20.0))
                         .line_height(rems(1.6))

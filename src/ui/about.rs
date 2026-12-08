@@ -1,3 +1,4 @@
+use crate::ui::design::{SPACE_SM, SPACE_XL};
 use cntp_i18n::tr;
 use gpui::{
     FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -92,14 +93,14 @@ impl RenderOnce for AboutDialog {
                 .id("about-modal")
                 .track_focus(&self.focus_handle)
                 .role(gpui::Role::Dialog)
-                .p(px(24.0))
+                .p(SPACE_XL)
                 .pb(px(22.0))
                 .flex()
                 .child(
                     div()
                         .size(px(76.0))
                         .rounded(px(theme.radius_lg))
-                        .p(px(8.0))
+                        .p(SPACE_SM)
                         .bg(theme.elevated_background)
                         .border_1()
                         .border_color(theme.elevated_border_color)
@@ -134,7 +135,7 @@ impl RenderOnce for AboutDialog {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(8.0))
+                                            .gap(SPACE_SM)
                                             .mt(px(6.0))
                                             .child(
                                                 div()

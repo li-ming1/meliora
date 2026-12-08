@@ -37,6 +37,7 @@ use meliora_playback::{queue::QueueItemUIData, thread::PlaybackState};
 use std::{path::PathBuf, rc::Rc};
 
 use super::observe_notify;
+use crate::ui::design::{SPACE_MD, SPACE_XS};
 
 /// 当前正在播放的在线曲目（若有）：用运行中的流 URL 经逐音源的注册表反查回它的来源。
 #[cfg(feature = "kugou")]
@@ -315,7 +316,7 @@ impl InfoSection {
                 .id("info-like")
                 .my_auto()
                 .rounded_sm()
-                .p(px(4.0))
+                .p(SPACE_XS)
                 .cursor_pointer()
                 .hover(|this| this.bg(theme.button_secondary_hover))
                 .active(|this| this.bg(theme.button_secondary_active))
@@ -487,8 +488,8 @@ impl Render for InfoSection {
             .flex_shrink_0()
             .child(
                 div()
-                    .mx(px(12.0))
-                    .mt(px(12.0))
+                    .mx(SPACE_MD)
+                    .mt(SPACE_MD)
                     .mb(px(6.0))
                     .gap(px(10.0))
                     .flex()

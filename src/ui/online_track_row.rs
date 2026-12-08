@@ -5,6 +5,7 @@
 
 use std::sync::OnceLock;
 
+use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XL};
 use cntp_i18n::{I18nString, tr};
 use gpui::{
     App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -149,8 +150,8 @@ where
         .group("track_row")
         .flex()
         .items_center()
-        .gap(px(12.0))
-        .px(px(8.0))
+        .gap(SPACE_MD)
+        .px(SPACE_SM)
         .py(px(6.5))
         .rounded(px(theme.radius_md))
         .cursor_pointer()
@@ -317,7 +318,7 @@ pub(crate) fn muted_line(text: impl IntoElement, theme: &Theme) -> Div {
     div()
         .text_sm()
         .text_color(theme.text_secondary)
-        .py(px(24.0))
+        .py(SPACE_XL)
         .child(text)
 }
 
@@ -326,7 +327,7 @@ pub(crate) fn error_line(message: impl IntoElement, theme: &Theme) -> Div {
     div()
         .text_sm()
         .text_color(theme.status_error)
-        .py(px(12.0))
+        .py(SPACE_MD)
         .child(message)
 }
 

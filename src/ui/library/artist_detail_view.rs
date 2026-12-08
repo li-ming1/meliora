@@ -47,7 +47,7 @@ use meliora_library::{
 use meliora_playback::thread::PlaybackState;
 
 use super::ViewSwitchMessage;
-use crate::ui::design::ICON_MD;
+use crate::ui::design::{ICON_MD, SPACE_MD, SPACE_SM};
 
 type GridHandler = dyn Fn(&mut App, &(u32, String)) + 'static;
 
@@ -651,7 +651,7 @@ impl Render for ArtistDetailView {
                                 .child(
                                     div()
                                         .flex()
-                                        .gap(px(12.0))
+                                        .gap(SPACE_MD)
                                         .items_stretch()
                                         .child(
                                             button()
@@ -751,7 +751,7 @@ impl Render for ArtistDetailView {
                             .child(
                                 div()
                                     .flex()
-                                    .gap(px(12.0))
+                                    .gap(SPACE_MD)
                                     .items_stretch()
                                     .child(
                                         button()
@@ -886,7 +886,7 @@ impl Render for ArtistDetailView {
                                             }),
                                     )
                                     .when(!self.all_tracks.is_empty(), |this| {
-                                        this.child(div().pb(px(8.0)).child(playback_controls(
+                                        this.child(div().pb(SPACE_SM).child(playback_controls(
                                             "artist",
                                             has_available_artist_tracks,
                                             current_track_in_artist,

@@ -1,3 +1,4 @@
+use crate::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
     RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div,
@@ -160,7 +161,7 @@ impl RenderOnce for CheckboxFooter {
                     .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(SPACE_SM)
                     .on_click(move |event, window, cx| on_toggle(event, window, cx))
                     .child(checkbox(SharedString::from(format!("{id}-check")), checked))
                     .child(div().text_sm().child(label)),
@@ -251,7 +252,7 @@ fn render_action(action: ActionDialogAction) -> impl IntoElement {
         .intent(intent)
         .w_full()
         .py(px(10.0))
-        .px(px(16.0))
+        .px(SPACE_LG)
         .rounded(px(10.0))
         .shadow_sm()
         .overflow_x_hidden()
@@ -261,7 +262,7 @@ fn render_action(action: ActionDialogAction) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .overflow_x_hidden()
-                .gap(px(12.0))
+                .gap(SPACE_MD)
                 .child(icon(icon_path).size(ICON_LG).flex_shrink_0())
                 .child(
                     div()
@@ -304,17 +305,17 @@ fn render_details(details: ActionDialogDetails, theme: &Theme) -> impl IntoEleme
             .bg(rgba(0x00000033))
             .border_1()
             .border_color(rgba(0xFFFFFF0A))
-            .p(px(8.0))
+            .p(SPACE_SM)
             .flex()
             .flex_col()
-            .gap(px(4.0))
+            .gap(SPACE_XS)
             .children(items.into_iter().enumerate().map(move |(idx, item)| {
                 div()
                     .id(("action-dialog-item", idx))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
-                    .py(px(4.0))
+                    .gap(SPACE_SM)
+                    .py(SPACE_XS)
                     .px(px(6.0))
                     .rounded(px(theme.radius_sm))
                     .when_some(item_icon, |this, icon_path| {
@@ -400,7 +401,7 @@ impl RenderOnce for ActionDialog {
                 .when(show_divider, |this| {
                     this.child(
                         div()
-                            .my(px(12.0))
+                            .my(SPACE_MD)
                             .border_b_1()
                             .border_color(theme.border_color),
                     )
@@ -410,12 +411,12 @@ impl RenderOnce for ActionDialog {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(8.0))
+                            .gap(SPACE_SM)
                             .children(self.actions.into_iter().map(render_action)),
                     )
                 })
                 .when_some(self.footer, |this, footer| {
-                    this.child(div().pt(px(12.0)).child(footer))
+                    this.child(div().pt(SPACE_MD).child(footer))
                 }),
         )
     }

@@ -17,6 +17,7 @@ use serde_json::Value;
 use smallvec::SmallVec;
 
 use crate::ui::components::{button::button, scrollbar::floating_scrollbar};
+use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 
 /// 激活在线曲目的意图：立刻开始播放，还是追加到队列。
@@ -210,7 +211,7 @@ pub(crate) fn load_more_pill<V: 'static>(
     on_click: impl Fn(&mut V, &mut Context<V>) + 'static,
     cx: &mut Context<V>,
 ) -> impl IntoElement {
-    div().flex().justify_center().pt(px(12.0)).child(
+    div().flex().justify_center().pt(SPACE_MD).child(
         button()
             .id(id)
             .child(label)
@@ -267,15 +268,15 @@ pub(crate) fn online_list_container<V: 'static, T>(
         .flex_col()
         .flex_grow(1.0)
         .min_h(px(0.0))
-        .px(px(16.0))
-        .pt(px(4.0))
+        .px(SPACE_LG)
+        .pt(SPACE_XS)
         .when(container_pb > 0.0, |this| this.pb(px(container_pb)))
         .when_some(title, |this, name| {
             this.child(
                 div()
                     .text_lg()
                     .font_weight(FontWeight::BOLD)
-                    .pb(px(8.0))
+                    .pb(SPACE_SM)
                     .child(name),
             )
         })
@@ -333,8 +334,8 @@ pub(crate) fn page_scroll_container(
         .flex_col()
         .flex_grow(1.0)
         .min_h(px(0.0))
-        .px(px(16.0))
-        .pt(px(4.0))
+        .px(SPACE_LG)
+        .pt(SPACE_XS)
         .overflow_y_scroll()
         .track_scroll(scroll_handle)
         .child(content)

@@ -1,5 +1,6 @@
 use gpui::*;
 
+use crate::design::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::theme::Theme;
 
 /// [`Styled`] 元素的扩展 trait：对已有背景填充的 alpha 通道做乘法
@@ -86,22 +87,22 @@ impl ButtonSize {
         match self {
             ButtonSize::Small => dest
                 .px(px(6.0))
-                .py(px(4.0))
+                .py(SPACE_XS)
                 .text_xs()
                 .gap(px(6.0))
                 .line_height(px(12.0)),
             ButtonSize::Regular => dest
                 .px(px(10.0))
-                .py(px(8.0))
+                .py(SPACE_SM)
                 .text_sm()
-                .gap(px(8.0))
+                .gap(SPACE_SM)
                 .line_height(px(14.0)),
             ButtonSize::Large => dest
-                .px(px(12.0))
+                .px(SPACE_MD)
                 .py(px(7.0))
                 .text_sm()
                 .line_height(px(14.0))
-                .gap(px(8.0)),
+                .gap(SPACE_SM),
         }
     }
 }

@@ -1,4 +1,4 @@
-use crate::design::ICON_MD;
+use crate::design::{ICON_MD, SPACE_MD, SPACE_XS};
 use gpui::{prelude::FluentBuilder, *};
 
 use crate::{
@@ -98,7 +98,7 @@ impl BaseMenuItem {
                     .when_some(text_color, |this, color| this.text_color(color)),
             )
             .when_some(right_element, |this, el| {
-                this.child(div().ml(px(12.0)).child(el))
+                this.child(div().ml(SPACE_MD).child(el))
             })
             .when_some(self.tooltip, |this, text| {
                 // 由过渡闸控的重绘（scrollbar.rs 的模式）：进入时不需要一次——tooltip 机制在
@@ -256,7 +256,7 @@ impl RenderOnce for MenuSeparator {
             .h(px(1.0))
             .flex_shrink_0()
             .bg(theme.elevated_border_color)
-            .mx(px(4.0))
+            .mx(SPACE_XS)
             .my(px(2.0))
     }
 }
@@ -311,8 +311,8 @@ impl RenderOnce for Menu {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.div
             .min_w(px(200.0))
-            .px(px(4.0))
-            .py(px(4.0))
+            .px(SPACE_XS)
+            .py(SPACE_XS)
             .flex()
             .flex_col()
             .children(self.items)

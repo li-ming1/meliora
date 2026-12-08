@@ -2,6 +2,7 @@ use cntp_i18n::tr;
 use gpui::*;
 use prelude::FluentBuilder;
 
+use crate::ui::design::SPACE_MD;
 use crate::ui::storage::DEFAULT_QUEUE_WIDTH;
 use crate::ui::{
     components::{
@@ -150,7 +151,7 @@ impl RightSidebar {
                                                     .child(
                                                         div()
                                                             .id("right-sidebar-queue-tab")
-                                                            .px(px(12.0))
+                                                            .px(SPACE_MD)
                                                             .py(px(3.5))
                                                             .rounded_full()
                                                             .text_xs()
@@ -164,7 +165,7 @@ impl RightSidebar {
                                                     .child(
                                                         div()
                                                             .id("right-sidebar-lyrics-tab")
-                                                            .px(px(12.0))
+                                                            .px(SPACE_MD)
                                                             .py(px(3.5))
                                                             .rounded_full()
                                                             .text_xs()

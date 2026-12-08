@@ -10,7 +10,7 @@ use gpui::{prelude::FluentBuilder, *};
 use meliora_settings::{Settings, SettingsGlobal, replaygain::ReplayGainMode, save_settings};
 
 use super::{observe_notify, playback_toggle_button};
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_MD};
 use crate::ui::settings::debounced_save::DebouncedSave;
 use crate::ui::theme::Theme;
 
@@ -100,7 +100,7 @@ impl Render for ReplayGainButton {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(12.0))
+                                .gap(SPACE_MD)
                                 .p(px(6.0))
                                 .pb(px(6.0))
                                 .child(replaygain_mode_section(settings.clone(), rg_mode, theme))

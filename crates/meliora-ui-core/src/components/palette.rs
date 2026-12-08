@@ -1,3 +1,4 @@
+use crate::design::SPACE_MD;
 mod finder;
 
 pub use finder::{ExtraItem, ExtraItemProvider, FinderItemLeft, PaletteItem, TrackList};
@@ -243,7 +244,7 @@ where
             .child(
                 div()
                     .w_full()
-                    .p(px(12.0))
+                    .p(SPACE_MD)
                     .line_height(px(14.0))
                     .h(px(40.0))
                     .text_sm()

@@ -50,6 +50,7 @@ use gpui::{
     canvas, div, linear_color_stop, linear_gradient, point, px, relative,
 };
 
+use crate::ui::design::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::{
     app::Pool,
     components::{
@@ -1141,7 +1142,7 @@ impl ImmersiveView {
                                 .bottom_0()
                                 .pt(px(28.0))
                                 .pb(px(10.0))
-                                .px(px(12.0))
+                                .px(SPACE_MD)
                                 .bg(linear_gradient(
                                     0.0,
                                     linear_color_stop(Rgba::new(0.0, 0.0, 0.0, 0.90), 0.0),
@@ -1196,7 +1197,7 @@ impl ImmersiveView {
                                 .when(is_playing_track && !current_lyric.is_empty(), |d| {
                                     d.child(
                                         div()
-                                            .mt(px(4.0))
+                                            .mt(SPACE_XS)
                                             .text_size(px(11.0))
                                             .text_color(Rgba::new(1.0, 0.85, 0.42, 0.95))
                                             .truncate()
@@ -1229,8 +1230,8 @@ impl ImmersiveView {
             .id("stage-poster-wall")
             .size_full()
             .pt(px(20.0))
-            .pb(px(24.0))
-            .px(px(16.0))
+            .pb(SPACE_XL)
+            .px(SPACE_LG)
             .overflow_y_scroll()
             .track_scroll(&poster_scroll)
             .child(
@@ -1350,7 +1351,7 @@ impl Render for ImmersiveView {
             .absolute()
             .top(px(14.0))
             .right(px(14.0))
-            .p(px(8.0))
+            .p(SPACE_SM)
             .rounded(px(10.0))
             .opacity(0.55)
             .hover(|el| el.opacity(1.0).bg(Rgba::new(1.0, 1.0, 1.0, 0.10)))
@@ -1498,7 +1499,7 @@ impl Render for ImmersiveView {
                                     .flex_wrap()
                                     .justify_start()
                                     .items_baseline()
-                                    .gap(px(4.0))
+                                    .gap(SPACE_XS)
                                     .children(words_elements),
                             )
                             .into_any_element(),
@@ -1522,7 +1523,7 @@ impl Render for ImmersiveView {
                     if let Some(next) = parsed.get(active_idx + 1) {
                         elements.push(
                             div()
-                                .mt(px(24.0))
+                                .mt(SPACE_XL)
                                 .text_left()
                                 .text_size(px(26.0))
                                 .font_weight(FontWeight::MEDIUM)
@@ -1802,7 +1803,7 @@ impl Render for ImmersiveView {
                 .flex()
                 .items_center()
                 .justify_end()
-                .pr(px(32.0))
+                .pr(SPACE_2XL)
                 .on_hover(cx.listener(|this, is_hovering: &bool, _, cx| {
                     if this.console_hovered != *is_hovering {
                         this.console_hovered = *is_hovering;
@@ -1923,7 +1924,7 @@ impl Render for ImmersiveView {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(8.0))
+                                            .gap(SPACE_SM)
                                             .child(
                                                 div()
                                                     .id("console-prev-btn")
@@ -2005,7 +2006,7 @@ impl Render for ImmersiveView {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(8.0))
+                                            .gap(SPACE_SM)
                                             .child(
                                                 div()
                                                     .id("console-poster-wall-btn")
@@ -2041,7 +2042,7 @@ impl Render for ImmersiveView {
                                                     .id("console-heart-btn")
                                                     .cursor_pointer()
                                                     .px(px(14.0))
-                                                    .py(px(8.0))
+                                                    .py(SPACE_SM)
                                                     .rounded(px(theme.radius_md))
                                                     .bg(Rgba::new(0.72, 0.12, 0.22, 0.95))
                                                     .border_1()
@@ -2071,7 +2072,7 @@ impl Render for ImmersiveView {
                                     .w_full()
                                     .flex()
                                     .items_center()
-                                    .gap(px(8.0))
+                                    .gap(SPACE_SM)
                                     .child(icon(VOLUME).size(px(13.0)).text_color(text_secondary))
                                     .child(
                                         slider()
@@ -2195,7 +2196,7 @@ impl Render for ImmersiveView {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(8.0))
+                .gap(SPACE_SM)
                 .children(spectrum_bars)
                 .child(
                     div().w(px(480.0)).child(
@@ -2220,7 +2221,7 @@ impl Render for ImmersiveView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(12.0))
+                        .gap(SPACE_MD)
                         .text_size(px(12.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(Rgba::new(1.0, 1.0, 1.0, 0.45))

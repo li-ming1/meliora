@@ -1,3 +1,4 @@
+use crate::design::SPACE_SM;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use gpui::{
@@ -130,7 +131,7 @@ impl Render for Textbox {
             .border_color(theme.textbox_border)
             .rounded(px(theme.radius_sm))
             .bg(theme.textbox_background)
-            .px(px(8.0))
+            .px(SPACE_SM)
             .py(px(6.0))
             .line_height(px(14.0))
             .child(self.input.clone())

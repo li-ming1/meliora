@@ -11,6 +11,7 @@ use super::{
         apply_row_selection, with_drag_handlers, wrap_with_context_menu,
     },
 };
+use crate::design::SPACE_MD;
 use crate::theme::Theme;
 
 /// 每个行单元格的固定高度；与表头高度一致。也是外壳在缓存本行视图时传进来的外部高度
@@ -196,7 +197,7 @@ where
                         .flex_basis(px(0.0))
                         .min_w(px(MIN_COLUMN_WIDTH))
                         .h(px(ROW_HEIGHT))
-                        .px(px(12.0))
+                        .px(SPACE_MD)
                         .py(px(6.0))
                         .when(!T::has_images() && i == 0, |div| div.pl(px(17.0)))
                         .when(T::column_monospace(*column), |div| {

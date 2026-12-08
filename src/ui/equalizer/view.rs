@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_SM, SPACE_XS};
 use cntp_i18n::tr;
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, FontWeight, InteractiveElement,
@@ -512,8 +512,8 @@ impl Render for EqualizerView {
                         .occlude()
                         .flex()
                         .items_center()
-                        .gap(px(4.0))
-                        .px(px(8.0))
+                        .gap(SPACE_XS)
+                        .px(SPACE_SM)
                         .py(px(2.0))
                         .rounded_full()
                         .bg(clip_bg)

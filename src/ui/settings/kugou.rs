@@ -2,11 +2,11 @@
 
 use std::{future::Future, sync::Arc, time::Duration};
 
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_LG, SPACE_SM, SPACE_XS};
 use cntp_i18n::tr;
 use gpui::{
     App, AppContext, Context, Entity, FontWeight, IntoElement, ParentElement, Render, RenderImage,
-    SharedString, Styled, Window, div, prelude::FluentBuilder, px,
+    SharedString, Styled, Window, div, prelude::FluentBuilder,
 };
 
 use crate::ui::{
@@ -262,7 +262,7 @@ impl Render for KugouSettings {
         let mut content = div()
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(SPACE_LG)
             .child(section_header(tr!("KUGOU_SECTION")));
 
         if self.logged_in {
@@ -271,7 +271,7 @@ impl Render for KugouSettings {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .gap(SPACE_XS)
                         .child(
                             div()
                                 .text_sm()
@@ -327,7 +327,7 @@ impl Render for KugouSettings {
 
         content = content
             .child(
-                div().pt(px(4.0)).child(
+                div().pt(SPACE_XS).child(
                     label(
                         "kugou-online-quality",
                         tr!("PLAYBACK_ONLINE_QUALITY", "KuGou online sound quality"),
@@ -381,7 +381,7 @@ impl Render for KugouSettings {
                 }),
             )
             .child(
-                div().pt(px(4.0)).child(
+                div().pt(SPACE_XS).child(
                     label(
                         "kugou-download-dir",
                         tr!("PLAYBACK_DOWNLOAD_DIR", "KuGou download folder"),
@@ -396,7 +396,7 @@ impl Render for KugouSettings {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(SPACE_SM)
                     .w_full()
                     .child(div().flex_1().child(self.download_dir.input(cx)))
                     .child(

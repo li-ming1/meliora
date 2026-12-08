@@ -1,8 +1,8 @@
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_LG, SPACE_SM};
 use cntp_i18n::tr;
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    StatefulInteractiveElement, Styled, Window, div,
 };
 
 use crate::ui::{
@@ -44,7 +44,7 @@ impl Render for EqualizerSettings {
             .flex_col()
             .child(
                 section_header(tr!("EQUALIZER"))
-                    .p(px(16.0))
+                    .p(SPACE_LG)
                     .subtitle(tr!(
                         "EQ_GRAPH_HINT",
                         "Click the curve to add a band, drag to move, scroll to change Q. Right \
@@ -54,7 +54,7 @@ impl Render for EqualizerSettings {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(SPACE_SM)
                             .child(
                                 div()
                                     .id("eq-volume-comp-tip")

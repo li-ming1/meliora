@@ -4,6 +4,7 @@
 //! 在本实体（`toggle` / `toggle_selection` / `select_range` / `selection_contains`，多选批由
 //! `selected_batch_items` 统一导出）——不要在行组件里各自算选区。目录内容由 `loader` 异步拉，
 //! `cache` 按目录缓存条目；先改缓存失效语义再改渲染。
+use crate::ui::design::SPACE_XS;
 mod cache;
 pub mod file_context_menu;
 pub mod file_row;
@@ -540,7 +541,7 @@ impl Render for FilesView {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.0))
+                .gap(SPACE_XS)
                 .child(
                     nav_button("files-collapse-all", MINIMIZE)
                         .tooltip(build_tooltip(tr!("FILES_COLLAPSE_ALL", "Collapse all")))

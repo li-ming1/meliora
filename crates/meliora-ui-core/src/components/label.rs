@@ -60,7 +60,7 @@ impl RenderOnce for Label {
             .overflow_hidden()
             .text_sm()
             .gap(SPACE_SM)
-            .px(px(8.0))
+            .px(SPACE_SM)
             .py(px(6.0))
             .rounded(px(theme.radius_md))
             .when(has_on_click, |this| {

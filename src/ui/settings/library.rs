@@ -1,4 +1,4 @@
-use crate::ui::design::{ICON_MD, ICON_SM};
+use crate::ui::design::{ICON_MD, ICON_SM, SPACE_MD, SPACE_SM};
 use camino::{Utf8Path, Utf8PathBuf};
 use cntp_i18n::tr;
 use gpui::{
@@ -141,7 +141,7 @@ impl Render for LibrarySettings {
 
         let list = if paths.is_empty() {
             div()
-                .mt(px(12.0))
+                .mt(SPACE_MD)
                 .text_sm()
                 .text_color(theme.text_secondary)
                 .child(tr!(
@@ -162,9 +162,9 @@ impl Render for LibrarySettings {
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .pl(px(12.0))
-                    .pr(px(8.0))
-                    .py(px(8.0))
+                    .pl(SPACE_MD)
+                    .pr(SPACE_SM)
+                    .py(SPACE_SM)
                     .border_1()
                     .border_b_0()
                     .when(idx == 0, |this| this.rounded_t(px(theme.radius_md)))
@@ -208,7 +208,7 @@ impl Render for LibrarySettings {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(SPACE_MD)
             .child(section_header(tr!("LIBRARY")))
             .child(action_row(
                 cx,

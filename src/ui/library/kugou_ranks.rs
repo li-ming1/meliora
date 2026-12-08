@@ -15,6 +15,7 @@ use gpui::{
     linear_color_stop, linear_gradient, prelude::FluentBuilder, px, uniform_list,
 };
 
+use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::{
     components::{
         button::{ButtonIntent, ButtonStyle, button},
@@ -471,7 +472,7 @@ impl KugouRanksView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(SPACE_SM)
                     .when(is_recommend, |d| {
                         d.child(
                             div()
@@ -572,9 +573,9 @@ impl KugouRanksView {
             .flex_col()
             .flex_grow(1.0)
             .min_h(px(0.0))
-            .px(px(16.0))
-            .pt(px(4.0))
-            .pb(px(24.0))
+            .px(SPACE_LG)
+            .pt(SPACE_XS)
+            .pb(SPACE_XL)
             .child(
                 div()
                     .relative()
@@ -691,8 +692,8 @@ impl KugouRanksView {
                 RanksState::Failed(message) => div()
                     .flex()
                     .flex_col()
-                    .gap(px(12.0))
-                    .py(px(12.0))
+                    .gap(SPACE_MD)
+                    .py(SPACE_MD)
                     .child(error_line(message.clone(), theme))
                     .child(
                         div().flex().justify_center().child(
@@ -716,8 +717,8 @@ impl KugouRanksView {
                 RecommendState::Failed(message) => div()
                     .flex()
                     .flex_col()
-                    .gap(px(12.0))
-                    .py(px(12.0))
+                    .gap(SPACE_MD)
+                    .py(SPACE_MD)
                     .child(error_line(message.clone(), theme))
                     .child(
                         div().flex().justify_center().child(
@@ -846,7 +847,7 @@ impl KugouRanksView {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(24.0))
+            .gap(SPACE_XL)
             .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
                 let dy = f32::from(ev.delta.pixel_delta(px(1.0)).y);
                 if dy.abs() > 4.0 {
@@ -864,7 +865,7 @@ impl KugouRanksView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(16.0))
+                    .gap(SPACE_LG)
                     .w_full()
                     .children(cards),
             )
@@ -873,7 +874,7 @@ impl KugouRanksView {
                 div()
                     .id("stage-focus-island")
                     .px(px(28.0))
-                    .py(px(16.0))
+                    .py(SPACE_LG)
                     .rounded(px(20.0))
                     .bg(theme.elevated_background)
                     .border_1()
@@ -882,7 +883,7 @@ impl KugouRanksView {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(SPACE_MD)
                     .child(
                         div()
                             .flex()
@@ -908,7 +909,7 @@ impl KugouRanksView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(16.0))
+                            .gap(SPACE_LG)
                             .child(
                                 div()
                                     .id("stage-prev-btn")

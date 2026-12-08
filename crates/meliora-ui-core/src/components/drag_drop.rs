@@ -14,6 +14,7 @@ use gpui::{
 use palette::IntoColor;
 
 use super::scrollbar::ScrollableHandle;
+use crate::design::{SPACE_SM, SPACE_XS};
 use crate::util::reduced_motion_enabled;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -335,8 +336,8 @@ impl Render for DragPreview {
                     .border_1()
                     .border_color(theme.border_color)
                     .rounded(px(theme.radius_sm))
-                    .px(px(8.0))
-                    .py(px(4.0))
+                    .px(SPACE_SM)
+                    .py(SPACE_XS)
                     .shadow_md()
                     .child(
                         div()

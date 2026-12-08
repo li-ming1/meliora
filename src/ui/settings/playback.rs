@@ -18,6 +18,7 @@ use super::debounced_save::DebouncedSave;
 
 #[cfg(feature = "online_sources")]
 use crate::ui::components::button::{ButtonIntent, ButtonStyle, button};
+use crate::ui::design::SPACE_MD;
 #[cfg(feature = "online_sources")]
 use meliora_core::toasts::{Toast, emit_toast};
 
@@ -82,7 +83,7 @@ impl PlaybackSettings {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(SPACE_MD)
             .child(section_header(tr!(
                 "PLAYBACK_AUDIO_CACHE_SECTION",
                 "Online audio cache"
@@ -198,7 +199,7 @@ impl Render for PlaybackSettings {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(SPACE_MD)
             .child(section_header(tr!("PLAYBACK")))
             .child(toggle_row(
                 cx,

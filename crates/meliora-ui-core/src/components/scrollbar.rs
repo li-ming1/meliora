@@ -22,6 +22,7 @@ use gpui::{
     px, quad, rgb, white,
 };
 
+use crate::design::SPACE_XS;
 use crate::theme::Theme;
 use meliora_settings::SettingsGlobal;
 
@@ -964,7 +965,7 @@ impl RenderOnce for FloatingScrollbar {
                 .top(self.inset.top)
                 .right(self.inset.right)
                 .bottom(self.inset.bottom)
-                .my(px(4.0))
+                .my(SPACE_XS)
                 .occlude()
                 .child(
                     sb.slim(true)
@@ -979,7 +980,7 @@ impl RenderOnce for FloatingScrollbar {
                 .left(self.inset.left)
                 .right(self.inset.right)
                 .bottom(self.inset.bottom)
-                .mx(px(4.0))
+                .mx(SPACE_XS)
                 .occlude()
                 .child(
                     sb.slim(true)

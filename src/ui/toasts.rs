@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::ui::design::{ICON_LG, ICON_SM};
+use crate::ui::design::{ICON_LG, ICON_SM, SPACE_MD, SPACE_SM};
 use gpui::{
     Anchor, App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
     ParentElement, Render, Rgba, StatefulInteractiveElement, Styled, Window, anchored, deferred,
@@ -191,7 +191,7 @@ impl Render for ToastLayer {
         // 重渲染），在那里仅为读一个 radius 就克隆整个 Theme 纯属浪费。
         let radius_lg = px(cx.global::<Theme>().radius_lg);
 
-        let mut column = div().flex().flex_col().gap(px(8.0)).w(px(360.0));
+        let mut column = div().flex().flex_col().gap(SPACE_SM).w(px(360.0));
         for toast in &self.toasts {
             // 逐 toast 查主题：借来的 &Theme 不能活得比这条语句更久，
             // 因为下面的 render_toast 会重新可变借用 cx。
@@ -303,10 +303,10 @@ fn render_toast(
                 .flex_col()
                 .w_full()
                 .flex_shrink(1.0)
-                .pt(px(8.0))
-                .pl(px(12.0))
+                .pt(SPACE_SM)
+                .pl(SPACE_MD)
                 .pb(px(9.0))
-                .pr(px(8.0))
+                .pr(SPACE_SM)
                 .gap(px(6.0))
                 .overflow_hidden()
                 .child(

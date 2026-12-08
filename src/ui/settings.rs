@@ -5,6 +5,7 @@
 //! 首次打开才建窗口，之后只调焦点（`open_or_focus_settings_window`）；`fills_height` 决定该页是
 //! 祛自适应高还是固定高，`cacheable` 决定切分区时是保留实体还是丢弃重建（含大列表/在线请求的
 //! 页面不应 cacheable）。写盘防抖在 `debounced_save`。
+use crate::ui::design::{SPACE_LG, SPACE_SM};
 mod about;
 pub mod corrupt_settings_dialog;
 pub(crate) mod debounced_save;
@@ -444,7 +445,7 @@ impl Render for SettingsWindow {
                 .child(
                     div()
                         .w_full()
-                        .p(px(16.0))
+                        .p(SPACE_LG)
                         .when(scrollbar_always_visible, |div| {
                             // 16px 内边距 + 10px 余量
                             div.pr(px(26.0))
@@ -456,10 +457,10 @@ impl Render for SettingsWindow {
         let sidebar = sidebar()
             .width(DEFAULT_SIDEBAR_WIDTH)
             .h_full()
-            .pt(px(8.0))
-            .pb(px(8.0))
-            .pl(px(8.0))
-            .pr(px(8.0))
+            .pt(SPACE_SM)
+            .pb(SPACE_SM)
+            .pl(SPACE_SM)
+            .pr(SPACE_SM)
             .border_r_1()
             .border_color(theme.border_color)
             .overflow_hidden()

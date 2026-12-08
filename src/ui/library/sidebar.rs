@@ -34,7 +34,7 @@ use crate::ui::components::tooltip::build_tooltip;
 use meliora_core::kugou::shared_client;
 // ICON_SM 的唯二使用点在 account_pill（在线账号药丸）内。
 #[cfg(feature = "kugou")]
-use crate::ui::design::ICON_SM;
+use crate::ui::design::{ICON_SM, SPACE_SM, SPACE_XS};
 use crate::ui::{
     components::{
         icons::{DISC, USERS},
@@ -54,7 +54,7 @@ mod playlists;
 /// 侧边栏分组标题：仅展开时显示，折叠时隐藏以节省宽度。
 fn section_label(label: impl Into<SharedString>, theme: &Theme) -> impl IntoElement {
     div()
-        .px(px(8.0))
+        .px(SPACE_SM)
         .pb(px(2.0))
         .pt(px(10.0))
         .flex_shrink_0()
@@ -274,12 +274,12 @@ impl Render for Sidebar {
             .id("main-sidebar")
             .h_full()
             .max_h_full()
-            .pt(px(8.0))
-            .pb(px(4.0))
+            .pt(SPACE_SM)
+            .pb(SPACE_XS)
             .when(!collapsed, |this| {
-                this.pl(px(7.0)).pr(px(8.0)).overflow_hidden()
+                this.pl(px(7.0)).pr(SPACE_SM).overflow_hidden()
             })
-            .when(collapsed, |this| this.px(px(8.0)).items_center())
+            .when(collapsed, |this| this.px(SPACE_SM).items_center())
             .flex()
             .flex_col()
             // 分组一：音乐库
@@ -441,7 +441,7 @@ impl Render for Sidebar {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(4.0))
+                .gap(SPACE_XS)
                 .child(settings_button)
                 .child(theme_button)
                 .child(collapse_button)
@@ -508,7 +508,7 @@ impl Render for Sidebar {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(SPACE_XS)
                     .child(kugou_pill)
             } else {
                 div()
