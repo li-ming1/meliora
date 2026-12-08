@@ -298,6 +298,9 @@ pub fn wait_for_exit_flush() {
 /// 最大化。SW_RESTORE 是排队的 OS 消息，而 gpui 的样式切换跑在 executor 回调里
 /// ——实测它落在 restore 之前，所以进入路径会等到 `is_maximized` 真的清掉之后再切。
 pub(crate) fn set_main_window_fullscreen(fullscreen: bool, cx: &mut App) {
+    // 硬上限阀门要知道「刚切过全屏」：切换的 +300MB 瞬态是已知有界的，不该
+    // 被当成泄漏重启（见 main.rs 的 HARD_CAP_TRANSIENT_WINDOW）。
+    crate::note_immersive_transition();
     let Some(window) = find_main_window(cx) else {
         error!(
             fullscreen,

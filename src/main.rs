@@ -588,6 +588,51 @@ const MEMORY_HARD_CAP_MB: u64 = 500;
 const HARD_CAP_CONSECUTIVE_SAMPLES: u32 = 2;
 const HARD_CAP_MIN_UPTIME: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// 沉浸页切 OS 全屏的已知瞬态窗口（2026-12-06）。
+///
+/// 2026-12-03 定案实测：单次切换 = +300±40MB 瞬态（缓存命中的重复进入同样），
+/// 10-25s 内分两步释放，跳过 `toggle_fullscreen` 则完全无峰——成因在 gpui/
+/// Windows 表面路径，应用侧收不回来（瞬态窗口内 `mi_collect` 无油水）。
+///
+/// 真正致命的是 soak 形态（8s 进 / 8s 出）：每个采样都落在峰上，连续两次就
+/// 够得上重启条件，而重启毁的是用户会话，换回来的只是「一个自己会消失的峰」
+/// 不重复出现。所以探针对这个窗口内的越线做**归因**：清零阀门计数、不重启。
+/// `HARD_CAP_CONSECUTIVE_SAMPLES` 的判据本身不动（不为某形态放宽），真泄漏在
+/// 切换停下来之后的采样里照旧两次触发。
+///
+/// 45s = 采样间隔 30s + 瞬态寿命上限，盖住「切换发生在上一采样之后」的情形。
+const HARD_CAP_TRANSIENT_WINDOW: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// 进程启动时刻，供跨模块换算「距启动多少毫秒」（首次触及时定型；探针在启动
+/// 即读，误差在毫秒级）。
+pub(crate) static PROCESS_START: std::sync::LazyLock<std::time::Instant> =
+    std::sync::LazyLock::new(std::time::Instant::now);
+
+/// 最近一次沉浸页切 OS 全屏的时刻（距 `PROCESS_START` 的毫秒；0 = 从未切过）。
+pub(crate) static IMMERSIVE_TRANSITION_AT_MS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+/// 登记一次全屏切换（`ui::app::set_main_window_fullscreen` 的进/出两条路径都调）。
+pub(crate) fn note_immersive_transition() {
+    IMMERSIVE_TRANSITION_AT_MS.store(
+        PROCESS_START.elapsed().as_millis() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// 本次越线能否归因到沉浸页全屏切换的已知瞬态（见 [`HARD_CAP_TRANSIENT_WINDOW`]）。
+#[cfg_attr(test, allow(dead_code))]
+fn breach_attributed_to_immersive_transient(
+    private_mb: u64,
+    hard_cap_mb: u64,
+    transition_ms: u64,
+    now_ms: u64,
+) -> bool {
+    private_mb >= hard_cap_mb
+        && transition_ms != 0
+        && now_ms.saturating_sub(transition_ms) < HARD_CAP_TRANSIENT_WINDOW.as_millis() as u64
+}
+
 /// 硬上限阀门的决策状态机（纯函数化以便测试）。
 #[derive(Default)]
 struct HardCapValve {
@@ -916,12 +961,30 @@ fn spawn_memory_probe() {
             // 硬上限阀门：提交量持续越过硬上限就重启进程（见 MEMORY_HARD_CAP_MB）。
             // 单次采样可能是突发峰值；连续两次才说明它不会自行回落。决策状态机
             // 已抽为 HardCapValve（测试见 main.rs 底部 tests 模块）。
-            let hard_cap_restart = hard_cap_valve.feed(
-                private,
-                hard_cap_mb,
-                started_at.elapsed().as_secs(),
-                hard_cap_min_uptime,
-            );
+            // 已知瞬态归因（见 HARD_CAP_TRANSIENT_WINDOW）：沉浸页刚切过
+            // OS 全屏的越线不算「不回落」，清零阀门重新监控。
+            let transition_ms =
+                IMMERSIVE_TRANSITION_AT_MS.load(std::sync::atomic::Ordering::Relaxed);
+            let now_ms = PROCESS_START.elapsed().as_millis() as u64;
+            let hard_cap_restart = if breach_attributed_to_immersive_transient(
+                private, hard_cap_mb, transition_ms, now_ms,
+            ) {
+                hard_cap_valve.reset();
+                tracing::info!(
+                    private_mb = private,
+                    since_transition_ms = now_ms.saturating_sub(transition_ms),
+                    "memory hard cap: breach attributed to immersive fullscreen \
+                     transient; restart suppressed, valve reset"
+                );
+                false
+            } else {
+                hard_cap_valve.feed(
+                    private,
+                    hard_cap_mb,
+                    started_at.elapsed().as_secs(),
+                    hard_cap_min_uptime,
+                )
+            };
             // 最后机会收口（R34 第 10 次重启取证）：看门狗的空回收降频节流可能
             // 恰好跳过本采样（本次 4410 上升沿干燥 reclaimed=1 → 4440 被节流跳
             // 过），而两次采样之间刚释放的管线/解码 churn 页正等待 purge 收回
@@ -1253,8 +1316,8 @@ fn main_inner() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME, HardCapValve, MEMORY_HARD_CAP_MB,
-        watchdog_should_collect,
+        HARD_CAP_CONSECUTIVE_SAMPLES, HARD_CAP_MIN_UPTIME, HARD_CAP_TRANSIENT_WINDOW, HardCapValve,
+        MEMORY_HARD_CAP_MB, breach_attributed_to_immersive_transient, watchdog_should_collect,
     };
 
     /// i18n 跨 member 运行时链路守卫：member 的 tr! 调用经 `#crate="meliora"`
@@ -1401,5 +1464,43 @@ mod tests {
             400,
             HARD_CAP_MIN_UPTIME.as_secs()
         ));
+    }
+
+    /// 沉浸页全屏切换的瞬态归因：只在「切换之后、窗口长度内」的越线生效。
+    /// 这是 soak（8s 进 / 8s 出）不再触发重启的结构保证，而真泄漏（无切换）
+    /// 仍走原来的两次连坐判据。
+    #[test]
+    fn breach_attributed_only_inside_fullscreen_transient_window() {
+        let cap = MEMORY_HARD_CAP_MB;
+        let window_ms = HARD_CAP_TRANSIENT_WINDOW.as_millis() as u64;
+        let over = cap + 150;
+
+        // 从未切过全屏：不归因（未初始化哨兵 0 不得当成「刚切过」）。
+        assert!(!breach_attributed_to_immersive_transient(
+            over, cap, 0, 10_000
+        ));
+        // 窗口内：归因。
+        assert!(breach_attributed_to_immersive_transient(
+            over,
+            cap,
+            10_000,
+            10_000 + window_ms - 1
+        ));
+        // 窗口边界：不归因（半开区间）。
+        assert!(!breach_attributed_to_immersive_transient(
+            over,
+            cap,
+            10_000,
+            10_000 + window_ms
+        ));
+        // 线内采样：再近的切换也不归因（否则会盖掉真泄漏的前半段）。
+        assert!(!breach_attributed_to_immersive_transient(
+            cap - 1,
+            cap,
+            10_000,
+            10_000 + window_ms - 1
+        ));
+        // 窗口长度必须盖住一个采样间隔（30s），否则 soak 的第二个采样漏网。
+        assert!(HARD_CAP_TRANSIENT_WINDOW.as_secs() > 30);
     }
 }
