@@ -134,6 +134,7 @@ impl Render for MainWindow {
                         let items = ev
                             .paths()
                             .iter()
+                            .filter(|path| droppable_audio_path(path))
                             .map(|path| QueueItemData::new(path.clone(), None, None))
                             .collect();
 
@@ -368,6 +369,20 @@ fn enter_fullscreen_when_restored(window: &mut Window, remaining: u8) {
 
 pub(super) fn has_main_window(cx: &App) -> bool {
     find_main_window(cx).is_some()
+}
+
+/// 拖入路径只收音频文件：目录与非音频（拖一个文件夹、一张截图）以前会被当成曲目
+/// 进队列，播放到就占一个 `UnsupportedFormat` 错误再跳。扩展名表与扫描共用
+/// `SUPPORTED_EXTENSIONS`，额外放行 `mp4`（isomp4 解码器能读纯音轨 `.mp4`，
+/// 但扫描白名单不含它）；这里只看字符串不 stat（拖入事件跑在 UI 线程，网络路径的
+/// stat 会卡帧）。
+fn droppable_audio_path(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("mp4")
+            || meliora_core::media::SUPPORTED_EXTENSIONS
+                .iter()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+    })
 }
 
 fn focus_main_window(window: WindowHandle<MainWindow>, cx: &mut App) {
@@ -1389,6 +1404,25 @@ mod tests {
     };
 
     use super::{CliOutcome, EXIT_FLUSH_ARMED, EXIT_FLUSH_DONE, parse_cli, wait_for_exit_flush};
+
+    /// 拖入过滤只认扩展名，不 stat：目录/截图/文本文件以前会以曲目身份进队列，
+    /// 停在停止态时还会被当成「首个可播项」去打开，报 `UnsupportedFormat` 再跳。
+    #[test]
+    fn dropped_paths_keep_only_audio_files() {
+        use super::droppable_audio_path as ok;
+
+        assert!(ok(PathBuf::from(r"D:\music\song.mp3").as_path()));
+        assert!(ok(PathBuf::from(r"D:\music\TRACK.FLAC").as_path()));
+        assert!(ok(PathBuf::from(r"D:\music\a.b.c.m4a").as_path()));
+        // isomp4 能解码的纯音轨 .mp4（扫描白名单不含它，否则拖入就变死水）
+        assert!(ok(PathBuf::from(r"D:\music\audio.MP4").as_path()));
+        // 目录、无扩展名、非音频一律拦下
+        assert!(!ok(PathBuf::from(r"D:\music").as_path()));
+        assert!(!ok(PathBuf::from(r"D:\music\Playlists").as_path()));
+        assert!(!ok(PathBuf::from(r"D:\music\cover.png").as_path()));
+        assert!(!ok(PathBuf::from(r"D:\music\list.m3u8").as_path()));
+        assert!(!ok(PathBuf::from("README").as_path()));
+    }
 
     /// 退出尾笔交接的三种情形：没安排尾笔 → 立即返回（非干净退出不白等）；已安排且
     /// 尾笔落地 → 落地的第一时间返回，不等满上限；已安排但尾笔迟迟不落 → 到上限
