@@ -2,7 +2,7 @@ use cntp_i18n::tr;
 use gpui::*;
 use prelude::FluentBuilder;
 
-use crate::ui::design::SPACE_MD;
+use crate::ui::design::{SPACE_MD, SPACE_SM};
 use crate::ui::storage::DEFAULT_QUEUE_WIDTH;
 use crate::ui::{
     components::{
@@ -76,6 +76,7 @@ impl RightSidebar {
                     })
                     .when(!show_queue && show_lyrics, |d| {
                         let show_lyrics_model = show_lyrics_model.clone();
+                        let show_queue_model = show_queue_model.clone();
                         d.child(
                             div()
                                 .h_full()
@@ -94,9 +95,40 @@ impl RightSidebar {
                                         .border_color(theme.border_color)
                                         .child(
                                             div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::BOLD)
-                                                .child(tr!("LYRICS")),
+                                                .flex()
+                                                .items_center()
+                                                .gap(SPACE_SM)
+                                                // 歌词单栏时给回队列的入口：
+                                                // 双栏内的 Lyrics tab 会把 show_queue 持久化关闭，
+                                                // 没有这个入口就只能去侧栏重新打开队列。
+                                                .child(
+                                                    div()
+                                                        .id("right-sidebar-queue-tab")
+                                                        .px(SPACE_SM)
+                                                        .py(px(3.0))
+                                                        .rounded_full()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(theme.text_secondary)
+                                                        .cursor_pointer()
+                                                        .hover(|s| {
+                                                            s.bg(theme.nav_button_hover)
+                                                                .text_color(theme.text)
+                                                        })
+                                                        .on_click(move |_, _, cx| {
+                                                            show_queue_model.update(cx, |v, cx| {
+                                                                *v = true;
+                                                                cx.notify();
+                                                            });
+                                                        })
+                                                        .child(tr!("QUEUE_TITLE")),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .child(tr!("LYRICS")),
+                                                ),
                                         )
                                         .child(
                                             nav_button("close-lyrics", CROSS)

@@ -207,7 +207,7 @@ pub struct Library {
 /// 视图切换消息是否与当前库视图同页——导航历史"同页不记"判据的另一半。
 /// B4d 起 NavigationHistory 迁 ui-core，但 `LibraryView` 是 bin 类型（孤儿规则），
 /// 此判据留在 bin 作为自由函数（原 ViewSwitchMessage 固有方法）。
-fn navigation_view_matches(msg: &ViewSwitchMessage, lv: &LibraryView) -> bool {
+fn navigation_view_matches(msg: &ViewSwitchMessage, lv: &LibraryView, cx: &App) -> bool {
     if matches!(
         (lv, msg),
         (LibraryView::Album(_), ViewSwitchMessage::Albums)
@@ -228,6 +228,11 @@ fn navigation_view_matches(msg: &ViewSwitchMessage, lv: &LibraryView) -> bool {
         ) | (LibraryView::KugouRanks(_), ViewSwitchMessage::KugouRanks)
     ) {
         return true;
+    }
+
+    // 歌单可以验证 id，不必像 ArtistDetail 那样每次重建左栏。
+    if let LibraryView::Playlist(view) = lv {
+        return view.read(cx).scroll_storage_key() == *msg;
     }
 
     false
@@ -402,7 +407,7 @@ impl Library {
 
                 let needs_new_left = match (&self.left_view, &left_msg) {
                     (None, Some(_)) | (Some(_), None) => true,
-                    (Some(lv), Some(msg)) => !navigation_view_matches(msg, lv),
+                    (Some(lv), Some(msg)) => !navigation_view_matches(msg, lv, cx),
                     (None, None) => false,
                 };
 
@@ -438,6 +443,11 @@ impl Library {
                 &switcher_model,
                 move |this: &mut Library, m, message, cx| {
                     Self::save_scroll_state(&this.view, &mut this.scroll_state, cx);
+                    // 双栏模式下左栏是独立实体：离开详情页时它不会被 `this.view`
+                    // 覆盖，若不在这里快照，回到 key page 会恢复上次作为主视图时的旧位置。
+                    if let Some(left) = this.left_view.clone() {
+                        Self::save_scroll_state(&left, &mut this.scroll_state, cx);
+                    }
 
                     // 如果我们要离开一个偷走了焦点的视图（例如 PlaylistView），
                     // 就安排一次焦点回收，让 Library 的 div 在下一次渲染时重新拿到焦点。
@@ -767,7 +777,14 @@ impl Render for Library {
                             };
                             parent_artist.map(ViewSwitchMessage::Artist)
                         } else {
-                            Some(ViewSwitchMessage::Albums)
+                            // 从 Tracks / Playlist / Files 进入专辑时，父页面是导航历史里
+                            // 最近一个 key page（可能隔着其它详情页）；直接回 Albums 会丢掉
+                            // 用户所在的顶层上下文。`last_matching` 只看光标之前，与
+                            // `library_section_from_history` 的推导口径一致。
+                            switcher
+                                .read(cx)
+                                .last_matching(ViewSwitchMessage::is_key_page)
+                                .or(Some(ViewSwitchMessage::Albums))
                         }
                     }
                     ViewSwitchMessage::Artist(_) => Some(ViewSwitchMessage::Artists),

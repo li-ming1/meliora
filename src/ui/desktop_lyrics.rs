@@ -388,6 +388,17 @@ pub struct DesktopLyricsView {
     last_sweep_quantum: u64,
 }
 
+/// 当前行是否存在正在时间窗口内的逐字扫色。`line_at` 选中空行占位时返回 false。
+fn line_is_sweeping(lines: &[LrcLine], idx: usize, pos_ms: u64) -> bool {
+    lines.get(idx).is_some_and(|line| {
+        !line.words.is_empty()
+            && line
+                .words
+                .iter()
+                .any(|w| pos_ms >= w.time_ms && pos_ms < w.time_ms.saturating_add(w.duration_ms))
+    })
+}
+
 impl DesktopLyricsView {
     fn new(lyrics: Entity<Lyrics>, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
@@ -463,8 +474,7 @@ impl DesktopLyricsView {
 
     fn line_at(&self, pos_ms: u64) -> Option<usize> {
         let parsed = self.parsed.as_ref()?;
-        let idx = parsed.partition_point(|line| line.time_ms <= pos_ms);
-        if idx == 0 { None } else { Some(idx - 1) }
+        crate::ui::lyrics::active_line(parsed.as_slice(), pos_ms)
     }
 
     /// 行切换或当前行存在活跃飞行的逐字变色时才重绘；
@@ -474,14 +484,11 @@ impl DesktopLyricsView {
         let new_line = self.line_at(pos_ms);
         let line_changed = new_line != self.current_line;
 
-        let active_word_sweeping = new_line
-            .and_then(|i| self.parsed.as_ref()?.get(i))
-            .is_some_and(|line| {
-                !line.words.is_empty()
-                    && line.words.iter().any(|w| {
-                        pos_ms >= w.time_ms && pos_ms < w.time_ms.saturating_add(w.duration_ms)
-                    })
-            });
+        let active_word_sweeping = new_line.is_some_and(|idx| {
+            self.parsed
+                .as_deref()
+                .is_some_and(|parsed| line_is_sweeping(parsed, idx, pos_ms))
+        });
 
         let quantum = pos_ms / SWEEP_DISPLAY_QUANTUM_MS;
         let quantum_advanced = active_word_sweeping && quantum != self.last_sweep_quantum;
@@ -685,30 +692,24 @@ mod tests {
             },
         ];
 
-        let is_sweeping = |new_line: Option<usize>, pos_ms: u64| -> bool {
-            new_line.and_then(|i| lines.get(i)).is_some_and(|line| {
-                !line.words.is_empty()
-                    && line.words.iter().any(|w| {
-                        pos_ms >= w.time_ms && pos_ms < w.time_ms.saturating_add(w.duration_ms)
-                    })
-            })
-        };
+        let is_sweeping =
+            |idx: usize, pos_ms: u64| -> bool { super::line_is_sweeping(&lines, idx, pos_ms) };
 
         // 在第 0 行（纯文本行）内：sweeping 必须为 false
-        assert!(!is_sweeping(Some(0), 1200));
-        assert!(!is_sweeping(Some(0), 1800));
+        assert!(!is_sweeping(0, 1200));
+        assert!(!is_sweeping(0, 1800));
 
         // 在第 1 词飞行中（2000..2300ms）：sweeping 必须为 true
-        assert!(is_sweeping(Some(1), 2150));
+        assert!(is_sweeping(1, 2150));
 
         // 在第 1 词唱完但第 2 词尚未开始的停顿空隙（2300..2600ms）：
         // 界面字形颜色逐像素相同，sweeping 必须停火（false）！
-        assert!(!is_sweeping(Some(1), 2450));
+        assert!(!is_sweeping(1, 2450));
 
         // 在第 2 词飞行中（2600..3000ms）：sweeping 恢复为 true
-        assert!(is_sweeping(Some(1), 2700));
+        assert!(is_sweeping(1, 2700));
 
         // 尾音全部结束（>3000ms）：sweeping 停火
-        assert!(!is_sweeping(Some(1), 3100));
+        assert!(!is_sweeping(1, 3100));
     }
 }

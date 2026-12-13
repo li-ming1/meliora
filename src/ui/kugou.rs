@@ -665,7 +665,9 @@ fn online_queue_item(url: String, track: &KugouTrackInfo) -> QueueItemData {
             name: Some(track.title.clone()),
             artist_name: Some(track.artist.clone()),
             source: DataSource::Metadata,
-            duration: Some(track.duration),
+            // 端点缺时长时 `duration_field` 返回 0；`Some(0)` 会让 known_duration
+            // 固定为 0、永不进入 pending，队列行永久显示 0:00。0 必须映射为未知。
+            duration: (track.duration > 0).then_some(track.duration),
             cover_url: (!track.cover_url.is_empty()).then(|| track.cover_url.clone()),
         },
     )
@@ -677,7 +679,7 @@ fn online_queue_item(url: String, track: &KugouTrackInfo) -> QueueItemData {
 }
 
 /// 「加入喜欢」响应体的成功判定：`error_code=0` 且 `status=1`。缓存 insert 与
-/// toast 分两步消费同一个判定（insert 要先过串行锁，见 like_track）。
+/// toast 分两步消费同一个判定（insert 要先过串行锁，见 like_track_with_result）。
 fn like_response_ok(body: &Value) -> bool {
     body.get("error_code").and_then(Value::as_i64) == Some(0)
         && body.get("status").and_then(Value::as_i64) == Some(1)
@@ -685,7 +687,15 @@ fn like_response_ok(body: &Value) -> bool {
 
 /// 把 `track` 加入酷狗「我喜欢」歌单（listid 2）并把结果做成 toast。
 /// 请求和其他所有酷狗调用一样跑在 Tokio 运行时上。
-pub fn like_track(cx: &mut App, track: &KugouTrackInfo) {
+///
+/// `on_result` 收到服务端结果（成功 = true），供乐观 UI 在失败时回滚；回调在
+/// UI 线程的 `cx.update` 里执行。点赞入口只有这一种形态——回滚机制只有一套，
+/// 不得再加不报结果的包装（2026-12-12 把两个发现视图的最后两个调用点迁走后删除）。
+pub fn like_track_with_result(
+    cx: &mut App,
+    track: &KugouTrackInfo,
+    on_result: impl FnOnce(bool, &mut App) + 'static,
+) {
     let track = track.clone();
     cx.spawn(async move |cx| {
         // 契约 3 双防线之 generation 侧（开工前捕获）：换号落在请求在途期间的
@@ -726,40 +736,43 @@ pub fn like_track(cx: &mut App, track: &KugouTrackInfo) {
             }
         }
 
-        cx.update(|_cx| match request {
-            Ok(Ok(response)) => {
-                if liked {
-                    emit_toast(Toast::success(tr!(
-                        "KUGOU_LIKE_ADDED",
-                        "Added to your KuGou liked songs"
-                    )));
-                } else {
-                    let err = response
-                        .body
-                        .get("error_msg")
-                        .or_else(|| response.body.get("errmsg"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown error")
-                        .to_string();
+        cx.update(|cx| {
+            on_result(liked, cx);
+            match request {
+                Ok(Ok(response)) => {
+                    if liked {
+                        emit_toast(Toast::success(tr!(
+                            "KUGOU_LIKE_ADDED",
+                            "Added to your KuGou liked songs"
+                        )));
+                    } else {
+                        let err = response
+                            .body
+                            .get("error_msg")
+                            .or_else(|| response.body.get("errmsg"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown error")
+                            .to_string();
+                        emit_toast(Toast::warning(tr!(
+                            "KUGOU_LIKE_FAILED",
+                            "Could not like track: {{err}}",
+                            err = err
+                        )));
+                    }
+                }
+                Ok(Err(err)) => {
                     emit_toast(Toast::warning(tr!(
                         "KUGOU_LIKE_FAILED",
-                        "Could not like track: {{err}}",
-                        err = err
+                        err = err.to_string()
                     )));
                 }
-            }
-            Ok(Err(err)) => {
-                emit_toast(Toast::warning(tr!(
-                    "KUGOU_LIKE_FAILED",
-                    err = err.to_string()
-                )));
-            }
-            Err(err) => {
-                emit_toast(Toast::error(tr!(
-                    "KUGOU_LIKE_TASK_FAILED",
-                    "Like request failed: {{err}}",
-                    err = err.to_string()
-                )));
+                Err(err) => {
+                    emit_toast(Toast::error(tr!(
+                        "KUGOU_LIKE_TASK_FAILED",
+                        "Like request failed: {{err}}",
+                        err = err.to_string()
+                    )));
+                }
             }
         });
     })
@@ -807,7 +820,13 @@ pub async fn online_track_is_liked(hash: &str) -> bool {
 
 /// 把 `track` 从用户的酷狗「我喜欢」列表里移除并把结果做成 toast。
 /// 请求和其他所有酷狗调用一样跑在 Tokio 运行时上。
-pub fn unlike_track(cx: &mut App, track: &KugouTrackInfo) {
+///
+/// `on_result` 收到服务端结果（成功 = true），供乐观 UI 在失败时回滚。
+pub fn unlike_track_with_result(
+    cx: &mut App,
+    track: &KugouTrackInfo,
+    on_result: impl FnOnce(bool, &mut App) + 'static,
+) {
     let track = track.clone();
     cx.spawn(async move |cx| {
         // 契约 3 双防线之 generation 侧（开工前捕获）：换号落在 fileid 解析或
@@ -829,7 +848,7 @@ pub fn unlike_track(cx: &mut App, track: &KugouTrackInfo) {
             Some(fid) => Some(fid),
             None => {
                 // 未命中才付整份分页抓取。锁序（A1）：抓取 + 整表替换与
-                // refresh_liked_set_from_service / like_track 的缓存改动共用
+                // refresh_liked_set_from_service / like_track_with_result 的缓存改动共用
                 // liked_load_lock 串行——不持锁的整表替换会抹掉并发落地的单点
                 // 改动；等锁期间也可能已有别的路径把 fileid 预热好，锁下重查
                 // （重查结果同样绑局部：守卫作 scrutinee 会活过 else 分支的
@@ -890,21 +909,24 @@ pub fn unlike_track(cx: &mut App, track: &KugouTrackInfo) {
             }
         }
 
-        cx.update(|_cx| match request {
-            Ok(Ok(_)) => emit_toast(Toast::success(tr!(
-                "KUGOU_LIKE_REMOVED",
-                "Removed from your KuGou liked songs"
-            ))),
-            Ok(Err(err)) => emit_toast(Toast::warning(tr!(
-                "KUGOU_LIKE_REMOVED_FAILED",
-                "Could not unlike track: {{err}}",
-                err = err.to_string()
-            ))),
-            Err(err) => emit_toast(Toast::error(tr!(
-                "KUGOU_UNLIKE_TASK_FAILED",
-                "Unlike request failed: {{err}}",
-                err = err.to_string()
-            ))),
+        cx.update(|cx| {
+            on_result(removed, cx);
+            match request {
+                Ok(Ok(_)) => emit_toast(Toast::success(tr!(
+                    "KUGOU_LIKE_REMOVED",
+                    "Removed from your KuGou liked songs"
+                ))),
+                Ok(Err(err)) => emit_toast(Toast::warning(tr!(
+                    "KUGOU_LIKE_REMOVED_FAILED",
+                    "Could not unlike track: {{err}}",
+                    err = err.to_string()
+                ))),
+                Err(err) => emit_toast(Toast::error(tr!(
+                    "KUGOU_UNLIKE_TASK_FAILED",
+                    "Unlike request failed: {{err}}",
+                    err = err.to_string()
+                ))),
+            }
         });
     })
     .detach();
@@ -1265,5 +1287,39 @@ mod parse_fixtures {
         // 标题：文件名兜底时去掉 .mp3 后缀
         assert_eq!(title_field(&json!({"songname": "歌"})), "歌");
         assert_eq!(title_field(&json!({"FileName": "歌.mp3"})), "歌");
+    }
+
+    #[test]
+    fn online_queue_item_maps_zero_duration_to_unknown() {
+        let unknown = KugouTrackInfo::new(
+            "t".into(),
+            "a".into(),
+            "b".into(),
+            0,
+            "HASH".into(),
+            1,
+            2,
+            "".into(),
+        );
+        assert_eq!(
+            online_queue_item("https://example/x.mp3".into(), &unknown).known_duration(),
+            None,
+            "缺字段的 0 秒必须映射为未知，而不是永久 0:00"
+        );
+
+        let known = KugouTrackInfo::new(
+            "t".into(),
+            "a".into(),
+            "b".into(),
+            125,
+            "HASH".into(),
+            1,
+            2,
+            "".into(),
+        );
+        assert_eq!(
+            online_queue_item("https://example/x.mp3".into(), &known).known_duration(),
+            Some(125)
+        );
     }
 }

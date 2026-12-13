@@ -175,7 +175,21 @@ impl FilesView {
     pub fn toggle_selection(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.selected.remove(&path) {
             if self.anchor.as_ref() == Some(&path) {
-                self.anchor = self.selected.iter().next().cloned();
+                // 锚点被移除时选“离它最近的仍在选中集里的行”；
+                // `FxHashSet::iter().next()` 的顺序随实现而变，shift 区间会不可预测。
+                let new_anchor = self
+                    .flat
+                    .iter()
+                    .position(|r| r.path.as_ref() == path.as_path())
+                    .and_then(|removed_idx| {
+                        self.flat
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, row)| self.selected.contains(row.path.as_ref()))
+                            .min_by_key(|(idx, _)| idx.abs_diff(removed_idx))
+                            .map(|(_, row)| row.path.to_path_buf())
+                    });
+                self.anchor = new_anchor;
             }
         } else {
             self.selected.insert(path.clone());
@@ -313,11 +327,17 @@ impl FilesView {
 
     fn collect_folder_then(path: PathBuf, replace: bool, cx: &mut Context<Self>) {
         let pool = cx.global::<Pool>().0.clone();
+        let ticket = BATCH_ACTION_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         cx.spawn(async move |_this, cx| {
             let collected = meliora_core::RUNTIME
                 .spawn(collect_audio_recursive(path, pool))
                 .await
                 .unwrap_or_default();
+            // 与 `play_folder` 同一纪律：更新的文件夹点击已取代这一次，
+            // 慢速递归的最后完成者不得覆盖用户后点的队列。
+            if ticket != BATCH_ACTION_TICKET.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
             if collected.is_empty() {
                 return;
             }

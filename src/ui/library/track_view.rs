@@ -49,10 +49,11 @@ impl TrackView {
             }
 
             // 被点击行的下标直接从这次 items 扫描里得出——不再对建好的队列走第二遍。
-            let index = items
-                .iter()
-                .position(|(row_id, _, _)| *row_id == id.0)
-                .unwrap_or(0);
+            // 点击 id 已不在当前快照（重载/扫描落在渲染与点击之间）时无操作，
+            // 不能退到 0 去播第一首。
+            let Some(index) = items.iter().position(|(row_id, _, _)| *row_id == id.0) else {
+                return;
+            };
 
             let queue_items = queue_items_from_rows(&items);
 

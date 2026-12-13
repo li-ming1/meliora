@@ -202,6 +202,8 @@ impl Render for ScanStatus {
             ScanEvent::ScanCompleteWatching { .. } => Some(FOLDER_BOLT),
             ScanEvent::ScanCompleteIdle { .. } | ScanEvent::TargetedRescanComplete { .. } => None,
         };
+        // “Watching for changes”只对驻留监视态成立；扫描中/空闲态挂同一个 tooltip 会误导。
+        let show_watching_tooltip = matches!(status, ScanEvent::ScanCompleteWatching { .. });
 
         div()
             .id("scan-status")
@@ -216,33 +218,35 @@ impl Render for ScanStatus {
                         .child(icon(scan_icon).size(ICON_SM)),
                 )
             })
-            .tooltip(build_complex_tooltip(|_, cx| {
-                let theme = cx.global::<Theme>();
-                div()
-                    .max_w(px(350.))
-                    .text_color(theme.text)
-                    .child(
-                        div()
-                            .mb(px(2.0))
-                            .font_weight(FontWeight::BOLD)
-                            .child(tr!("SCAN_WATCHING_TOOLTIP_HEADER", "Watching for changes")),
-                    )
-                    .child(div().child(tr!(
-                        "SCAN_WATCHING_TOOLTIP_BODY",
-                        "Meliora is watching your files for updates and will automatically \
-                        update the library when changes are made."
-                    )))
-                    .child(
-                        div()
-                            .mt(px(2.0))
-                            .text_xs()
-                            .text_color(theme.text_secondary)
-                            .child(tr!(
-                                "SCAN_WATCHING_TOOLTIP_DISABLE_HINT",
-                                "You can disable this functionality in the library settings."
-                            )),
-                    )
-            }))
+            .when(show_watching_tooltip, |this| {
+                this.tooltip(build_complex_tooltip(|_, cx| {
+                    let theme = cx.global::<Theme>();
+                    div()
+                        .max_w(px(350.))
+                        .text_color(theme.text)
+                        .child(
+                            div()
+                                .mb(px(2.0))
+                                .font_weight(FontWeight::BOLD)
+                                .child(tr!("SCAN_WATCHING_TOOLTIP_HEADER", "Watching for changes")),
+                        )
+                        .child(div().child(tr!(
+                            "SCAN_WATCHING_TOOLTIP_BODY",
+                            "Meliora is watching your files for updates and will automatically \
+                             update the library when changes are made."
+                        )))
+                        .child(
+                            div()
+                                .mt(px(2.0))
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child(tr!(
+                                    "SCAN_WATCHING_TOOLTIP_DISABLE_HINT",
+                                    "You can disable this functionality in the library settings."
+                                )),
+                        )
+                }))
+            })
             .text_color(theme.text_secondary)
             .child(match status {
                 ScanEvent::ScanCompleteIdle { .. }
@@ -333,6 +337,11 @@ pub fn search_bar(cx: &App) -> impl IntoElement {
                 .text_color(theme.text_secondary)
                 .text_size(px(10.0))
                 .font_weight(FontWeight::MEDIUM)
-                .child("Ctrl+F"),
+                // keybinds.json 用 `secondary-f`：macOS 解析为 Cmd，其余平台为 Ctrl。
+                .child(if cfg!(target_os = "macos") {
+                    "⌘F"
+                } else {
+                    "Ctrl+F"
+                }),
         )
 }

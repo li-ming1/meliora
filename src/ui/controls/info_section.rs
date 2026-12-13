@@ -6,8 +6,8 @@
 //! 发查询（`schedule_online_liked_query`），别直接读本地 liked 集合。
 #[cfg(feature = "kugou")]
 use crate::ui::kugou::{
-    KugouTrackInfo, like_track as kugou_like_track, online_track_is_liked,
-    online_track_matching_path, unlike_track as kugou_unlike_track,
+    KugouTrackInfo, like_track_with_result as kugou_like_track_with_result, online_track_is_liked,
+    online_track_matching_path, unlike_track_with_result as kugou_unlike_track_with_result,
 };
 use crate::ui::{
     components::{
@@ -78,6 +78,9 @@ pub struct InfoSection {
     online_track: Option<OnlinePlayingTrack>,
     #[cfg(feature = "kugou")]
     is_online_liked: bool,
+    /// 在线点赞动作/查询代纪：点击与切歌都会递增，旧查询或旧请求的回调不得覆盖新状态。
+    #[cfg(feature = "kugou")]
+    online_liked_generation: u64,
     queue_item_data: Option<Entity<Option<QueueItemUIData>>>,
     queue_item_subscription: Option<Subscription>,
 }
@@ -157,6 +160,8 @@ impl InfoSection {
                 online_track: None,
                 #[cfg(feature = "kugou")]
                 is_online_liked: false,
+                #[cfg(feature = "kugou")]
+                online_liked_generation: 0,
                 queue_item_data: None,
                 queue_item_subscription: None,
             };
@@ -274,6 +279,7 @@ impl InfoSection {
         }
         self.online_track = matched;
         self.is_online_liked = false;
+        self.online_liked_generation = self.online_liked_generation.wrapping_add(1);
     }
 
     /// 为"当前在线曲目是否已在其音源的喜欢列表里"发起一次后台查询，落地后再反映结果
@@ -284,6 +290,7 @@ impl InfoSection {
             return;
         };
         let identity = track.identity();
+        let generation = self.online_liked_generation;
         cx.spawn(async move |this, cx| {
             let liked = match &track {
                 OnlinePlayingTrack::Kugou(track) => {
@@ -291,11 +298,12 @@ impl InfoSection {
                 }
             };
             this.update(cx, |this, cx| {
-                // 只有仍停在同一首曲目时才应用。
-                if this
-                    .online_track
-                    .as_ref()
-                    .is_some_and(|t| t.matches_identity(&identity))
+                // 只有仍停在同一首曲目、且期间没有新的点击/查询时才应用。
+                if this.online_liked_generation == generation
+                    && this
+                        .online_track
+                        .as_ref()
+                        .is_some_and(|t| t.matches_identity(&identity))
                 {
                     this.is_online_liked = liked;
                     cx.notify();
@@ -345,10 +353,40 @@ impl InfoSection {
                             if let Some(online) = this.online_track.clone() {
                                 match &online {
                                     OnlinePlayingTrack::Kugou(track) => {
+                                        let generation =
+                                            this.online_liked_generation.wrapping_add(1);
+                                        this.online_liked_generation = generation;
+                                        let entity = cx.weak_entity();
                                         if this.is_online_liked {
-                                            kugou_unlike_track(cx, track);
+                                            kugou_unlike_track_with_result(
+                                                cx,
+                                                track,
+                                                move |removed, cx| {
+                                                    let _ = entity.update(cx, |this, cx| {
+                                                        if this.online_liked_generation
+                                                            == generation
+                                                        {
+                                                            this.is_online_liked = !removed;
+                                                            cx.notify();
+                                                        }
+                                                    });
+                                                },
+                                            );
                                         } else {
-                                            kugou_like_track(cx, track);
+                                            kugou_like_track_with_result(
+                                                cx,
+                                                track,
+                                                move |liked, cx| {
+                                                    let _ = entity.update(cx, |this, cx| {
+                                                        if this.online_liked_generation
+                                                            == generation
+                                                        {
+                                                            this.is_online_liked = liked;
+                                                            cx.notify();
+                                                        }
+                                                    });
+                                                },
+                                            );
                                         }
                                     }
                                 }

@@ -89,6 +89,12 @@ const BACKDROP_FADE: Duration = Duration::from_millis(400);
 /// 切歌后等待当前曲目稳定播放 3 秒才启动下一首大图解码：在用户快速连续切歌、
 /// 试听时彻底消灭无意义的大图重管线并发堆叠，避免瞬态占用叠加冲破 500MB 硬上限。
 const BACKDROP_PREFETCH_DELAY: Duration = Duration::from_secs(3);
+/// 罗盘背景几何的逐帧采样预算：流光弧 24 步、星轨圆 32 段（旧值 40/48，
+/// 32 段在视网膜屏上已呈完美圆弧）。两者都是每帧乘除三角与折线点分配的
+/// 预算，由 `compass_geometry_steps_stay_within_budget` 钉住——调高前先量
+/// `[frame]` 的 draw_p50（见 `GPUI_HARDCORE_PERFORMANCE.md`）。
+const COMPASS_RIBBON_STEPS: usize = 24;
+const COMPASS_CIRCLE_STEPS: usize = 32;
 
 /// 进入或离开沉浸模式：翻转 [`Models::immersive`] 并同步切换主窗口的 OS 全屏
 /// 状态。所有入口（快捷键、侧栏开关、信息区双击、退出按钮）都汇入这里。
@@ -337,10 +343,12 @@ impl ImmersiveView {
                 }
                 let pos_ms = *pos.read(cx);
                 this.current_position_ms = pos_ms;
+                let reduced_motion = reduced_motion_enabled(cx);
                 let mut needs_repaint = this.track_lyric_line(pos_ms);
                 // 仅当切行或当前行存在活跃飞行的逐字变色时才重绘；
                 // 纯文本行、字间呼吸停顿或尾音结束后的间奏期，各字形像素完全静止，直接停火。
-                if !needs_repaint && this.has_active_lyric_animation() {
+                // reduced motion 下逐字动画不绘制，逐字扫色也不再驱动每 tick 重绘。
+                if !reduced_motion && !needs_repaint && this.has_active_lyric_animation() {
                     needs_repaint = true;
                 }
                 // 暂停态兜底：本观察者只在位置真实变化（update_ts 对时间戳
@@ -934,11 +942,10 @@ impl ImmersiveView {
         // 引用计数。
         self.parsed = self.lyrics.read(cx).parsed_lines();
         let pos_ms = *self.position.read(cx);
-        self.current_line = None;
-        if let Some(parsed) = &self.parsed {
-            let idx = parsed.partition_point(|line| line.time_ms <= pos_ms);
-            self.current_line = if idx == 0 { None } else { Some(idx - 1) };
-        }
+        self.current_line = self
+            .parsed
+            .as_deref()
+            .and_then(|parsed| crate::ui::lyrics::active_line(parsed, pos_ms));
     }
 
     /// 返回活动行是否移动了（即歌词栏发生变化、需要重绘）。
@@ -946,8 +953,7 @@ impl ImmersiveView {
         let Some(parsed) = &self.parsed else {
             return false;
         };
-        let idx = parsed.partition_point(|line| line.time_ms <= pos_ms);
-        let new_line = if idx == 0 { None } else { Some(idx - 1) };
+        let new_line = crate::ui::lyrics::active_line(parsed.as_slice(), pos_ms);
         if new_line == self.current_line {
             return false;
         }
@@ -992,11 +998,17 @@ impl ImmersiveView {
         self.frame_scheduled = true;
         cx.on_next_frame(window, |this, window, cx| {
             this.frame_scheduled = false;
-            this.advance_animations(window, cx);
+            let reduced_motion = reduced_motion_enabled(cx);
+            this.advance_animations(window, cx, reduced_motion);
         });
     }
 
-    fn advance_animations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn advance_animations(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        reduced_motion: bool,
+    ) {
         // crossfade 走完：清空淡出槽，旧背景的瓦片随后经回收漏斗放行。
         if let Some(started) = self.backdrop_fade_started
             && started.elapsed() >= BACKDROP_FADE
@@ -1004,7 +1016,8 @@ impl ImmersiveView {
             self.backdrop_fade_started = None;
             self.backdrop_layers[1 - self.backdrop_active] = None;
         }
-        if self.needs_animation_frame() {
+        // reduced motion 下不重新排帧；否则逐字弹跳会永远驱动全窗重绘。
+        if !reduced_motion && self.needs_animation_frame() {
             self.schedule_frame(window, cx);
         }
         cx.notify();
@@ -1256,7 +1269,7 @@ impl Render for ImmersiveView {
         let reduced_motion = reduced_motion_enabled(cx);
         if self.needs_animation_frame() {
             if reduced_motion {
-                self.advance_animations(window, cx);
+                self.advance_animations(window, cx, true);
             } else {
                 self.schedule_frame(window, cx);
             }
@@ -1393,18 +1406,20 @@ impl Render for ImmersiveView {
                                     let color = lerp_color(dimmed_color, gold_glow, progress);
 
                                     // 梦幻逐字弹跳与浮动动画 (Dreamy Kinetic Pop-up)
-                                    let (pop_y, scale_pt, halo_opacity) =
-                                        if progress > 0.0 && progress < 1.0 {
-                                            // 正在唱：弹起并伴随柔和回落 (-16px 高度)
-                                            let curve = (progress * std::f32::consts::PI).sin();
-                                            (-curve * 16.0, 62.0f32, 0.70 * curve)
-                                        } else if progress >= 1.0 {
-                                            // 已唱完：稳定高光与柔和微悬
-                                            (-2.0, 58.0f32, 0.25)
-                                        } else {
-                                            // 未唱到：静静等待
-                                            (0.0, 56.0f32, 0.0)
-                                        };
+                                    // reduced motion 下保持静止字号与位置，只保留颜色变化。
+                                    let (pop_y, scale_pt, halo_opacity) = if reduced_motion {
+                                        (0.0, 58.0f32, 0.0)
+                                    } else if progress > 0.0 && progress < 1.0 {
+                                        // 正在唱：弹起并伴随柔和回落 (-16px 高度)
+                                        let curve = (progress * std::f32::consts::PI).sin();
+                                        (-curve * 16.0, 62.0f32, 0.70 * curve)
+                                    } else if progress >= 1.0 {
+                                        // 已唱完：稳定高光与柔和微悬
+                                        (-2.0, 58.0f32, 0.25)
+                                    } else {
+                                        // 未唱到：静静等待
+                                        (0.0, 56.0f32, 0.0)
+                                    };
 
                                     let is_active = progress > 0.02;
 
@@ -1692,10 +1707,8 @@ impl Render for ImmersiveView {
                     .enumerate()
                     {
                         let mut ribbon = PathBuilder::stroke(px(2.5));
-                        // 24 步曲线采样即可满足全出血流光视觉平滑度，避免每帧 40 步乘除三角计算
-                        let steps = 24;
-                        for i in 0..=steps {
-                            let x = (i as f32 / steps as f32) * w;
+                        for i in 0..=COMPASS_RIBBON_STEPS {
+                            let x = (i as f32 / COMPASS_RIBBON_STEPS as f32) * w;
                             let y = (center_y + y_off)
                                 + (x * freq + phase + (ribbon_idx as f32) * 1.5).sin() * amp
                                 + (x * (freq * 0.5) - phase * 0.7).cos() * (amp * 0.4);
@@ -1712,12 +1725,12 @@ impl Render for ImmersiveView {
                     }
 
                     // 4. 细腻同心星轨圆 (Concentric Celestial Circles)
-                    // 步长 32 段已在视网膜屏上呈完美圆弧，相比 48 步节省 33% 的折线点分配与旋转计算
                     let compass_color = Rgba::new(1.0, 1.0, 1.0, 0.045);
                     for r in [160.0f32, 280.0f32, 420.0f32] {
                         let mut circle = PathBuilder::stroke(px(1.0));
-                        for i in 0..=32 {
-                            let angle = (i as f32 / 32.0) * std::f32::consts::TAU;
+                        for i in 0..=COMPASS_CIRCLE_STEPS {
+                            let angle =
+                                (i as f32 / COMPASS_CIRCLE_STEPS as f32) * std::f32::consts::TAU;
                             let pt = point(
                                 px(center_x + r * angle.cos()),
                                 px(center_y + r * angle.sin()),
@@ -2427,94 +2440,13 @@ mod tests {
         );
     }
 
+    /// 罗盘背景几何的采样步长是逐帧预算（见 `COMPASS_RIBBON_STEPS` 的文档）：
+    /// 这个断言不验证绘制效果，只锁预算——调高步长要同时改这里并重新量
+    /// `[frame]` 的 draw_p50，防止无声的逐帧成本回归。
     #[test]
-    fn compass_canvas_optimized_steps_reduce_path_builder_vertices() {
-        use gpui::PathBuilder;
-
-        // 极光流光弧：旧 40 步 vs 新 24 步
-        let mut old_ribbon_pts = 0usize;
-        let mut old_ribbon = PathBuilder::stroke(gpui::px(2.5));
-        for i in 0..=40 {
-            old_ribbon_pts += 1;
-            let pt = gpui::point(gpui::px(i as f32), gpui::px((i as f32).sin()));
-            if i == 0 {
-                old_ribbon.move_to(pt);
-            } else {
-                old_ribbon.line_to(pt);
-            }
-        }
-        let _ = old_ribbon.build();
-
-        let mut new_ribbon_pts = 0usize;
-        let mut new_ribbon = PathBuilder::stroke(gpui::px(2.5));
-        for i in 0..=24 {
-            new_ribbon_pts += 1;
-            let pt = gpui::point(gpui::px(i as f32), gpui::px((i as f32).sin()));
-            if i == 0 {
-                new_ribbon.move_to(pt);
-            } else {
-                new_ribbon.line_to(pt);
-            }
-        }
-        let _ = new_ribbon.build();
-
-        assert_eq!(old_ribbon_pts, 41);
-        assert_eq!(new_ribbon_pts, 25);
-        assert!(new_ribbon_pts < old_ribbon_pts);
-
-        // 同心星轨圆：旧 48 步 vs 新 32 步
-        let mut old_circle_pts = 0usize;
-        let mut old_circle = PathBuilder::stroke(gpui::px(1.0));
-        for i in 0..=48 {
-            old_circle_pts += 1;
-            let pt = gpui::point(gpui::px(i as f32), gpui::px((i as f32).cos()));
-            if i == 0 {
-                old_circle.move_to(pt);
-            } else {
-                old_circle.line_to(pt);
-            }
-        }
-        let _ = old_circle.build();
-
-        let mut new_circle_pts = 0usize;
-        let mut new_circle = PathBuilder::stroke(gpui::px(1.0));
-        for i in 0..=32 {
-            new_circle_pts += 1;
-            let pt = gpui::point(gpui::px(i as f32), gpui::px((i as f32).cos()));
-            if i == 0 {
-                new_circle.move_to(pt);
-            } else {
-                new_circle.line_to(pt);
-            }
-        }
-        let _ = new_circle.build();
-
-        assert_eq!(old_circle_pts, 49);
-        assert_eq!(new_circle_pts, 33);
-        assert!(new_circle_pts < old_circle_pts);
-    }
-
-    #[tokio::test]
-    async fn aborting_stale_prefetch_prevents_abandoned_task_pipeline() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let executed = std::sync::Arc::new(AtomicBool::new(false));
-        let executed_clone = executed.clone();
-
-        // 模拟连续切歌：第一个预取任务被 abort，第二个新任务顺利跑完
-        let mut task = Some(tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            executed_clone.store(true, Ordering::Relaxed);
-        }));
-
-        if let Some(old_task) = task.take() {
-            old_task.abort();
-        }
-
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
-        assert!(
-            !executed.load(Ordering::Relaxed),
-            "被 abort 的废弃预取任务不得继续执行完成"
-        );
+    fn compass_geometry_steps_stay_within_budget() {
+        assert_eq!(COMPASS_RIBBON_STEPS, 24);
+        assert_eq!(COMPASS_CIRCLE_STEPS, 32);
     }
 
     #[test]

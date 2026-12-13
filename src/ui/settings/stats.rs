@@ -235,6 +235,8 @@ impl HoursChart {
 
 pub struct StatsSettings {
     loaded: bool,
+    /// 当前是否是设置窗激活分区：缓存的分区实体在其它页打开时不跑 30s 查询。
+    active: bool,
     has_data: bool,
     daily: BTreeMap<NaiveDate, i64>,
     max_day_secs: i64,
@@ -260,6 +262,8 @@ pub struct StatsSettings {
     /// 每次 Top 查询启动时递增；跑完的查询若快照已不再匹配，说明它被更新的
     /// tab/范围切换顶掉了，应丢弃而不是覆盖更新的数据行。
     top_generation: u64,
+    /// 每次基础查询（daily + hours）启动时递增：慢查询晚于新查询落地时不得覆盖。
+    base_generation: u64,
     /// 最后一批已应用数据的 `(天行, 总秒数, 小时桶秒数, 本地日, 时区偏移)`。三个 schema 事实
     /// 让"指纹一致"成为*精确*一致而非大概一致：`listen_event` 带
     /// `CHECK (seconds > 0)`（migrations/20260908000000_listen_stats.sql），且
@@ -277,6 +281,7 @@ impl StatsSettings {
     pub fn new(cx: &mut App) -> Entity<Self> {
         let entity = cx.new(|cx| Self {
             loaded: false,
+            active: true,
             has_data: false,
             daily: BTreeMap::new(),
             max_day_secs: 0,
@@ -302,6 +307,7 @@ impl StatsSettings {
             top_range: TopRange::Week,
             top_items: Vec::new(),
             top_generation: 0,
+            base_generation: 0,
             applied_fingerprint: None,
         });
         entity.update(cx, |this, cx| {
@@ -311,8 +317,20 @@ impl StatsSettings {
         entity
     }
 
+    /// 切换到别的设置分区时暂停 30s 刷新；切回时立即补一次（含 Top：
+    /// 周期刷新只碰 base，Top 只在切 tab/范围时重查，不补会停在离开前的数据）。
+    pub(super) fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if self.active == active {
+            return;
+        }
+        self.active = active;
+        if active {
+            self.load_base(cx, true);
+        }
+    }
+
     /// 页面打开期间的实时刷新：播放时收听时间以 60 秒为单位落库，所以 30 秒重载
-    /// 能让每个视图与真实值最多差一批（并在零点把 "today"/连续天数滚过去）。统计
+    /// 能让日/小时视图与真实值最多差一批（并在零点把 "today"/连续天数滚过去）。统计
     /// 分区实体随设置窗存续（2026-11-12 分区缓存），循环常开；设置窗关闭时实体
     /// 释放，循环在下一次 update 失败后退出。
     fn spawn_refresh(&self, cx: &mut Context<Self>) {
@@ -321,11 +339,15 @@ impl StatsSettings {
                 cx.background_executor()
                     .timer(Duration::from_secs(30))
                     .await;
-                // Err = 实体已释放；停止 tick。
-                if this
-                    .update(cx, |this, cx| this.load_base(cx, false))
-                    .is_err()
-                {
+                // Err = 实体已释放；停止 tick。非激活分区只保活不查询。
+                let alive = this
+                    .update(cx, |this, cx| {
+                        if this.active {
+                            this.load_base(cx, false);
+                        }
+                    })
+                    .is_ok();
+                if !alive {
                     break;
                 }
             }
@@ -334,11 +356,13 @@ impl StatsSettings {
     }
 
     /// 日映射与小时直方图合成一次异步批次；Top 列表等基础数据（及其色阶）就位后再
-    /// 跟上。30 秒刷新 tick 传 `with_top = false`——Top 列表只随 tab/范围变化，每
-    /// tick 都重查只是为相同的行白烧一次 `GROUP BY`。
+    /// 跟上。30 秒刷新 tick 传 `with_top = false`——Top 列表只在 tab/范围切换与分区
+    /// 重新激活（`set_active`）时重查，每 tick 都重查只是为相同的行白烧一次 `GROUP BY`。
     /// 任一查询失败则记录 warn 并整批跳过
     /// apply（保留上次数据），失败不得折叠成权威空结果清掉 has_data。
     fn load_base(&mut self, cx: &mut Context<Self>, with_top: bool) {
+        self.base_generation = self.base_generation.wrapping_add(1);
+        let generation = self.base_generation;
         let pool = cx.global::<Pool>().0.clone();
         cx.spawn(async move |this, cx| {
             let base = meliora_core::RUNTIME
@@ -363,6 +387,10 @@ impl StatsSettings {
                 .await;
             if let Ok(Some((daily, hours))) = base {
                 let _ = this.update(cx, |this, cx| {
+                    // 更慢的旧查询不得覆盖已经启动的更新查询。
+                    if this.base_generation != generation {
+                        return;
+                    }
                     let fingerprint = (
                         daily.len(),
                         daily.iter().map(|(_, total)| *total).sum::<i64>(),

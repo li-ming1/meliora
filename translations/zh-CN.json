@@ -450,6 +450,7 @@
   "KUGOU_RECOMMEND_STAGE_VIEW": "舞台",
   "KUGOU_NO_RANKS": "暂无榜单",
   "KUGOU_NO_RECOMMEND": "今日暂无推荐",
+  "KUGOU_NO_TRACKS": "没有找到歌曲",
   "KUGOU_TRACK_COUNT": {
     "one": "{{count}} 首歌曲",
     "other": "{{count}} 首歌曲"

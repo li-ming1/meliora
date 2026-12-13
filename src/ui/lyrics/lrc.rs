@@ -132,6 +132,19 @@ pub fn parse_lrc(content: &str) -> Option<Vec<LrcLine>> {
     Some(lines)
 }
 
+/// 当前活动行：取 `time_ms <= pos_ms` 的最后一条非空行。
+///
+/// `parse_lrc` 会为段落空行插入与上一行同时间戳的空占位行；直接用
+/// `partition_point(...) - 1` 会选中该占位行，导致真实歌词永远不高亮、
+/// 自动跟随滚到空白行。所有歌词消费者（面板、沉浸页、桌面歌词）必须经这里。
+pub(crate) fn active_line(lines: &[LrcLine], pos_ms: u64) -> Option<usize> {
+    let end = lines.partition_point(|line| line.time_ms <= pos_ms);
+    (0..end).rev().find(|&idx| {
+        let line = &lines[idx];
+        !line.text.trim().is_empty() || !line.words.is_empty()
+    })
+}
+
 /// 按 `[offset:N]` 平移一条行时间（正延后、负提前，早于 0 钳位）。
 pub(super) fn shift_time(ms: u64, offset: i64) -> u64 {
     if offset >= 0 {
@@ -306,6 +319,15 @@ mod tests {
         assert_eq!(parse_time_tag("01:02.3"), Some(62_300));
         assert_eq!(parse_time_tag("01:02.34"), Some(62_340));
         assert_eq!(parse_time_tag("01:02.345"), Some(62_345));
+    }
+
+    #[test]
+    fn active_line_skips_blank_spacer_rows() {
+        // 空行占位与上一行同时间戳；活动行必须回退到真实的非空行。
+        let parsed = parse_lrc("[00:01.00]Hello\n\n[00:02.00]World").unwrap();
+        assert_eq!(super::active_line(&parsed, 500), None);
+        assert_eq!(super::active_line(&parsed, 1_500), Some(0));
+        assert_eq!(super::active_line(&parsed, 2_500), Some(2));
     }
 
     #[test]

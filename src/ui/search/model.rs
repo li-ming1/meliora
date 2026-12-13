@@ -36,6 +36,9 @@ pub struct SearchModel {
     /// 是否存在（已完成的）本地索引。与 `local_items.is_empty()` 区分开，好让
     /// 面板打开的观察者不会在已有载入在途时每次打开都叠一个新载入。
     local_items_loaded: bool,
+    /// 本地索引是否正在后台构建。`local_items_loaded` 只在成功后置真，
+    /// 不能单独作为“无在途任务”的判据；首次加载中关闭再打开面板会叠一轮全库扫描。
+    local_items_loading: bool,
     #[cfg(feature = "kugou")]
     kugou_items: Vec<Arc<SearchPaletteItem>>,
     /// 每次查询变化都递增；在途的在线搜索与之比对，过期结果会被丢弃。
@@ -156,6 +159,7 @@ impl SearchModel {
                 local_items: Arc::new(Vec::new()),
                 load_generation: 0,
                 local_items_loaded: false,
+                local_items_loading: false,
                 #[cfg(feature = "kugou")]
                 kugou_items: Vec::new(),
                 #[cfg(feature = "kugou")]
@@ -180,7 +184,7 @@ impl SearchModel {
             // 启动即常驻，也避免打开面板那一帧被三个全表查询 + 逐路径 stat 卡死）
             let show_for_load = show.clone();
             cx.observe(&show_for_load, move |this, show, cx| {
-                if *show.read(cx) && !this.local_items_loaded {
+                if *show.read(cx) && !this.local_items_loaded && !this.local_items_loading {
                     // 仅当没有在途的可用性重算时才复用全局快照：扫描刚结束时重算可能仍
                     // 在途，此时 `available_albums` 里还是扫描前的旧集合。
                     let cached_albums = if crate::ui::models::availability_pass_in_flight() {
@@ -217,6 +221,9 @@ impl SearchModel {
                     // 那份过期但有效的索引照常显示。递增代号会丢掉任何在途载入，于是
                     // 结果永远不会乱序落地。
                     this.local_items_loaded = false;
+                    // 递增代纪会丢弃在途载入；旧的载入完成时不会走到清旗标的分支，
+                    // 这里必须同步清掉，否则面板隐藏期间发生扫描后 loading 会永久卡真。
+                    this.local_items_loading = false;
                     this.load_generation += 1;
                     if !*show_for_scan.read(cx) {
                         return;
@@ -254,6 +261,7 @@ impl SearchModel {
     ) {
         self.load_generation += 1;
         let generation = self.load_generation;
+        self.local_items_loading = true;
         let pool = cx.global::<Pool>().0.clone();
         // 上一份索引只克隆 `Arc`（O(1)），带进后台任务里做"内容未变的条目复用
         // 旧 `Arc`"——这是 `Finder` 的 `common_prefix` 能判出纯追加、从而只注入
@@ -275,6 +283,7 @@ impl SearchModel {
                 if this.load_generation != generation {
                     return;
                 }
+                this.local_items_loading = false;
                 match new_items {
                     Ok(items) => {
                         this.local_items = Arc::new(items);

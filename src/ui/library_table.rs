@@ -101,11 +101,25 @@ where
         .iter()
         .filter_map(|(name, width)| resolve(name).map(|ident| (ident, *width)))
         .collect::<HashMap<String, f32>>();
-    let column_order = entry
+    let mut column_order = entry
         .column_order
         .iter()
         .filter_map(|name| resolve(name))
         .collect::<Vec<String>>();
+    // 最老的设置文件只有 `hidden_columns`（显示名）而没有 `column_order`。
+    // 这里直接派生稳定 ident 顺序，避免下游 legacy 分支拿显示名去匹配 ident。
+    if column_order.is_empty() && !entry.hidden_columns.is_empty() {
+        let hidden: std::collections::HashSet<String> = entry
+            .hidden_columns
+            .iter()
+            .filter_map(|name| resolve(name))
+            .collect();
+        column_order = T::default_columns()
+            .keys()
+            .filter(|column| !hidden.contains(column.ident()))
+            .map(|column| column.ident().to_owned())
+            .collect();
+    }
 
     *entry = TableSettings {
         column_widths,
@@ -1281,6 +1295,24 @@ mod bench {
 #[cfg(test)]
 mod legacy_table_settings_migration_tests {
     use std::collections::HashMap;
+
+    #[test]
+    fn legacy_hidden_columns_are_migrated_to_stable_idents() {
+        use super::{Album, AlbumColumn, migrate_legacy_table_entry};
+        use crate::ui::components::table::table_data::{Column, TableData};
+
+        let mut entry = crate::ui::storage::TableSettings {
+            hidden_columns: vec![AlbumColumn::Artist.get_column_name().to_string()],
+            ..Default::default()
+        };
+        let legacy_key = <Album as TableData<AlbumColumn>>::get_table_name().to_string();
+        let table_key = migrate_legacy_table_entry::<Album, AlbumColumn>(&legacy_key, &mut entry);
+
+        assert_eq!(table_key, Some("albums"));
+        assert!(!entry.column_order.iter().any(|c| c == "artist"));
+        assert!(entry.column_order.iter().any(|c| c == "title"));
+        assert!(entry.column_order.iter().any(|c| c == "date"));
+    }
 
     #[test]
     fn load_or_default_migrates_legacy_locale_dependent_table_settings() {

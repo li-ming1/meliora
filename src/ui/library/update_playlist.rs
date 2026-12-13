@@ -153,18 +153,3 @@ impl Render for UpdatePlaylist {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn update_playlist_initial_items_contract_is_empty_on_construction() {
-        // 构造时不执行任何阻塞查询，初始传入的列表为空
-        let initial_items: Vec<Arc<Playlist>> = Vec::new();
-        assert!(
-            initial_items.is_empty(),
-            "构造初始列表必须为空以避免启动慢查询"
-        );
-    }
-}

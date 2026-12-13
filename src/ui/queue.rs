@@ -48,7 +48,7 @@ use super::{
         HasLikedState, Models, PlaybackInfo, is_song_liked, subscribe_liked_updates,
         toggle_album_like, toggle_like,
     },
-    scroll_follow::SmoothScrollFollow,
+    scroll_follow::{FollowTarget, MIN_ANIMATION_DELTA_PX, SmoothScrollFollow},
     theme::Theme,
     util::{VIEW_KEEP_AROUND, create_or_retrieve_view, reduced_motion_enabled},
 };
@@ -137,7 +137,14 @@ impl QueueSelection {
         if self.selected.contains(&index) {
             self.selected.remove(&index);
             if self.anchor == Some(index) {
-                self.anchor = self.selected.iter().copied().next();
+                // 与文件视图同口径：选离旧锚点最近的剩余项，
+                // 不能让 HashSet 的迭代序决定下一次 shift 区间起点。
+                let new_anchor = self
+                    .selected
+                    .iter()
+                    .copied()
+                    .min_by_key(|candidate| candidate.abs_diff(index));
+                self.anchor = new_anchor;
             }
         } else {
             self.selected.insert(index);
@@ -369,6 +376,23 @@ impl Render for QueueItem {
             let playing =
                 *cx.global::<PlaybackInfo>().playback_state.read(cx) != PlaybackState::Stopped;
             let is_current = playing && self.current == self.idx;
+            // 行视图缓存的是构造时的 `QueueItemData` 克隆；在线流 URL 刷新走
+            // `replace_current_path` / `replace_next_path`，不改 uid、也不发内容 epoch。
+            // 只有无 db id 的条目可能被改写；有 db id 的行路径稳定。路径按借用
+            // 使用：db 行不每帧物化 PathBuf（`track_file` 自己只做一次 Arc 拷贝）。
+            let live_path_owned = if track_id.is_some() {
+                None
+            } else {
+                let queue = cx.global::<Models>().queue.read(cx);
+                queue
+                    .data
+                    .read_recovered()
+                    .get(self.idx)
+                    .map(|item| item.get_path().to_path_buf())
+            };
+            let live_path = live_path_owned
+                .as_deref()
+                .unwrap_or_else(|| self.item.get_path().as_path());
             let image_key = track_id.map(ManagedImageKey::Track).or_else(|| {
                 #[cfg(feature = "online_sources")]
                 {
@@ -377,7 +401,7 @@ impl Render for QueueItem {
                         return Some(ManagedImageKey::HttpCover(cover));
                     }
                 }
-                Some(ManagedImageKey::track_file(self.item.get_path()))
+                Some(ManagedImageKey::track_file(live_path))
             });
             let idx = self.idx;
             // 停止态下 queue.position 是 0 哨兵/残留旧值（is_current 同款守卫），
@@ -478,27 +502,22 @@ impl Render for QueueItem {
                             },
                         )
                         .when(is_available, |div| {
-                            // 拖拽负载基底只在显示名变化（元数据加载）时重建；
+                            // 拖拽负载基底只在显示名或实时路径变化时重建；
                             // 每帧只克隆它并重新盖上实时索引与选中状态——
                             // 名称（SharedString）与路径（Arc<Path>）均为引用
                             // 计数克隆，逐帧重盖章不重新分配字节。
-                            if self
-                                .drag_base
-                                .as_ref()
-                                .is_none_or(|(name, _)| *name != track_name)
-                            {
+                            if self.drag_base.as_ref().is_none_or(|(name, base)| {
+                                *name != track_name || base.path.as_ref() != live_path
+                            }) {
                                 let base = if let Some(tid) = self.track_id {
                                     TrackDragData::from_track(
                                         tid,
                                         album_id,
-                                        self.item.get_path().to_path_buf(),
+                                        live_path,
                                         track_name.clone(),
                                     )
                                 } else {
-                                    TrackDragData::new(
-                                        self.item.get_path().to_path_buf(),
-                                        track_name.clone(),
-                                    )
+                                    TrackDragData::new(live_path, track_name.clone())
                                 };
                                 self.drag_base = Some((track_name.clone(), base));
                             }
@@ -797,9 +816,16 @@ impl Render for QueueItem {
                                     // 仅当菜单打开时快照的每个槽位仍持有相同
                                     // 内容才执行；菜单开着期间队列被改动会让
                                     // 捕获的索引失效（见上面的 `remove_snapshot`）。
-                                    if remove_snapshot.iter().all(|&(i, id, ref path)| {
-                                        queue_slot_matches(cx, i, id, path)
-                                    }) {
+                                    // 快照必须覆盖每个选中索引：`filter_map` 会静默
+                                    // 丢掉越界项，`.all()` 在快照变短时恒真，不能证明
+                                    // “每个选中槽位都仍匹配”。
+                                    let snapshot_complete =
+                                        remove_snapshot.len() == remove_indices.len();
+                                    if snapshot_complete
+                                        && remove_snapshot.iter().all(|&(i, id, ref path)| {
+                                            queue_slot_matches(cx, i, id, path)
+                                        })
+                                    {
                                         cx.global::<PlaybackInterface>()
                                             .remove_items(remove_indices.clone());
                                     } else {
@@ -1895,18 +1921,12 @@ impl Queue {
             return FollowTarget::NoScrollNeeded;
         };
 
-        if (target_scroll_top - current_scroll_top).abs() <= px(0.1) {
+        if (target_scroll_top - current_scroll_top).abs() <= px(MIN_ANIMATION_DELTA_PX) {
             FollowTarget::NoScrollNeeded
         } else {
             FollowTarget::Target(target_scroll_top)
         }
     }
-}
-
-enum FollowTarget {
-    PendingLayout,
-    NoScrollNeeded,
-    Target(Pixels),
 }
 
 /// 多选拖放的落点补偿：把 `calculate_move_target` 输出的"仅移除 source_index 后"

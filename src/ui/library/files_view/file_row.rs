@@ -41,7 +41,8 @@ use crate::ui::{
     },
     library_access::LibraryAccess,
     models::{
-        HasLikedState, PlaybackInfo, is_song_liked, subscribe_liked_updates, toggle_album_like,
+        HasLikedState, Models, PlaybackInfo, is_song_liked, subscribe_liked_updates,
+        toggle_album_like,
     },
     theme::Theme,
     util::two_column_enabled,
@@ -446,7 +447,7 @@ impl Render for FileRowItem {
                 let modifiers = ev.modifiers();
                 let ctrl = modifiers.control || modifiers.platform;
 
-                if ev.click_count() >= 2 && !is_dir {
+                if ev.click_count() >= 2 && is_audio {
                     click_files_view.update(cx, |view, cx| {
                         view.play_folder(click_path.to_path_buf(), cx);
                     });
@@ -484,56 +485,63 @@ impl Render for FileRowItem {
                 }
             });
 
-        let ctx =
-            context(context_id)
-                .w_full()
-                .with(row_content)
-                .menu_on_open(move |_window, cx| {
-                    let menu = if let Some((audio_items, track_ids)) =
-                        batch_items.clone().filter(|(items, _)| !items.is_empty())
-                    {
-                        Self::render_batch_menu(&audio_items, &track_ids, cx)
-                    } else if let Some(track_id) = menu_track_id {
-                        // 完整的曲目行 + 可用性 stat 在这里惰性加载（每次打开菜单一次 DB
-                        // 查询 + 一次 stat），而不是构造时每行一次。
-                        let is_file_available = is_track_path_available(&path_for_menu);
-
-                        if let Ok(track) = cx.get_track_by_id(track_id) {
-                            let play_from_here = Rc::new({
-                                let files_view = files_view_for_menu.clone();
-                                let path = path_for_menu.clone();
-                                move |cx: &mut App, _: &Track| {
-                                    files_view.update(cx, |view, cx| {
-                                        view.play_folder(path.to_path_buf(), cx);
-                                    });
-                                }
-                            });
-
-                            TrackContextMenu::new(
-                                Rc::new((*track).clone()),
-                                is_file_available,
-                                is_liked,
-                                TrackContextMenuContext {
-                                    show_go_to_album: track.album_id.is_some(),
-                                    show_go_to_artist: true,
-                                    play_from_here: Some(play_from_here),
-                                },
-                                None,
-                            )
-                            .into_any_element()
-                        } else {
-                            FileContextMenu::new(
-                                path_for_menu.clone(),
-                                is_dir,
-                                is_audio,
-                                is_file_available,
-                                files_view_for_menu.clone(),
-                            )
-                            .into_any_element()
+        let ctx = context(context_id)
+            .w_full()
+            .with(row_content)
+            .menu_on_open(move |window, cx| {
+                let menu = if let Some((audio_items, track_ids)) =
+                    batch_items.clone().filter(|(items, _)| !items.is_empty())
+                {
+                    Self::render_batch_menu(&audio_items, &track_ids, cx)
+                } else if let Some(track_id) = menu_track_id {
+                    // 完整曲目只在菜单打开时取一次：构建器在打开期间的每次重绘都会
+                    // 重跑，不能在这里查 DB。窗口键控状态只在菜单打开期间被访问，
+                    // 收起后的第一帧即随帧状态释放（gpui `Frame::finish` 只把本帧
+                    // 访问过的状态带进下一帧），下一次打开自然重新取数。
+                    let track_state = window.use_keyed_state(
+                        ElementId::named_usize("fctx-track", hash_id),
+                        cx,
+                        |_, _| None::<Option<Arc<Track>>>,
+                    );
+                    let cached = track_state.read(cx).clone();
+                    let track = match cached {
+                        Some(track) => track,
+                        None => {
+                            let fetched = cx.get_track_by_id(track_id).ok();
+                            track_state.update(cx, |slot, _| *slot = Some(fetched.clone()));
+                            fetched
                         }
-                    } else {
-                        let is_file_available = is_track_path_available(&path_for_menu);
+                    };
+                    let is_file_available =
+                        match cx.global::<Models>().available_tracks.read(cx).as_ref() {
+                            Some(set) => set.contains(&track_id),
+                            None => is_track_path_available(&path_for_menu),
+                        };
 
+                    if let Some(track) = track {
+                        let play_from_here = Rc::new({
+                            let files_view = files_view_for_menu.clone();
+                            let path = path_for_menu.clone();
+                            move |cx: &mut App, _: &Track| {
+                                files_view.update(cx, |view, cx| {
+                                    view.play_folder(path.to_path_buf(), cx);
+                                });
+                            }
+                        });
+
+                        TrackContextMenu::new(
+                            Rc::new((*track).clone()),
+                            is_file_available,
+                            is_liked,
+                            TrackContextMenuContext {
+                                show_go_to_album: track.album_id.is_some(),
+                                show_go_to_artist: true,
+                                play_from_here: Some(play_from_here),
+                            },
+                            None,
+                        )
+                        .into_any_element()
+                    } else {
                         FileContextMenu::new(
                             path_for_menu.clone(),
                             is_dir,
@@ -542,10 +550,22 @@ impl Render for FileRowItem {
                             files_view_for_menu.clone(),
                         )
                         .into_any_element()
-                    };
+                    }
+                } else {
+                    let is_file_available = is_track_path_available(&path_for_menu);
 
-                    elevated_menu_element(cx, menu)
-                });
+                    FileContextMenu::new(
+                        path_for_menu.clone(),
+                        is_dir,
+                        is_audio,
+                        is_file_available,
+                        files_view_for_menu.clone(),
+                    )
+                    .into_any_element()
+                };
+
+                elevated_menu_element(cx, menu)
+            });
 
         div().w_full().child(ctx).into_any_element()
     }

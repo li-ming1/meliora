@@ -20,7 +20,7 @@ use crate::ui::{
         scrollbar::{ScrollableHandle, floating_scrollbar},
     },
     models::{CurrentTrack, Models, PlaybackInfo},
-    scroll_follow::{SmoothScrollFollow, ease_out_cubic},
+    scroll_follow::{FollowTarget, MIN_ANIMATION_DELTA_PX, SmoothScrollFollow, ease_out_cubic},
     theme::Theme,
     util::{extract_accent, reduced_motion_enabled},
 };
@@ -224,8 +224,7 @@ impl Lyrics {
                 // 重新显示时由下一次 render 的动画调度接管。
                 let visible = *cx.global::<Models>().show_lyrics.read(cx);
                 if let Some(parsed) = &this.parsed {
-                    let idx = parsed.partition_point(|l| l.time_ms <= pos_ms);
-                    let new_line = if idx == 0 { None } else { Some(idx - 1) };
+                    let new_line = active_line(parsed, pos_ms);
                     if new_line != this.last_active_line {
                         // 某行停用后一旦滚出过绘带，它在列表 SumTree 里会保留
                         // 最后一次测量到的高度；重新测量它，总高度（以及滚动条）
@@ -402,6 +401,11 @@ impl Lyrics {
     fn reset_track_state(&mut self) {
         self.last_active_line = None;
         self.position_ms = 0;
+        // 必须同步丢掉上一首的解析结果：在线加载可能耗时数秒，否则这段时间
+        // 面板/沉浸页会继续绘制并高亮上一首歌词（注释承诺的“同步清空”）。
+        self.parsed = None;
+        self.content = None;
+        self.parsed_generation = self.parsed_generation.wrapping_add(1);
         self.follow_pending = false;
         self.scroll_follow.cancel();
         self.last_user_interaction_at = None;
@@ -466,8 +470,7 @@ impl Lyrics {
                 .as_deref()
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            let index = parsed.partition_point(|line| line.time_ms <= position_ms);
-            let active = index.checked_sub(1);
+            let active = lrc::active_line(parsed, position_ms);
             self.last_active_line = active;
             self.follow_pending = active.is_some();
             let reduced_motion = reduced_motion_enabled(cx);
@@ -691,6 +694,7 @@ impl Lyrics {
                 .is_some()
             {
                 self.reset_track_state();
+                cx.notify();
                 self.fetch_online_lyrics(path, cx);
                 return;
             }
@@ -700,6 +704,7 @@ impl Lyrics {
         // sidecar/DB——原来的同步路径每次切歌都要在 UI 线程上做一趟文件读加
         // 两次 DB 查询。
         self.reset_track_state();
+        cx.notify();
         self.last_user_interaction_at = None;
         self.load_generation += 1;
         let generation = self.load_generation;
@@ -1170,7 +1175,7 @@ impl Lyrics {
             .max(px(0.0))
             .min(max_scroll_top);
 
-        if (target_scroll_top - current_scroll_top).abs() <= px(0.1) {
+        if (target_scroll_top - current_scroll_top).abs() <= px(MIN_ANIMATION_DELTA_PX) {
             FollowTarget::NoScrollNeeded
         } else {
             FollowTarget::Target(target_scroll_top)
@@ -1291,17 +1296,16 @@ impl Lyrics {
     }
 }
 
-enum FollowTarget {
-    PendingLayout,
-    NoScrollNeeded,
-    Target(Pixels),
-}
-
 /// 统一歌词解析：先按 LRC，再按 KRC 明文；无时间行返回 `None`。
 pub(crate) fn parse_lyrics(content: &str) -> Option<Vec<LrcLine>> {
     let mut lines = parse_lrc(content).or_else(|| krc::parse_krc(content))?;
     lrc::interpolate_missing_words(&mut lines);
     Some(lines)
+}
+
+/// 当前活动行（跳过 LRC 空行占位）。见 `lrc::active_line`。
+pub(crate) fn active_line(lines: &[LrcLine], pos_ms: u64) -> Option<usize> {
+    lrc::active_line(lines, pos_ms)
 }
 
 fn lerp(start: f32, end: f32, progress: f32) -> f32 {

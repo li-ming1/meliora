@@ -1044,7 +1044,11 @@ impl Render for ArtistDetailView {
                                                         )
                                                     };
                                                     let center = range.start + range.len() / 2;
-                                                    prune_views(&views, &counter, center, cx);
+                                                    // `0..1` 是 uniform_list 的模板测量，不是可见窗口；
+                                                    // 按它 prune 会把 render_counter 钉在 0，后续下方行永不驱逐。
+                                                    if range.start != 0 || range.end != 1 {
+                                                        prune_views(&views, &counter, center, cx);
+                                                    }
                                                     range
                                                         .map(|idx| {
                                                             let item = create_or_retrieve_view(
@@ -1098,7 +1102,10 @@ impl Render for ArtistDetailView {
                                                         )
                                                     };
                                                     let center = range.start + range.len() / 2;
-                                                    prune_views(&views, &counter, center, cx);
+                                                    // 同上：跳过 uniform_list 的 0..1 模板测量。
+                                                    if range.start != 0 || range.end != 1 {
+                                                        prune_views(&views, &counter, center, cx);
+                                                    }
                                                     range
                                                         .map(|idx| {
                                                             let item = create_or_retrieve_view(

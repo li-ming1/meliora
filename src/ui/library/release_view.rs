@@ -37,7 +37,7 @@ use crate::ui::{
         LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, is_track_available_snapshot,
         toggle_album_like,
     },
-    scroll_follow::SmoothScrollFollow,
+    scroll_follow::{FollowTarget, MIN_ANIMATION_DELTA_PX, SmoothScrollFollow},
     theme::Theme,
     util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
@@ -865,19 +865,12 @@ impl ReleaseView {
         let target_scroll_top = (-raw_offset_y).max(px(0.0)).min(max_scroll_top);
         let current_scroll_top = -self.scroll_handle.offset().y;
 
-        if (target_scroll_top - current_scroll_top).abs() <= px(0.1) {
+        if (target_scroll_top - current_scroll_top).abs() <= px(MIN_ANIMATION_DELTA_PX) {
             FollowTarget::NoScrollNeeded
         } else {
             FollowTarget::Target(target_scroll_top)
         }
     }
-}
-
-#[derive(Clone, Copy)]
-enum FollowTarget {
-    PendingLayout,
-    NoScrollNeeded,
-    Target(Pixels),
 }
 
 impl Render for ReleaseView {

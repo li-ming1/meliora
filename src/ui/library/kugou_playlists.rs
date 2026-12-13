@@ -29,7 +29,11 @@ use crate::ui::{
         textbox::Textbox,
     },
     kugou::{KugouPlaylistInfo, KugouTrackInfo, parse_playlists, parse_tracks},
-    library::{kugou_view_common, view_header::view_header},
+    library::{
+        kugou_view_common,
+        kugou_view_common::{TracksState, load_failed_message},
+        view_header::view_header,
+    },
     online_common::{
         CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
         page_scroll_container, store_root,
@@ -86,12 +90,6 @@ impl PlaylistsState {
             _ => None,
         }
     }
-}
-
-enum TracksState {
-    Idle,
-    Loading,
-    Failed(SharedString),
 }
 
 /// 导入管线的结果，在 Tokio 运行时上产生，回到主线程才映射为 UI 状态
@@ -370,10 +368,7 @@ impl KugouPlaylistsView {
                         let response = client
                             .playlist_tracks(listid, total_pages, TRACKS_PER_PAGE)
                             .await?;
-                        crate::ui::kugou::require_tracks_payload(&response.body)?;
-                        let mut page_tracks = parse_tracks(&response.body, "/data/info");
-                        page_tracks.reverse();
-                        let page_tracks: Vec<_> = page_tracks.into_iter().map(Arc::new).collect();
+                        let page_tracks = parse_track_page(&response.body)?;
                         Ok::<_, kugou::KugouError>((page_tracks, total_pages))
                     } else {
                         let probe = client.playlist_tracks(listid, 1, TRACKS_PER_PAGE).await?;
@@ -391,10 +386,7 @@ impl KugouPlaylistsView {
                                 .playlist_tracks(listid, total_pages, TRACKS_PER_PAGE)
                                 .await?
                         };
-                        crate::ui::kugou::require_tracks_payload(&response.body)?;
-                        let mut page_tracks = parse_tracks(&response.body, "/data/info");
-                        page_tracks.reverse();
-                        let page_tracks: Vec<_> = page_tracks.into_iter().map(Arc::new).collect();
+                        let page_tracks = parse_track_page(&response.body)?;
                         Ok((page_tracks, total_pages))
                     }
                 })
@@ -449,9 +441,7 @@ impl KugouPlaylistsView {
                     let response = client
                         .playlist_tracks(listid, page, TRACKS_PER_PAGE)
                         .await?;
-                    let mut page_tracks = parse_tracks(&response.body, "/data/info");
-                    page_tracks.reverse();
-                    let page_tracks: Vec<_> = page_tracks.into_iter().map(Arc::new).collect();
+                    let page_tracks = parse_track_page(&response.body)?;
                     Ok::<_, kugou::KugouError>(page_tracks)
                 })
                 .await;
@@ -515,7 +505,7 @@ impl KugouPlaylistsView {
         }
     }
 
-    /// 带点击去重的乐观赞/取消赞；请求没落地时结果监视器把快照回滚。
+    /// 带点击去重的乐观赞/取消赞；请求失败时结果回调把快照回滚。
     /// 对齐 `KugouRanksView::toggle_like`，外加「我喜欢的」歌单（listid 2）
     /// 需要的 `unliked` 集合。
     fn toggle_like(&mut self, track: &KugouTrackInfo, cx: &mut Context<Self>) {
@@ -525,53 +515,43 @@ impl KugouPlaylistsView {
             return;
         }
         let want_liked = !self.is_track_liked(&hash);
-        // 供回滚监视器使用的快照
+        // 供失败回滚使用的快照
         let was_liked = self.liked.contains(&hash);
         let was_unliked = self.unliked.contains(&hash);
         if want_liked {
             self.unliked.remove(&hash);
             self.liked.insert(hash.clone());
-            crate::ui::kugou::like_track(cx, track);
         } else {
             self.unliked.insert(hash.clone());
             self.liked.remove(&hash);
-            crate::ui::kugou::unlike_track(cx, track);
         }
         cx.notify();
-        self.watch_like_outcome(hash, want_liked, was_liked, was_unliked, cx);
-    }
 
-    /// 共享的赞/取消赞辅助函数成功时翻转进程级已点赞集合、失败时原样不动，
-    /// 因此结果可由 `crate::ui::kugou::liked_set_contains` 观测。监视它
-    /// （有界），请求未落地时把 `liked`/`unliked` 的乐观更新回滚到点击前快照。
-    fn watch_like_outcome(
-        &mut self,
-        hash: String,
-        want_liked: bool,
-        was_liked: bool,
-        was_unliked: bool,
-        cx: &mut Context<Self>,
-    ) {
-        kugou_view_common::spawn_like_watcher(
-            cx,
-            hash,
-            want_liked,
-            |view, hash| {
-                view.like_in_flight.remove(hash);
-            },
-            move |view, hash| {
-                if was_liked {
-                    view.liked.insert(hash.to_string());
-                } else {
-                    view.liked.remove(hash);
+        // 结果回调是唯一的回滚机制：失败立即还原两个集合的乐观更新。
+        let entity = cx.weak_entity();
+        let on_result = move |liked: bool, cx: &mut App| {
+            let _ = entity.update(cx, |view, cx| {
+                view.like_in_flight.remove(&hash);
+                if !liked {
+                    if was_liked {
+                        view.liked.insert(hash.clone());
+                    } else {
+                        view.liked.remove(&hash);
+                    }
+                    if was_unliked {
+                        view.unliked.insert(hash.clone());
+                    } else {
+                        view.unliked.remove(&hash);
+                    }
+                    cx.notify();
                 }
-                if was_unliked {
-                    view.unliked.insert(hash.to_string());
-                } else {
-                    view.unliked.remove(hash);
-                }
-            },
-        );
+            });
+        };
+        if want_liked {
+            crate::ui::kugou::like_track_with_result(cx, track, on_result);
+        } else {
+            crate::ui::kugou::unlike_track_with_result(cx, track, on_result);
+        }
     }
 
     // ---- 外部歌单导入（网易云 / QQ → 酷狗）----
@@ -745,7 +725,12 @@ impl KugouPlaylistsView {
                 .subtitle(format!(
                     "{} • {}",
                     selected.name,
-                    kugou_track_count(self.tracks.len() as i64)
+                    // 列表接口带回的曲目总数；首屏只取最后一页，不能用已加载行数冒充总数。
+                    kugou_track_count(if selected.count > 0 {
+                        selected.count
+                    } else {
+                        self.tracks.len() as i64
+                    })
                 ))
         } else {
             header.right(
@@ -847,19 +832,23 @@ impl KugouPlaylistsView {
     }
 }
 
-fn load_failed_message(err: &impl std::fmt::Display) -> SharedString {
-    tr!(
-        "KUGOU_LOAD_FAILED",
-        "Request failed: {{err}}",
-        err = err.to_string()
-    )
-    .to_string()
-    .into()
-}
-
 /// `count` 条曲目按每页 `TRACKS_PER_PAGE` 算出的 1 基总页数。
 fn page_count(count: i64) -> i64 {
     (count + TRACKS_PER_PAGE - 1) / TRACKS_PER_PAGE
+}
+
+/// 解析一页歌单曲目：先过载荷变形哨兵（契约 5：`/data/info` 缺失是取数失败，
+/// 不是空列表），再按界面顺序反转。v4 端点按最新优先返回（fsort 降序），
+/// 界面按最旧优先显示——首批从最后一页取回后反转，`load_more_tracks` 再从
+/// 那里往回走。三个调用点（首屏两分支 + 分页）必须共用这一份，否则哨兵或
+/// 反转漏一处就是静默的错序/空列表。
+fn parse_track_page(
+    body: &serde_json::Value,
+) -> Result<Vec<Arc<KugouTrackInfo>>, kugou::KugouError> {
+    crate::ui::kugou::require_tracks_payload(body)?;
+    let mut tracks = parse_tracks(body, "/data/info");
+    tracks.reverse();
+    Ok(tracks.into_iter().map(Arc::new).collect())
 }
 
 /// 本地化的「{count} 首曲目」标签。复数字符串只在这一处定义，

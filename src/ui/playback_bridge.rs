@@ -216,9 +216,13 @@ fn record_and_flush<T>(
 
 /// 只在值真的不同时才把 `value` 写进实体并通知：拖动滑块期间的回声事件否则
 /// 会让源控件每 tick 重渲染一次。
+fn should_write<T: PartialEq>(current: &T, next: &T) -> bool {
+    current != next
+}
+
 fn update_if_changed<T: PartialEq + 'static>(entity: &Entity<T>, cx: &mut AsyncApp, value: T) {
     entity.update(cx, |m, cx| {
-        if *m != value {
+        if should_write(m, &value) {
             *m = value;
             cx.notify();
         }
@@ -227,7 +231,7 @@ fn update_if_changed<T: PartialEq + 'static>(entity: &Entity<T>, cx: &mut AsyncA
 
 #[cfg(test)]
 mod tests {
-    use super::drain_backlog;
+    use super::{drain_backlog, should_write};
     use meliora_playback::{events::PlaybackEvent, thread::PlaybackState};
     use std::path::PathBuf;
 
@@ -282,27 +286,10 @@ mod tests {
     }
 
     #[test]
-    fn update_if_changed_skips_identical_values_guard() {
-        use std::cell::Cell;
-        // 纯逻辑相等守卫验证：同一个值在有守卫的情况下只触发一次真实写变更
-        let current = Cell::new(100u64);
-        let write_count = Cell::new(0usize);
-
-        let test_update = |new_val: u64| {
-            if current.get() != new_val {
-                current.set(new_val);
-                write_count.set(write_count.get() + 1);
-            }
-        };
-
-        test_update(100); // 相同值，守卫拦截
-        test_update(100); // 相同值，守卫拦截
-        assert_eq!(write_count.get(), 0, "等值更新不得触发写操作与 notify");
-
-        test_update(101); // 变动值，放行
-        assert_eq!(write_count.get(), 1);
-
-        test_update(101); // 相同值，守卫拦截
-        assert_eq!(write_count.get(), 1);
+    fn should_write_only_for_changed_values() {
+        assert!(!should_write(&100u64, &100));
+        assert!(should_write(&100u64, &101));
+        assert!(!should_write(&String::from("a"), &String::from("a")));
+        assert!(should_write(&String::from("a"), &String::from("b")));
     }
 }

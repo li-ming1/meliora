@@ -130,7 +130,9 @@ impl KugouSettings {
                         if this.profile_retries <= PROFILE_FETCH_RETRY_CAP {
                             let delay = PROFILE_FETCH_RETRY_DELAY;
                             cx.spawn(async move |this, cx| {
-                                tokio::time::sleep(delay).await;
+                                // gpui 执行器没有 tokio reactor；这里必须用 gpui 计时器
+                                // （same idiom as online_common::spawn_login）。
+                                cx.background_executor().timer(delay).await;
                                 this.update(cx, |this, cx| {
                                     if this.profile_failed && kugou::shared_client().logged_in() {
                                         this.fetch_profile(cx);

@@ -4,14 +4,14 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::{LazyLock, OnceLock, RwLock},
+    sync::{LazyLock, Mutex, OnceLock, RwLock},
     time::Duration,
 };
 
 use cntp_i18n::tr;
 
 use crate::ui::kugou::KugouTrackInfo;
-use meliora_core::sync::RecoveredRwLock;
+use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 use meliora_core::{
     kugou::KugouClient,
     media::{
@@ -33,6 +33,24 @@ static PENDING_DOWNLOADS: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
 
 fn pending_downloads() -> &'static RwLock<HashSet<String>> {
     PENDING_DOWNLOADS.get_or_init(|| RwLock::new(HashSet::new()))
+}
+
+/// 已由本进程某次下载选中的目标路径。`unique_stem` 在元数据检查之后、
+/// 开始写盘之前抢占它；并发下载随后会看到占用并顺延到 ` (2)`，
+/// 不再出现两个不同 hash、同 artist-title 的曲目选中同一目标互相覆盖。
+static RESERVED_DOWNLOAD_TARGETS: LazyLock<Mutex<HashSet<PathBuf>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct DownloadReservation {
+    path: PathBuf,
+}
+
+impl Drop for DownloadReservation {
+    fn drop(&mut self) {
+        RESERVED_DOWNLOAD_TARGETS
+            .lock_recovered()
+            .remove(&self.path);
+    }
 }
 
 /// 与签名客户端相同的 Android user agent；用 reqwest 默认 UA 时 CDN 返回 403。
@@ -101,32 +119,43 @@ async fn unique_stem(
     stem: &str,
     ext: &str,
     expected_size: Option<u64>,
-) -> (String, bool) {
+) -> (String, bool, Option<DownloadReservation>) {
     let mut candidate = stem.to_string();
     let mut index = 2u32;
     loop {
         let path = dir.join(format!("{candidate}.{ext}"));
-        let Ok(meta) = tokio::fs::metadata(&path).await else {
-            return (candidate, false);
-        };
-        let already_present = match expected_size {
-            Some(expected) => {
-                let tolerance = expected as f64 * 0.01;
-                (meta.len() as f64 - expected as f64).abs() <= tolerance
+        match tokio::fs::metadata(&path).await {
+            Ok(meta) => {
+                let already_present = match expected_size {
+                    Some(expected) => {
+                        let tolerance = expected as f64 * 0.01;
+                        (meta.len() as f64 - expected as f64).abs() <= tolerance
+                    }
+                    // 魔数在文件头，尾部截断必过——补一道与下载路径同款的最小体积
+                    // 下限（<1KB 不可能是有效音频），把"截断产物被判已下载"的窗口压
+                    // 到 >1KB 的尾部截断（无声明体积 + 连接关闭定界的残余暴露面，
+                    // 第四轮 H-2）。
+                    None => {
+                        meta.len() >= 1024
+                            && read_audio_head(&path)
+                                .await
+                                .is_some_and(|head| audio_magic_matches(ext, head))
+                    }
+                };
+                if already_present {
+                    return (candidate, true, None);
+                }
             }
-            // 魔数在文件头，尾部截断必过——补一道与下载路径同款的最小体积
-            // 下限（<1KB 不可能是有效音频），把"截断产物被判已下载"的窗口压
-            // 到 >1KB 的尾部截断（无声明体积 + 连接关闭定界的残余暴露面，
-            // 第四轮 H-2）。
-            None => {
-                meta.len() >= 1024
-                    && read_audio_head(&path)
-                        .await
-                        .is_some_and(|head| audio_magic_matches(ext, head))
+            Err(_) => {
+                // 在开始下载前先抢占目标名。这里没有 await，抢到即返回，
+                // 不会出现“已插入集合但任务在返回前被取消”的泄漏窗口。
+                if RESERVED_DOWNLOAD_TARGETS
+                    .lock_recovered()
+                    .insert(path.clone())
+                {
+                    return (candidate, false, Some(DownloadReservation { path }));
+                }
             }
-        };
-        if already_present {
-            return (candidate, true);
         }
         candidate = format!("{stem} ({index})");
         index += 1;
@@ -239,7 +268,8 @@ pub async fn download_track(
         .map_err(|err| format!("create download dir: {err}"))?;
 
     // 同名文件已存在且体积/魔数合规 = 之前已下载过：幂等跳过，不重下也不覆盖。
-    let (stem, already_downloaded) = unique_stem(dir, &stem_base, ext, expected_size).await;
+    let (stem, already_downloaded, _reservation) =
+        unique_stem(dir, &stem_base, ext, expected_size).await;
     let audio_path = dir.join(format!("{stem}.{ext}"));
     if already_downloaded {
         tracing::info!(

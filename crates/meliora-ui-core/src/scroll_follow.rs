@@ -5,14 +5,27 @@ use std::time::{Duration, Instant};
 
 use crate::components::scrollbar::ScrollableHandle;
 
-/// 低于这个像素数的位移肉眼不可见，不为它起动画。
-const MIN_ANIMATION_DELTA_PX: f32 = 0.1;
+/// 低于这个像素数的位移肉眼不可见：跟随器不为它起动画，跟随决策（三处
+/// `compute_follow_target`）也把它当作「已在目标位置」。
+pub const MIN_ANIMATION_DELTA_PX: f32 = 0.1;
 
 /// 一段在飞动画：在跟随器时长内从 `start_scroll_top` 缓动到 `target_scroll_top`。
 struct ScrollAnimation {
     start_scroll_top: Pixels,
     target_scroll_top: Pixels,
     started_at: Instant,
+}
+
+/// 跟随滚动的下一步：队列 / 歌词 / 专辑详情三个视图的 `compute_follow_target`
+/// 共用同一判定类型（三处曾各写一份同名同形私有枚举）。
+#[derive(Clone, Copy)]
+pub enum FollowTarget {
+    /// 视口尚未布局或目标行尚未测量：先 reveal 粗定位，下一帧再精确落位。
+    PendingLayout,
+    /// 已在目标位置（差值低于无感阈值）：停止跟随。
+    NoScrollNeeded,
+    /// 目标滚动位置。
+    Target(Pixels),
 }
 
 /// 在固定时长内把滚动句柄缓动到目标偏移。

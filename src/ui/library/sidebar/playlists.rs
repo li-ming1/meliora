@@ -208,6 +208,8 @@ impl PlaylistList {
 
     fn close_popover(&mut self, cx: &mut Context<Self>) {
         self.popover_open = false;
+        // 取消/点外关闭也要清空输入，重开时不带上次半截歌单名。
+        self.new_playlist_input.update(cx, |tb, cx| tb.reset(cx));
         cx.notify();
     }
 

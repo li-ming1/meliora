@@ -24,7 +24,9 @@ use crate::ui::{
         scrollbar::floating_scrollbar,
     },
     kugou::{KugouRank, KugouTrackInfo, parse_rank_tracks, parse_ranks, parse_recommend_tracks},
-    library::{EscapeBack, kugou_view_common, view_header::view_header},
+    library::{
+        EscapeBack, kugou_view_common, kugou_view_common::TracksState, view_header::view_header,
+    },
     models::PlaybackInfo,
     online_common::{
         CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
@@ -71,12 +73,6 @@ const GRID_COLS: usize = 5;
 use crate::ui::online_track_row::RANK_CARD_W as GRID_CARD_W;
 const GRID_GAP: f32 = 18.0;
 const GRID_ROW_H: f32 = 180.0;
-
-enum TracksState {
-    Idle,
-    Loading,
-    Failed(SharedString),
-}
 
 enum RecommendState {
     Idle,
@@ -187,6 +183,7 @@ impl KugouRanksView {
         self.liked.clear();
         self.like_in_flight.clear();
         self.recommend = RecommendState::Idle;
+        self.stage_focus_index = 0;
         self.ranks_generation += 1;
         self.recommend_generation += 1;
         self.load_ranks(cx);
@@ -231,8 +228,12 @@ impl KugouRanksView {
                                 RanksState::Ready(ranks)
                             }
                         }
-                        Ok(Err(err)) => RanksState::Failed(err.to_string().into()),
-                        Err(err) => RanksState::Failed(err.to_string().into()),
+                        Ok(Err(err)) => {
+                            RanksState::Failed(kugou_view_common::load_failed_message(&err))
+                        }
+                        Err(err) => {
+                            RanksState::Failed(kugou_view_common::load_failed_message(&err))
+                        }
                     };
                     cx.notify();
                 })
@@ -248,6 +249,7 @@ impl KugouRanksView {
         self.tab = tab;
         self.scroll_handle = ScrollHandle::new();
         self.tracks_scroll_handle = UniformListScrollHandle::new();
+        self.stage_focus_index = 0;
         if tab == Tab::DailyRecommend && matches!(self.recommend, RecommendState::Idle) {
             self.load_recommend(cx);
         }
@@ -257,6 +259,7 @@ impl KugouRanksView {
     fn load_recommend(&mut self, cx: &mut Context<Self>) {
         if let Some(tracks) = cached_root(&CACHED_RECOMMEND) {
             self.recommend = RecommendState::Ready(tracks);
+            self.stage_focus_index = 0;
             cx.notify();
             return;
         }
@@ -293,11 +296,16 @@ impl KugouRanksView {
                                 )
                             } else {
                                 store_root(&CACHED_RECOMMEND, tracks.clone());
+                                this.stage_focus_index = 0;
                                 RecommendState::Ready(tracks)
                             }
                         }
-                        Ok(Err(err)) => RecommendState::Failed(err.to_string().into()),
-                        Err(err) => RecommendState::Failed(err.to_string().into()),
+                        Ok(Err(err)) => {
+                            RecommendState::Failed(kugou_view_common::load_failed_message(&err))
+                        }
+                        Err(err) => {
+                            RecommendState::Failed(kugou_view_common::load_failed_message(&err))
+                        }
                     };
                     cx.notify();
                 })
@@ -369,11 +377,13 @@ impl KugouRanksView {
                         }
                         Ok(Ok(_)) => {}
                         Ok(Err(err)) if still_current => {
-                            this.tracks_state = TracksState::Failed(err.to_string().into());
+                            this.tracks_state =
+                                TracksState::Failed(kugou_view_common::load_failed_message(&err));
                         }
                         Ok(Err(_)) => {}
                         Err(err) if still_current => {
-                            this.tracks_state = TracksState::Failed(err.to_string().into());
+                            this.tracks_state =
+                                TracksState::Failed(kugou_view_common::load_failed_message(&err));
                         }
                         Err(_) => {}
                     }
@@ -415,45 +425,37 @@ impl KugouRanksView {
             return;
         }
         let want_liked = !self.is_liked(&hash);
-        // 供回滚监视器使用的快照
+        // 供失败回滚使用的快照
         let was_liked = self.liked.contains(&hash);
         // 乐观更新
         if want_liked {
             self.liked.insert(hash.clone());
-            crate::ui::kugou::like_track(cx, track);
         } else {
             self.liked.remove(&hash);
-            crate::ui::kugou::unlike_track(cx, track);
         }
         cx.notify();
-        self.watch_like_outcome(hash, want_liked, was_liked, cx);
-    }
 
-    /// 共享的赞/取消赞辅助函数成功时翻转进程级已点赞集合、失败时原样不动，
-    /// 因此结果可由 `crate::ui::kugou::liked_set_contains` 观测。监视它（有界），
-    /// 请求未落地时回滚乐观的本地更新，于是失败的点赞不会留下错误的星标。
-    fn watch_like_outcome(
-        &mut self,
-        hash: String,
-        want_liked: bool,
-        was_liked: bool,
-        cx: &mut Context<Self>,
-    ) {
-        kugou_view_common::spawn_like_watcher(
-            cx,
-            hash,
-            want_liked,
-            |view, hash| {
-                view.like_in_flight.remove(hash);
-            },
-            move |view, hash| {
-                if was_liked {
-                    view.liked.insert(hash.to_string());
-                } else {
-                    view.liked.remove(hash);
+        // 结果回调是唯一的回滚机制：失败立即还原乐观更新。此前轮询全局
+        // liked-set，失败要等满 30s，且集合本就匹配时还会把它误判成成功。
+        let entity = cx.weak_entity();
+        let on_result = move |liked: bool, cx: &mut App| {
+            let _ = entity.update(cx, |view, cx| {
+                view.like_in_flight.remove(&hash);
+                if !liked {
+                    if was_liked {
+                        view.liked.insert(hash.clone());
+                    } else {
+                        view.liked.remove(&hash);
+                    }
+                    cx.notify();
                 }
-            },
-        );
+            });
+        };
+        if want_liked {
+            crate::ui::kugou::like_track_with_result(cx, track, on_result);
+        } else {
+            crate::ui::kugou::unlike_track_with_result(cx, track, on_result);
+        }
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -855,7 +857,8 @@ impl KugouRanksView {
                         this.stage_focus_index = (this.stage_focus_index + 1)
                             .min(this.visible_tracks().len().saturating_sub(1));
                     } else {
-                        this.stage_focus_index = this.stage_focus_index.saturating_sub(1);
+                        let last = this.visible_tracks().len().saturating_sub(1);
+                        this.stage_focus_index = this.stage_focus_index.min(last).saturating_sub(1);
                     }
                     cx.notify();
                 }
@@ -926,8 +929,9 @@ impl KugouRanksView {
                                     .text_color(theme.text)
                                     .child("‹")
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        let last = this.visible_tracks().len().saturating_sub(1);
                                         this.stage_focus_index =
-                                            this.stage_focus_index.saturating_sub(1);
+                                            this.stage_focus_index.min(last).saturating_sub(1);
                                         cx.notify();
                                     })),
                             )
@@ -1017,6 +1021,10 @@ impl KugouRanksView {
 impl Render for KugouRanksView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scroll_handle = self.scroll_handle.clone();
+        // 分页失败时 footer 要显示错误与重试；先持有 owned theme/label，
+        // 避免借用跨越后面的 `&mut cx`。
+        let theme = cx.global::<Theme>().clone();
+        let retry_label = tr!("KUGOU_RETRY");
 
         // 对齐 kugou_playlists：曲目列表在屏时它本身就是滚动容器，并整体替换页面级
         // 滚动器，所以无论翻了多少页，累计的行都保持虚拟化。
@@ -1059,32 +1067,59 @@ impl Render for KugouRanksView {
                 root = root.child(self.render_stage_carousel(&tracks, cx));
             } else {
                 let has_more_tracks = self.selected.is_some() && self.has_more_tracks;
-                let tracks_scroll_handle = self.tracks_scroll_handle.clone();
-                let title = self.selected.as_ref().map(|rank| rank.name.clone());
+                let visible_len = self.visible_tracks().len();
+                if visible_len == 0 && !has_more_tracks {
+                    root = root.child(muted_line(
+                        tr!("KUGOU_NO_TRACKS", "No tracks found"),
+                        &theme,
+                    ));
+                } else {
+                    let tracks_scroll_handle = self.tracks_scroll_handle.clone();
+                    let title = self.selected.as_ref().map(|rank| rank.name.clone());
 
-                root = root.child(online_list_container(
-                    cx,
-                    "kugou-ranks-tracks-container",
-                    "kugou-rank-tracks",
-                    "kugou-ranks-tracks-scrollbar",
-                    &tracks_scroll_handle,
-                    kugou_view_common::ONLINE_TRACK_ROW_HEIGHT,
-                    self.visible_tracks().len(),
-                    0.0,
-                    false,
-                    title,
-                    |view| view.visible_tracks(),
-                    |view, index, track, entity, cx| {
-                        view.render_track_row(track, index, entity, cx)
-                    },
-                    has_more_tracks.then(|| LoadMoreSpec {
-                        id: "kugou-rank-load-more",
-                        label: tr!("KUGOU_LOAD_MORE").into_any_element(),
-                        on_click: Box::new(|view: &mut Self, cx: &mut Context<Self>| {
-                            view.load_more(cx)
+                    root = root.child(online_list_container(
+                        cx,
+                        "kugou-ranks-tracks-container",
+                        "kugou-rank-tracks",
+                        "kugou-ranks-tracks-scrollbar",
+                        &tracks_scroll_handle,
+                        kugou_view_common::ONLINE_TRACK_ROW_HEIGHT,
+                        visible_len,
+                        0.0,
+                        false,
+                        title,
+                        |view| view.visible_tracks(),
+                        |view, index, track, entity, cx| {
+                            view.render_track_row(track, index, entity, cx)
+                        },
+                        has_more_tracks.then(|| {
+                            let (id, label): (&'static str, AnyElement) = match &self.tracks_state {
+                                TracksState::Failed(message) => (
+                                    "kugou-rank-load-more-failed",
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .child(error_line(message.clone(), &theme))
+                                        .child(retry_label.clone().into_any_element())
+                                        .into_any_element(),
+                                ),
+                                _ => (
+                                    "kugou-rank-load-more",
+                                    tr!("KUGOU_LOAD_MORE").into_any_element(),
+                                ),
+                            };
+                            LoadMoreSpec {
+                                id,
+                                label,
+                                on_click: Box::new(|view: &mut Self, cx: &mut Context<Self>| {
+                                    view.load_more(cx)
+                                }),
+                            }
                         }),
-                    }),
-                ));
+                    ));
+                }
             }
         } else if grid_ready {
             root = root.child(self.render_ranks_grid(cx));

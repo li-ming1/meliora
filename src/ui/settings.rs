@@ -312,6 +312,13 @@ impl SettingsSection {
             Self::About(about) => about.clone().into_any_element(),
         }
     }
+
+    /// 只对持有后台刷新循环的分区（当前是 Stats）转发激活态。
+    fn set_active<C: gpui::AppContext>(&self, active: bool, cx: &mut C) {
+        if let Self::Stats(stats) = self {
+            stats.update(cx, |stats, cx| stats.set_active(active, cx));
+        }
+    }
 }
 
 struct SettingsWindow {
@@ -330,6 +337,7 @@ impl SettingsWindow {
     fn new(initial_section: SettingsSectionKind, cx: &mut App) -> gpui::Entity<Self> {
         let focus_handle = cx.focus_handle();
         let active = SettingsSection::new(initial_section, cx);
+        active.set_active(true, cx);
         let mut cache = HashMap::new();
         if initial_section.cacheable() {
             cache.insert(initial_section.index(), active.clone());
@@ -369,7 +377,9 @@ impl SettingsWindow {
         }
 
         let from = self.active.kind();
+        self.active.set_active(false, cx);
         self.active = self.cached_section(section, cx);
+        self.active.set_active(true, cx);
         SETTINGS_ACTIVE_SECTION_INDEX.store(section.index(), std::sync::atomic::Ordering::Relaxed);
         // 分页帧归因的关联锚点：30s 聚合窗若跨了切换，靠这行把每段 draw
         // 成本对回当时的分区。
