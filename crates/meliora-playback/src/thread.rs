@@ -56,6 +56,11 @@ const BACKGROUND_POSITION_BROADCAST_INTERVAL_MS: u64 = 250;
 /// 播放中连续多少个无进展周期之后跳过当前曲目。
 const MAX_NO_PROGRESS_CYCLES: u32 = 50;
 
+/// 打开失败后允许的「立刻跳曲」次数上限，超出即退回 [`MAX_NO_PROGRESS_CYCLES`]
+/// 的常规节奏。没有它，整队皆不可播（未登录 / 版权下架）叠加列表循环时，
+/// 每首 100ms 的跳曲会把提供者 API 打成每秒十几次——那正是常规节奏在防的形态。
+const MAX_FAST_SKIPS_AFTER_OPEN_FAILURE: u32 = 3;
+
 /// 设备重建退避窗内的轮询间隔：窗口 2-15 s，100 ms 轮询 = 每窗 20-150 次
 /// 重试探询，设备恢复后额外延迟 ≤100 ms（音频已死秒级，无感）。
 const DEVICE_BACKOFF_POLL_INTERVAL_MS: u64 = 100;
@@ -139,6 +144,8 @@ pub struct PlaybackThread {
     stop_after_current: bool,
     /// 播放中连续的无进展周期数；驱动退避与跳过。
     no_progress_cycles: u32,
+    /// 自上次成功打开以来连续失败的打开次数（[`MAX_FAST_SKIPS_AFTER_OPEN_FAILURE`] 的记账）。
+    consecutive_open_failures: u32,
     /// 空闲等待挂起期间从通道取出的命令，交给下一次 `command_intake`，
     /// 因此唤醒它的那条命令绝不会丢。
     pending_command: Option<PlaybackCommand>,
@@ -316,6 +323,7 @@ impl PlaybackThread {
                     duration_ms: None,
                     stop_after_current: false,
                     no_progress_cycles: 0,
+                    consecutive_open_failures: 0,
                     pending_command: None,
                     command_batch: Vec::new(),
                     #[cfg(feature = "online_sources")]
@@ -554,6 +562,7 @@ impl PlaybackThread {
                 ?err,
                 "Unable to open file: {err}"
             );
+            self.note_open_failure();
         }
     }
 
@@ -566,6 +575,23 @@ impl PlaybackThread {
                 ?err,
                 "Unable to open file: {err}"
             );
+            self.note_open_failure();
+        }
+    }
+
+    /// 打开失败已确认这一首无可播内容（提供者产不出新链 / 文件不可读），此后
+    /// 没有任何东西会自愈，只剩无进展看门狗在等——`open_with_resampler` 在报错前
+    /// 已经试过刷新重开一次。所以把计数顶到门槛前两格：下一次自增到 49 睡 50 ms，
+    /// 再下一次到 50 即跳曲——静音从常规的 50 个周期（≈2.4 s，后半段每格 50 ms）
+    /// 缩到 ≈50 ms。
+    ///
+    /// 连续失败 [`MAX_FAST_SKIPS_AFTER_OPEN_FAILURE`] 次后不再预置，退回常规节奏：
+    /// 整队不可播时让看门狗继续限速，而不是让列表循环把提供者打满。成功打开会把
+    /// 计数清零，所以只影响真·打不开的那些首。
+    fn note_open_failure(&mut self) {
+        self.consecutive_open_failures = self.consecutive_open_failures.saturating_add(1);
+        if self.consecutive_open_failures <= MAX_FAST_SKIPS_AFTER_OPEN_FAILURE {
+            self.no_progress_cycles = MAX_NO_PROGRESS_CYCLES.saturating_sub(2);
         }
     }
 
@@ -786,6 +812,7 @@ impl PlaybackThread {
         self.engine
             .set_looping(self.queue.repeat_state() == RepeatState::RepeatingOne);
 
+        self.consecutive_open_failures = 0;
         self.send_event(PlaybackEvent::SongChanged(open_path));
 
         self.duration_ms = duration;
@@ -1741,6 +1768,7 @@ mod tests {
             duration_ms: None,
             stop_after_current: false,
             no_progress_cycles: 0,
+            consecutive_open_failures: 0,
             pending_command: None,
             command_batch: Vec::new(),
             #[cfg(feature = "online_sources")]
@@ -1877,6 +1905,57 @@ mod tests {
             "device backoff must not advance the queue"
         );
         thread.engine.stop();
+    }
+
+    /// 打开失败即把无进展计数顶到门槛前两格：打不开的那一首不再耗满 50 个周期
+    /// （实测常规节奏是 ≈2.4 s 静音 + 一整轮欠载）。成功打开必须把连续失败记账清零。
+    ///
+    /// 用坏字节覆盖而不是删除文件：`QueueManager::jump` 先过路径可播性门
+    /// （`path_playable` → `exists`），删掉的文件根本走不到 `open_or_log`；
+    /// 真实世界里的打开失败是「文件在但读不出媒体」或在线流。
+    #[test]
+    fn open_failure_primes_the_skip_watchdog() {
+        register_test_media_providers();
+        let (dir, items) = wav_dir_items("hb-thread-open-fail", 3);
+        std::fs::write(dir.join("t1.wav"), b"not a wav").expect("corrupt fixture");
+        let (mut thread, _events_rx) = thread_with_queue(items);
+
+        thread.jump(0);
+        assert_eq!(thread.consecutive_open_failures, 0);
+
+        thread.jump(1);
+        assert_eq!(thread.queue.current_position(), Some(1));
+        assert_eq!(
+            thread.no_progress_cycles,
+            MAX_NO_PROGRESS_CYCLES - 2,
+            "a failed open must prime the skip watchdog"
+        );
+        assert_eq!(thread.consecutive_open_failures, 1);
+
+        // 能打开的那一首把记账清零（计数器本身由下一轮成功消费清零）。
+        thread.jump(2);
+        assert_eq!(thread.consecutive_open_failures, 0);
+    }
+
+    /// 连续失败封顶：前三首预置立刻跳，第四首起不再预置——整队不可播叠加列表
+    /// 循环时不能让提供者被每秒十几次的跳曲打满。
+    #[test]
+    fn open_failure_priming_stops_after_three_fast_skips() {
+        register_test_media_providers();
+        let (_dir, items) = wav_dir_items("hb-thread-open-fail-cap", 1);
+        let (mut thread, _events_rx) = thread_with_queue(items);
+
+        for attempt in 1..=4 {
+            thread.no_progress_cycles = 0;
+            thread.note_open_failure();
+            let expected = if attempt <= MAX_FAST_SKIPS_AFTER_OPEN_FAILURE {
+                MAX_NO_PROGRESS_CYCLES - 2
+            } else {
+                0
+            };
+            assert_eq!(thread.no_progress_cycles, expected, "attempt {attempt}");
+        }
+        assert_eq!(thread.consecutive_open_failures, 4);
     }
 
     /// 导航（jump）丢弃为旧"下一曲"布防的预备（L-prepared 爪1），且不阻塞

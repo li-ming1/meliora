@@ -1708,6 +1708,35 @@ mod tests {
         assert!(!engine.prepare_failure_cooldown_active());
     }
 
+    /// 失败报告的契约（thread 的 main_loop 只消费 succeeded == true 的报告，
+    /// 失败分支的全部状态落在这里）：按*被请求路径*记 30s 冷却（刷新重试后的
+    /// 最终路径不匹配冷却键），且不留下任何预备流——prepare_next 开工时清掉的
+    /// prepared 不会因失败被填回。
+    #[test]
+    fn failed_prepare_report_records_cooldown_without_leaving_prepared() {
+        let mut engine = idle_engine();
+        let requested = PathBuf::from("/music/next.flac");
+        let (tx, rx) = std::sync::mpsc::channel();
+        engine.prepare_rx = Some(rx);
+        engine.prepare_request = Some(requested.clone());
+        tx.send(PrepareOutcome {
+            // 刷新重试后的最终路径与被请求路径不同（签名 URL 被刷新过）。
+            path: PathBuf::from("/music/next.flac?fresh=1"),
+            result: Err("403".to_string()),
+        })
+        .expect("inject prepare outcome");
+
+        let report = engine.poll_prepared().expect("report must be emitted");
+        assert!(!report.succeeded);
+        assert_eq!(report.requested, requested);
+        assert!(engine.prepared.is_none(), "失败不得留下预备流");
+        assert!(engine.prepare_failure_cooldown_active());
+        assert!(engine.prepare_rejected(&requested));
+        assert!(!engine.prepare_rejected(Path::new("/music/next.flac?fresh=1")));
+        engine.clear_prepare_failure_cooldown();
+        assert!(!engine.prepare_rejected(&requested));
+    }
+
     #[test]
     fn route_passthrough_applies_eq() {
         let mut p = AudioPipeline::new(2, 2, 48_000, 48_000, 64, 0);
