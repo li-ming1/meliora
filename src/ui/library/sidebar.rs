@@ -34,7 +34,7 @@ use crate::ui::components::tooltip::build_tooltip;
 use meliora_core::kugou::shared_client;
 // ICON_SM 的唯二使用点在 account_pill（在线账号药丸）内。
 #[cfg(feature = "kugou")]
-use crate::ui::design::{ICON_SM, SPACE_SM, SPACE_XS};
+use crate::ui::design::ICON_SM;
 use crate::ui::{
     components::{
         icons::{DISC, USERS},
@@ -42,6 +42,7 @@ use crate::ui::{
         resizable::{ResizeEdge, resizable},
         sidebar::{SidebarItem, sidebar, sidebar_item, sidebar_separator},
     },
+    design::{SPACE_SM, SPACE_XS},
     library::{NavigationHistory, ViewSwitchMessage, sidebar::playlists::PlaylistList},
     models::Models,
     theme::Theme,
