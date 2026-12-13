@@ -127,6 +127,15 @@ fn query_value(query: &str, key: &str) -> Option<String> {
     None
 }
 
+/// 取 URL 的查询串部分（`?` 之后、`#` 之前）。`query_value` 要的是查询串本身而不是
+/// 整个 URL：把 URL 直接传进去时，第一个参数的键会带上 scheme/path，只剩后面的
+/// 裸 `id=` 兜底（那是 `bare_id_value` 的职责）。
+fn query_of(url: &str) -> &str {
+    url.split_once('?')
+        .map(|(_, rest)| rest.split('#').next().unwrap_or(rest))
+        .unwrap_or("")
+}
+
 /// 取裸 `id=NNN` 的值，其键必须正好止于 `id`：匹配位置前的字符不能是 `[A-Za-z0-9_]`（否则它是
 /// `mid=`/`tid=`/`songid=`/`userid=` 这类更长键的尾巴），且扫描要越过这些更长的键继续，
 /// 而不是返回它们的值。
@@ -177,7 +186,7 @@ fn dedupe(v: Vec<String>) -> Vec<String> {
 // ==== 网易云音乐 ====
 
 fn netease_id(url: &str) -> Option<String> {
-    if let Some(id) = query_value(url, "id") {
+    if let Some(id) = query_value(query_of(url), "id") {
         return Some(id);
     }
     if let Some(frag) = url.split('#').nth(1)
@@ -403,7 +412,7 @@ fn qq_id(url: &str) -> Option<i64> {
             return Some(id);
         }
     }
-    if let Some(v) = query_value(url, "id")
+    if let Some(v) = query_value(query_of(url), "id")
         && let Ok(id) = v.parse()
     {
         return Some(id);
@@ -639,7 +648,34 @@ pub fn render_import_default_name_for_i18n_guard() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{bare_id_value, hosted};
+    use super::{bare_id_value, hosted, netease_id, qq_id};
+
+    /// id 提取器要接住三种真实链接形态：查询串（`id` 是首参或非首参）、客户端路由
+    /// 片段里的查询串、QQ 的 `playlist/<id>` 路径。`query_value` 必须拿到查询串本身
+    /// 而不是整个 URL（否则首参形态只能靠 `bare_id_value` 兜底）。
+    #[test]
+    fn id_extractors_accept_query_fragment_and_path_forms() {
+        assert_eq!(
+            netease_id("https://music.163.com/playlist?id=123"),
+            Some("123".to_string())
+        );
+        assert_eq!(
+            netease_id("https://music.163.com/playlist?foo=1&id=456"),
+            Some("456".to_string())
+        );
+        assert_eq!(
+            netease_id("https://music.163.com/#/playlist?id=789"),
+            Some("789".to_string())
+        );
+        assert_eq!(netease_id("https://music.163.com/playlist/12"), None);
+
+        assert_eq!(
+            qq_id("https://y.qq.com/n/ryqq/playlist/12345"),
+            Some(12_345)
+        );
+        assert_eq!(qq_id("https://y.qq.com/taoge.html?id=456"), Some(456));
+        assert_eq!(qq_id("https://y.qq.com/taoge.html?mid=88"), None);
+    }
 
     #[test]
     fn bare_id_matches_exact_keys_and_skips_longer_key_tails() {
