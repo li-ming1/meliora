@@ -41,7 +41,7 @@ const WIDTH: f32 = 720.0;
 /// 常态全透明，画布加大零视觉成本——84px 时代超宽行折行的第二行会被窗
 /// 口边界硬裁（无省略号）。药丸内容自适应尺寸并居中，短行观感不变。
 const HEIGHT: f32 = 120.0;
-/// 主屏默认位置：底部居中，任务栏上方留白。
+/// 默认位置距主屏底边的留白（任务栏上方）。
 const BOTTOM_MARGIN: f32 = 108.0;
 
 /// 悬浮窗句柄 + 共享歌词实体的宿主：controls 的开关、启动恢复、主窗口
@@ -230,7 +230,7 @@ fn open_window(
             };
             // 恢复坐标钳位：副屏断开/投影切换后持久化原点可能落在所有
             // 屏幕之外——窗口不可达且无任何 UI 手段找回。与任一显示器
-            // 无交集则回退默认底部居中位。
+            // 无交集则回退默认贴右位。
             let visible = cx
                 .displays()
                 .iter()
@@ -268,7 +268,8 @@ fn open_window(
     Some(handle)
 }
 
-/// 主屏默认位置：底部居中，任务栏上方留白。
+/// 主屏默认位置：贴主屏右缘、任务栏上方留白。仅首次打开或持久化位置
+/// 不可达时使用（居中是可选的产品改法：`(width - WIDTH) / 2`）。
 fn default_bounds(cx: &App) -> Bounds<Pixels> {
     let screen = cx.primary_display().map(|d| d.bounds());
     match screen {
