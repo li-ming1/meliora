@@ -611,6 +611,9 @@ impl StatsSettings {
         }
         self.top_tab = tab;
         self.load_top(cx);
+        // pill 高亮不能等异步查询：查询失败时 load_top 不 notify，选择态会
+        // 永久停在旧 tab 上。
+        cx.notify();
     }
 
     fn switch_range(&mut self, range: TopRange, cx: &mut Context<Self>) {
@@ -619,6 +622,8 @@ impl StatsSettings {
         }
         self.top_range = range;
         self.load_top(cx);
+        // 同 switch_tab：选择态立即上屏，不依赖异步查询的完成通知。
+        cx.notify();
     }
 
     fn render_overview(&self, theme: &Theme) -> impl IntoElement {
