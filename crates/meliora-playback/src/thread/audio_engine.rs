@@ -148,13 +148,14 @@ pub struct AudioEngine {
     /// [`PREPARE_COOLDOWN`] 内跳过对同一路径的重新 spawn，于是预备窗口内的一阵
     /// 队列编辑不会每次编辑都 spawn 一整套打开。
     dropped_prepare: Option<(PathBuf, std::time::Instant)>,
-    /// 上一次后台预备失败的路径，连同失败时刻：`prepare_next` 在
-    /// [`PREPARE_FAILURE_COOLDOWN`] 内跳过对同一路径的重新 spawn。没有它，一个
-    /// URL 永远打不开的下一曲（例如刷新也救不回来的过期签名 URL）会在它成为
-    /// 当前曲之前每个播放周期被重复请求一次。以*被请求的*路径为键：刷新重试失败
-    /// 时结果里的 path 是新 URL，而调用方会一直请求队列里那个过期 URL，直到
-    /// 回写落地。
-    failed_prepare: Option<(PathBuf, std::time::Instant)>,
+    /// 上一次后台预备失败的路径、失败时刻与其冷却时长：`prepare_next` 在
+    /// 冷却内跳过对同一路径的重新 spawn。没有它，一个 URL 永远打不开的下一曲
+    /// 会在它成为当前曲之前每个播放周期被重复请求一次。冷却时长随失败类型
+    /// 分两档（见 [`PREPARE_FAILURE_COOLDOWN`] /
+    /// [`PREPARE_REFRESH_UNAVAILABLE_COOLDOWN`]）。以*被请求的*路径为键：
+    /// 刷新重试失败时结果里的 path 是新 URL，而调用方会一直请求队列里那个
+    /// 过期 URL，直到回写落地。
+    failed_prepare: Option<(PathBuf, std::time::Instant, std::time::Duration)>,
     /// 已在途预备线程的取消旗标：预备失效时（队列变更、停止）置位，让被丢弃的
     /// 预备不再为一个没人会读的结果继续付提供者刷新调用与第二次完整打开。
     prepare_cancel: Option<Arc<AtomicBool>>,
@@ -172,10 +173,20 @@ const PREPARE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(2);
 /// 无缝衔接覆盖。
 const PREPARE_FAILURE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// 首开失败后刷新钩子也没能产出新 URL（无 provider URL / 刷新超时）时的冷却。
+/// 真实日志（2026-12-10 的 `meliora.log`）：一个 `no-provider-url` 的下一曲
+/// 在 5 分钟内被重试 10 次，每次一条 provider 调用 + 两条 WARN——这种重试注定
+/// 失败，30 s 太密。刷新成功但重开仍失败（瞬时网络）继续走短冷却。
+const PREPARE_REFRESH_UNAVAILABLE_COOLDOWN: std::time::Duration =
+    std::time::Duration::from_secs(5 * 60);
+
 /// 送回播放线程的后台预备结果。
 struct PrepareOutcome {
     path: PathBuf,
     result: Result<(Box<dyn MediaStream>, Option<u64>), String>,
+    /// 首开失败后跑过刷新钩子、但它没能产出新 URL（`retry()` 返回 `None`）。
+    /// 这比「换了个新 URL 还是打不开」更接近定论，用于选择更长的失败冷却。
+    refresh_unavailable: bool,
 }
 
 /// 交给后台预备的重试钩子：打开下一曲的媒体失败时（过期的签名 URL），钩子从
@@ -273,9 +284,9 @@ impl AudioEngine {
         }
         // 该路径最近一次预备失败（URL 已死、文件读不了）：退避，而不是每个周期
         // 都付一次完整的打开尝试。
-        if let Some((failed, at)) = &self.failed_prepare
+        if let Some((failed, at, cooldown)) = &self.failed_prepare
             && failed == path
-            && at.elapsed() < PREPARE_FAILURE_COOLDOWN
+            && at.elapsed() < *cooldown
         {
             return true;
         }
@@ -289,15 +300,15 @@ impl AudioEngine {
         self.prepare_blocked(path)
     }
 
-    /// 预备失败冷却是否仍在生效（路径无关）：上一次后台预备失败后的
-    /// [`PREPARE_FAILURE_COOLDOWN`] 内为真。供 `maybe_prepare_next` 在取队列锁与
-    /// 逐槽 stat 之前就地早退——冷却期内每次 prepare 尝试都注定被
-    /// `prepare_rejected` 拒掉，先取锁只付纯开销（冷却键之外的路径逐槽 stat 扫描
-    /// 还要持队列读锁，冻住 UI 写者）。
+    /// 预备失败冷却是否仍在生效（路径无关）：上一次后台预备失败后的冷却期内为真
+    /// （时长随失败类型分两档，见 [`PREPARE_FAILURE_COOLDOWN`] /
+    /// [`PREPARE_REFRESH_UNAVAILABLE_COOLDOWN`]）。供 `maybe_prepare_next` 在取
+    /// 队列锁与逐槽 stat 之前就地早退——冷却期内每次 prepare 尝试都注定被
+    /// `prepare_rejected` 拒掉，先取锁只付纯开销。
     pub fn prepare_failure_cooldown_active(&self) -> bool {
         self.failed_prepare
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() < PREPARE_FAILURE_COOLDOWN)
+            .is_some_and(|(_, at, cooldown)| at.elapsed() < *cooldown)
     }
 
     /// 清除预备失败冷却：next 身份变化的失效源（换曲 open、QueueUpdated、循环/
@@ -311,7 +322,11 @@ impl AudioEngine {
     /// 后台预备的前提下断言冷却门的行为。
     #[cfg(test)]
     pub fn force_prepare_failure_cooldown(&mut self) {
-        self.failed_prepare = Some((PathBuf::new(), std::time::Instant::now()));
+        self.failed_prepare = Some((
+            PathBuf::new(),
+            std::time::Instant::now(),
+            PREPARE_FAILURE_COOLDOWN,
+        ));
     }
 
     /// 在后台线程预打开 `path` 的媒体流，让曲终时的换曲不必等待连接+探测（在线源）。
@@ -349,10 +364,10 @@ impl AudioEngine {
                 let _mmcss_registration = meliora_core::devices::mmcss::register_playback_thread();
                 // 过期的签名 URL：首次打开失败，钩子重新取一个新路径，并对它
                 // 重试打开一次。结果里上报最终路径，好让调用方把它回写给队列。
-                let (path, result) =
+                let (path, result, refresh_unavailable) =
                     match MediaController::open_stream(&path, source_refresh, OpenPurpose::Prepare)
                     {
-                        Ok(stream) => (path, Ok(stream)),
+                        Ok(stream) => (path, Ok(stream), false),
                         Err(err) => {
                             if cancel.load(Ordering::Relaxed) {
                                 return;
@@ -369,15 +384,19 @@ impl AudioEngine {
                                             OpenPurpose::Prepare,
                                         )
                                         .map_err(|e| e.to_string());
-                                        (fresh, result)
+                                        (fresh, result, false)
                                     }
-                                    None => (path, Err(err.to_string())),
+                                    None => (path, Err(err.to_string()), true),
                                 },
-                                None => (path, Err(err.to_string())),
+                                None => (path, Err(err.to_string()), false),
                             }
                         }
                     };
-                let _ = tx.send(PrepareOutcome { path, result });
+                let _ = tx.send(PrepareOutcome {
+                    path,
+                    result,
+                    refresh_unavailable,
+                });
             });
         if spawned.is_err() {
             // 没有预备线程；切换时退回普通打开路径。
@@ -427,7 +446,13 @@ impl AudioEngine {
                         // 给这条路径记退避：不留记录，下一个周期就会再次请求
                         // 同一个打不开的 URL（它还在 next 期间每个周期一次真实
                         // HTTP 往返）。
-                        self.failed_prepare = Some((requested.clone(), std::time::Instant::now()));
+                        let cooldown = if outcome.refresh_unavailable {
+                            PREPARE_REFRESH_UNAVAILABLE_COOLDOWN
+                        } else {
+                            PREPARE_FAILURE_COOLDOWN
+                        };
+                        self.failed_prepare =
+                            Some((requested.clone(), std::time::Instant::now(), cooldown));
                         Some(PrepareReport {
                             requested,
                             path: outcome.path,
@@ -1723,6 +1748,7 @@ mod tests {
             // 刷新重试后的最终路径与被请求路径不同（签名 URL 被刷新过）。
             path: PathBuf::from("/music/next.flac?fresh=1"),
             result: Err("403".to_string()),
+            refresh_unavailable: false,
         })
         .expect("inject prepare outcome");
 
@@ -1731,10 +1757,36 @@ mod tests {
         assert_eq!(report.requested, requested);
         assert!(engine.prepared.is_none(), "失败不得留下预备流");
         assert!(engine.prepare_failure_cooldown_active());
+        let (_, _, cooldown) = engine.failed_prepare.as_ref().expect("cooldown recorded");
+        assert_eq!(*cooldown, PREPARE_FAILURE_COOLDOWN);
         assert!(engine.prepare_rejected(&requested));
         assert!(!engine.prepare_rejected(Path::new("/music/next.flac?fresh=1")));
         engine.clear_prepare_failure_cooldown();
         assert!(!engine.prepare_rejected(&requested));
+    }
+
+    /// 首开失败后刷新钩子也拿不到新 URL：冷却用长档（5 min）。真实日志里一个
+    /// `no-provider-url` 的下一曲每 30 s 被重试一次，重试注定失败。
+    #[test]
+    fn refresh_unavailable_prepare_failure_uses_long_cooldown() {
+        let mut engine = idle_engine();
+        let requested = PathBuf::from("/music/next.flac");
+        let (tx, rx) = std::sync::mpsc::channel();
+        engine.prepare_rx = Some(rx);
+        engine.prepare_request = Some(requested.clone());
+        tx.send(PrepareOutcome {
+            path: requested.clone(),
+            result: Err("403".to_string()),
+            refresh_unavailable: true,
+        })
+        .expect("inject prepare outcome");
+
+        let report = engine.poll_prepared().expect("report must be emitted");
+        assert!(!report.succeeded);
+        let (_, _, cooldown) = engine.failed_prepare.as_ref().expect("cooldown recorded");
+        assert_eq!(*cooldown, PREPARE_REFRESH_UNAVAILABLE_COOLDOWN);
+        assert!(engine.prepare_failure_cooldown_active());
+        assert!(engine.prepare_rejected(&requested));
     }
 
     #[test]
