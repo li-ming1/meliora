@@ -60,23 +60,30 @@ async fn resolve_local_meta(pool: &SqlitePool, track_key: &str) -> Option<TrackM
     let path = track_key.strip_prefix("local:")?;
     let sql = include_str!("../../queries/stats/resolve_local_meta.sql");
     let row = match sqlx::query(sql).bind(path).fetch_optional(pool).await {
-        Ok(row) => row?,
+        Ok(row) => row,
         Err(e) => {
             tracing::warn!("listen stats: meta resolve failed for {path}: {e}");
             return None;
         }
     };
-    let title: String = row.try_get("title").unwrap_or_default();
-    let artist: String = row.try_get("artist").unwrap_or_default();
-    let album: String = row.try_get("album").unwrap_or_default();
-    let title = if title.is_empty() {
+    let file_stem = || {
         std::path::Path::new(path)
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_default()
-    } else {
-        title
     };
+    // 曲目不在库里（例如从文件视图/队列播放但尚未入库）也必须保留一个可读标题；
+    // 文档承诺的“退回文件名主体”在这里落地。
+    let Some(row) = row else {
+        return Some(TrackMeta {
+            title: file_stem(),
+            ..Default::default()
+        });
+    };
+    let title: String = row.try_get("title").unwrap_or_default();
+    let artist: String = row.try_get("artist").unwrap_or_default();
+    let album: String = row.try_get("album").unwrap_or_default();
+    let title = if title.is_empty() { file_stem() } else { title };
     Some(TrackMeta {
         title,
         artist,
@@ -226,11 +233,11 @@ mod tests {
         assert_eq!(albums.len(), 1);
         assert_eq!(albums[0].1, 150);
 
-        // 滑动窗口排除了最旧的一行；b.mp3 仍在窗口内且解析不出元数据
-        // （标题为空，不写 meta 行）。
+        // 滑动窗口排除了最旧的一行；b.mp3 仍在窗口内且库行不存在，
+        // 按文件名主体回退为 "b"。
         let recent = top_tracks(&pool, 1_700_000_001).await.unwrap();
         assert_eq!(recent.len(), 2);
-        assert_eq!(recent[0].0, "");
+        assert_eq!(recent[0].0, "b");
         assert_eq!(recent[0].2, 60);
         assert_eq!(recent[1].0, "Song A");
         assert_eq!(recent[1].2, 30);
