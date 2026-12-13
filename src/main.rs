@@ -246,6 +246,14 @@ pub fn mimalloc_force_collect_reclaim_mb(_before: u64) -> u64 {
     0
 }
 
+/// 只执行一次完整 purge，不做单位换算。硬上限分支需要的是“collect 后的进程
+/// private commit”，不能用 mimalloc commit 的差值代替。
+#[cfg(not(test))]
+pub fn mimalloc_collect_now() {
+    // SAFETY: 统计相邻的维护调用；按 mimalloc 文档是安全的。
+    unsafe { mi_collect(true) };
+}
+
 /// 在一个具名的低频 UI 事件上采样并记录进程内存，好让后续 `[mem]` 的步进能归因到
 /// 触发它的用户动作：单靠 30 秒探针分不清浏览和播放，而 2026-09 的日志显示浏览期
 /// 出现无法归因的 +35..155 MB 步进。
@@ -993,11 +1001,15 @@ fn spawn_memory_probe() {
             // （collect 只回收空闲页，活内存收不动，真泄漏照常重启）。代价 =
             // 重启路径上一次整堆扫描（毫秒级）。
             let hard_cap_restart = if hard_cap_restart {
-                let reclaimed = meliora_core::RUNTIME
-                    .spawn_blocking(move || mimalloc_force_collect_reclaim_mb(private))
-                    .await
-                    .unwrap_or(0);
-                let after = private.saturating_sub(reclaimed);
+                // 硬上限的判据是进程 private commit；`mimalloc_force_collect_reclaim_mb`
+                // 减的是 mimalloc commit，二者不是同一个计数器。这里 collect 后
+                // 重新读 `process_memory_mb()`，让 after/reclaimed 与 500MB 阈值同单位。
+                let before = private;
+                let _ = meliora_core::RUNTIME
+                    .spawn_blocking(mimalloc_collect_now)
+                    .await;
+                let (after, _) = meliora_core::process_memory_mb();
+                let reclaimed = before.saturating_sub(after);
                 if after < hard_cap_mb {
                     tracing::warn!(
                         before_mb = private,
