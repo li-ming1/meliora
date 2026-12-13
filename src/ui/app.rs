@@ -1144,7 +1144,7 @@ pub fn run() -> anyhow::Result<()> {
 fn refresh_restored_online_urls(
     cx: &mut App,
     queue: &Arc<RwLock<Arc<Vec<QueueItemData>>>>,
-    playback: &meliora_settings::playback::PlaybackSettings,
+    _playback: &meliora_settings::playback::PlaybackSettings,
 ) {
     use meliora_playback::queue::OnlineIdentity;
 
@@ -1165,7 +1165,7 @@ fn refresh_restored_online_urls(
 
     // 取所有权，好让派生出的任务活得比本作用域更久；`as_str` 是 feature 门控的。
     #[cfg(feature = "kugou")]
-    let kugou_quality = playback.online_quality.as_str().to_string();
+    let kugou_quality = _playback.online_quality.as_str().to_string();
 
     let queue = Arc::clone(queue);
     let current_track = cx.global::<PlaybackInfo>().current_track.clone();

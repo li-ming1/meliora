@@ -1,11 +1,11 @@
 use std::sync::Arc;
-#[cfg(feature = "online_sources")]
+#[cfg(feature = "kugou")]
 use std::time::Duration;
 
 use gpui::{App, AppContext, Context, Entity, EventEmitter, IntoElement, Render, Window};
 use rustc_hash::FxHashSet;
-// 订阅回调的 query 参数类型，只在 online_sources 的合并段订阅里出现。
-#[cfg(feature = "online_sources")]
+// 订阅回调的 query 参数类型，只在 kugou 的合并段订阅里出现。
+#[cfg(feature = "kugou")]
 use gpui::SharedString;
 use nucleo::Utf32String;
 use tracing::debug;
@@ -166,14 +166,13 @@ impl SearchModel {
                 kugou_query_generation: 0,
             };
 
-            #[cfg(feature = "online_sources")]
+            #[cfg(feature = "kugou")]
             {
                 // 面板发出的是原始查询字符串；用它取在线结果并合并到本地结果之后
                 let palette = search_model.palette.clone();
                 cx.subscribe(
                     &palette,
                     |this: &mut SearchModel, _, query: &SharedString, cx| {
-                        #[cfg(feature = "kugou")]
                         this.on_kugou_query(query, cx);
                     },
                 )
