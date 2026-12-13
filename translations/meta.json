@@ -271,7 +271,7 @@
   },
   "ALBUMS": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:297",
+    "definedIn": "src/ui/library/sidebar.rs:298",
     "plural": false,
     "description": null
   },
@@ -283,7 +283,7 @@
   },
   "ARTISTS": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:309",
+    "definedIn": "src/ui/library/sidebar.rs:310",
     "plural": false,
     "description": null
   },
@@ -337,7 +337,7 @@
   },
   "COLLAPSE_SIDEBAR": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:409",
+    "definedIn": "src/ui/library/sidebar.rs:410",
     "plural": false,
     "description": null
   },
@@ -583,7 +583,7 @@
   },
   "EXPAND_SIDEBAR": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:407",
+    "definedIn": "src/ui/library/sidebar.rs:408",
     "plural": false,
     "description": null
   },
@@ -607,7 +607,7 @@
   },
   "FILES": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:330",
+    "definedIn": "src/ui/library/sidebar.rs:331",
     "plural": false,
     "description": null
   },
@@ -1063,7 +1063,7 @@
   },
   "KUGOU_PLAYLISTS": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:357",
+    "definedIn": "src/ui/library/sidebar.rs:358",
     "plural": false,
     "description": null
   },
@@ -1129,7 +1129,7 @@
   },
   "KUGOU_RANKS": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:366",
+    "definedIn": "src/ui/library/sidebar.rs:367",
     "plural": false,
     "description": null
   },
@@ -1963,19 +1963,19 @@
   },
   "SIDEBAR_LIBRARY": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:288",
+    "definedIn": "src/ui/library/sidebar.rs:289",
     "plural": false,
     "description": null
   },
   "SIDEBAR_LOGIN": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:70",
+    "definedIn": "src/ui/library/sidebar.rs:71",
     "plural": false,
     "description": null
   },
   "SIDEBAR_PLAYLISTS": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:337",
+    "definedIn": "src/ui/library/sidebar.rs:338",
     "plural": false,
     "description": null
   },
@@ -2257,7 +2257,7 @@
   },
   "TRACKS": {
     "context": "sidebar.rs",
-    "definedIn": "src/ui/library/sidebar.rs:321",
+    "definedIn": "src/ui/library/sidebar.rs:322",
     "plural": false,
     "description": null
   },
