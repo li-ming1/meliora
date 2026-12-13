@@ -1812,6 +1812,38 @@ def check_no_inline_sql() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 27：重复路径段
+
+
+def check_no_duplicated_path_segment() -> None:
+    """`a::a::` 形态的路径（多段路径前缀重复）一律报红。
+
+    真实故障类：2026-12-12 的批量重构把 `crate::ui::library::{…}` 改成了
+    `crate::ui::library::library::{…}`（E0433，编译期才炸）。批量替换脚本
+    重复拼接前缀是反复出现的人工错误。`a::a::X` 要求真的存在一个同名嵌套
+    子模块，本仓没有这种布局，命中必为笔误。`super::super` / `self::self` /
+    `crate::crate` 是合法形态，排除；`…::library::library as _;` 这种两段形态
+    按设计不报（可以是对同名条目的合法导入）。注释与字符串先剥离，文档里的
+    示例不算。
+
+    **已知边界**：下文拼接形态（`meliora_meliora_test_support`，Phase B3 的
+    真实前科）故意不纳入——`update_update_settings` 这类「动词+宾语同名」的
+    合法名字会让它误报（2026-12-12 实测），而规则不得需要 allowlist。
+    """
+    pattern = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)::\1::")
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        for lineno, line in enumerate(_strip_comments_and_strings(text).splitlines(), 1):
+            for match in pattern.finditer(line):
+                if match.group(1) in ("super", "self", "crate"):
+                    continue
+                fail(
+                    "no-duplicated-path-segment",
+                    f"{rel}:{lineno}",
+                    f"{match.group(0)}（路径前缀重复，几乎必然是拼接笔误）",
+                )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1839,6 +1871,7 @@ RULES = (
     check_sql_schema,
     check_i18n_plurals,
     check_no_inline_sql,
+    check_no_duplicated_path_segment,
 )
 
 

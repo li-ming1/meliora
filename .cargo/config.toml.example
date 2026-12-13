@@ -12,6 +12,9 @@ CFLAGS_aarch64_pc_windows_msvc = "-D__x86__"
 # opusic-sys builds libopus via cmake; the VS generator can't find an
 # unregistered VS install, so use the serial NMake generator
 CMAKE_GENERATOR = "NMake Makefiles"
+# 本机 cmake 不在 PATH 时：opusic-sys 的构建脚本按名字找 cmake，此处填绝对路径
+# （Windows 路径可用正斜杠；裸 cargo 也能构建，不再依赖 wrapper 脚本的 PATH）
+CMAKE = "<CMAKE_EXE_PATH>"
 
 # 把下面的占位符替换为本机实际路径（推荐直接硬编码完整路径）。
 # 注意：cargo 配置里的 ${VAR} 插值读取的是进程环境变量，不是上面的 [env] 表——
