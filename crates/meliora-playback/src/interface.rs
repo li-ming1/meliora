@@ -92,6 +92,11 @@ impl PlaybackInterface {
         self.send(PlaybackCommand::QueueList(items));
     }
 
+    /// 追加一组条目并立即播放其中的第一首可播条目（「立即播放」的唯一入口）。
+    pub fn queue_and_play(&self, items: Vec<QueueItemData>) {
+        self.send(PlaybackCommand::QueueAndPlay(items));
+    }
+
     pub fn insert_at(&self, item: QueueItemData, position: usize) {
         self.send(PlaybackCommand::InsertAt { item, position });
     }

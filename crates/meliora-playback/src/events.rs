@@ -32,6 +32,11 @@ pub enum PlaybackCommand {
     /// 请求播放线程把一批文件依次排在当前文件之后播放。若无正在播放的文件，
     /// 列表第一个文件立即播放。
     QueueList(Vec<QueueItemData>),
+    /// 请求播放线程把一批文件追加到队列末尾并立即播放其中第一首可播的条目。
+    /// 无论当前是否在播放都会换曲；整批都不可播时只入队。
+    /// 「立即播放」不得由 UI 拆成 Queue/QueueList + Jump：长度猜测与随机播放
+    /// 会让跳转落错槽位，停止态还会造成二次 open。
+    QueueAndPlay(Vec<QueueItemData>),
     /// 请求播放线程把指定文件插入队列的给定位置。位置超出队列长度时追加到末尾。
     InsertAt {
         item: QueueItemData,

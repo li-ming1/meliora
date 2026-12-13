@@ -458,6 +458,7 @@ impl PlaybackThread {
                 PlaybackCommand::TogglePlayPause => self.toggle_play_pause(),
                 PlaybackCommand::Queue(v) => self.queue_item(&v),
                 PlaybackCommand::QueueList(v) => self.queue_list(v),
+                PlaybackCommand::QueueAndPlay(v) => self.queue_and_play(v),
                 PlaybackCommand::InsertAt { item, position } => self.insert_at(&item, position),
                 PlaybackCommand::InsertListAt { items, position } => {
                     self.insert_list_at(items, position)
@@ -1130,6 +1131,55 @@ impl PlaybackThread {
             // 槽位，让游标跟着已打开的路径走（jump 自己会持久化状态）。
             // 光标先于 open 归位（F2）：open 期间的流刷新钩子（identity/display/
             // URL 回写）按 queue.current_* 解析，须指向被打开的条目。
+            let position = match self.queue.jump_unshuffled(position) {
+                JumpResult::Jumped { .. } => self.queue.current_position().unwrap_or(position),
+                JumpResult::OutOfBounds => {
+                    self.queue.set_position(position);
+                    position
+                }
+            };
+            self.drop_stale_prepared_after_navigation();
+            self.open_or_log(path);
+            self.send_event(PlaybackEvent::QueuePositionChanged(position));
+        }
+
+        self.send_event(PlaybackEvent::QueueUpdated);
+    }
+
+    /// 追加一组条目并立即播放其中第一首可播的条目。无论当前是否在播都换曲；
+    /// 整批都不可播时只入队（与 [`Self::queue_list`] 的入队语义一致）。
+    ///
+    /// 这是「立即播放」的权威实现：UI 曾把它拆成「猜队列长度再发 Queue /
+    /// QueueList / Jump」——停止态会二次 open，镜像滞后时跳错条目，随机播放
+    /// 时批首还会落到洗牌槽位之外。追加与开播在同一命令内完成，长度与洗牌
+    /// 都由队列自己给出（`jump_unshuffled` 把原始顺序的批首解析到真实槽位）。
+    fn queue_and_play(&mut self, items: Vec<QueueItemData>) {
+        if items.is_empty() {
+            return;
+        }
+
+        info!(
+            "Adding {} files to queue and playing the first",
+            items.len()
+        );
+
+        // 批内第一个「当下可播」的条目：与 queue_list 的停止态判定同一口径。
+        let first = items
+            .iter()
+            .enumerate()
+            .find(|(_, item)| path_playable(item.get_path()))
+            .map(|(idx, item)| (idx, item.clone()));
+
+        let first_index = self.queue.queue_items(items);
+        self.refresh_rg_auto_hint();
+
+        if let Some((relative_idx, first)) = first {
+            self.set_stop_after_current(false);
+            let path = first.get_path();
+            // 随机播放开启时 queue_items 会把追加的整批打乱，批首不在
+            // first_index + relative_idx：经原始顺序解析真实槽位。与
+            // queue_list 的停止态路径同一做法（F2：光标先于 open 归位）。
+            let position = first_index + relative_idx;
             let position = match self.queue.jump_unshuffled(position) {
                 JumpResult::Jumped { .. } => self.queue.current_position().unwrap_or(position),
                 JumpResult::OutOfBounds => {
@@ -1956,6 +2006,82 @@ mod tests {
             assert_eq!(thread.no_progress_cycles, expected, "attempt {attempt}");
         }
         assert_eq!(thread.consecutive_open_failures, 4);
+    }
+
+    /// 「立即播放」的原子命令：停止态下追加并只 open 一次。旧 UI 流程
+    /// （QueueList + Jump）在停止态会先由 queue_list 开播、再被 Jump 重开一次。
+    #[test]
+    fn queue_and_play_opens_the_batch_head_exactly_once() {
+        register_test_media_providers();
+        let (_empty, no_items) = wav_dir_items("hb-thread-qap-empty", 0);
+        let (mut thread, mut events_rx) = thread_with_queue(no_items);
+        let (_dir, batch) = wav_dir_items("hb-thread-qap-batch", 2);
+
+        thread.queue_and_play(batch.clone());
+
+        assert_eq!(thread.queue.current_position(), Some(0));
+        let mut songs = Vec::new();
+        let mut positions = Vec::new();
+        while let Ok(event) = events_rx.try_recv() {
+            match event {
+                PlaybackEvent::SongChanged(path) => songs.push(path),
+                PlaybackEvent::QueuePositionChanged(idx) => positions.push(idx),
+                _ => {}
+            }
+        }
+        assert_eq!(songs, vec![batch[0].get_path().to_path_buf()]);
+        assert_eq!(positions, vec![0]);
+    }
+
+    /// 播放中「立即播放」：批首被立即打开；队列下标由播放线程自己算出
+    /// （不再依赖 UI 镜像对队列长度的猜测）。
+    #[test]
+    fn queue_and_play_switches_to_the_batch_head_while_playing() {
+        register_test_media_providers();
+        let (_dir, items) = wav_dir_items("hb-thread-qap-playing", 2);
+        let (mut thread, mut events_rx) = thread_with_queue(items);
+        thread.jump(0);
+        while events_rx.try_recv().is_ok() {}
+
+        let (_dir2, batch) = wav_dir_items("hb-thread-qap-playing-batch", 2);
+        thread.queue_and_play(batch.clone());
+
+        assert_eq!(thread.queue.len(), 4);
+        assert_eq!(thread.queue.current_position(), Some(2));
+        let mut songs = Vec::new();
+        while let Ok(event) = events_rx.try_recv() {
+            if let PlaybackEvent::SongChanged(path) = event {
+                songs.push(path);
+            }
+        }
+        assert_eq!(songs, vec![batch[0].get_path().to_path_buf()]);
+    }
+
+    /// 随机播放开启时「立即播放」仍播原始顺序的批首，而不是批内随机一首
+    /// （queue_items 会打乱追加批，jump_unshuffled 负责把原始批首解析到真实槽位）。
+    #[test]
+    fn queue_and_play_with_shuffle_plays_the_original_batch_head() {
+        register_test_media_providers();
+        let (_dir, items) = wav_dir_items("hb-thread-qap-shuffle", 1);
+        let (mut thread, mut events_rx) = thread_with_queue(items);
+        thread.set_shuffle(true);
+        while events_rx.try_recv().is_ok() {}
+
+        let (_dir2, batch) = wav_dir_items("hb-thread-qap-shuffle-batch", 3);
+        thread.queue_and_play(batch.clone());
+
+        assert_eq!(thread.queue.len(), 4);
+        let mut songs = Vec::new();
+        while let Ok(event) = events_rx.try_recv() {
+            if let PlaybackEvent::SongChanged(path) = event {
+                songs.push(path);
+            }
+        }
+        assert_eq!(
+            songs,
+            vec![batch[0].get_path().to_path_buf()],
+            "随机播放不能把「立即播放」的批首换成批内随机一首"
+        );
     }
 
     /// 导航（jump）丢弃为旧"下一曲"布防的预备（L-prepared 爪1），且不阻塞

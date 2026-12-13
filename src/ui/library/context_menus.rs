@@ -22,7 +22,6 @@ use crate::ui::{
     library_access::LibraryAccess,
     models::{Models, PlaybackInfo, PlaylistInfoTransfer, is_song_liked},
 };
-use meliora_core::sync::RecoveredRwLock;
 use meliora_library::{
     db::{self},
     playlist::announce_playlist_update,
@@ -230,16 +229,6 @@ pub fn remove_from_playlist(
     .detach();
 }
 
-/// 此刻播放队列的长度；容忍队列锁毒化。
-fn current_queue_length(cx: &App) -> usize {
-    cx.global::<Models>()
-        .queue
-        .read(cx)
-        .data
-        .read_recovered()
-        .len()
-}
-
 /// 「下一首播放」插入点占据的队列槽位：当前播放项之后一位；停止态（无当前
 /// 曲目）插队头。queue.position 的 0 是双义哨兵——停止态下它表示「没有当前
 /// 曲目」（thread.rs 的撤销路径置 0，stop() 后也可能残留旧值），此时 +1 会
@@ -253,10 +242,8 @@ pub(crate) fn next_queue_position(cx: &App) -> usize {
 }
 
 pub(crate) fn play_now(cx: &mut App, data: QueueItemData) {
-    let queue_length = current_queue_length(cx);
-    let playback_interface = cx.global::<PlaybackInterface>();
-    playback_interface.queue(data);
-    playback_interface.jump(queue_length);
+    // 追加与开播是播放线程内的一个原子命令：不再先猜长度再发 Jump。
+    cx.global::<PlaybackInterface>().queue_and_play(vec![data]);
 }
 
 pub(crate) fn play_next(cx: &mut App, data: QueueItemData) {
@@ -269,17 +256,15 @@ pub(crate) fn queue_item(cx: &mut App, data: QueueItemData) {
     cx.global::<PlaybackInterface>().queue(data);
 }
 
-/// 把 `items` 追加到队列并跳转到其中第一条。
+/// 把 `items` 追加到队列并立即播放其中第一条可播条目。追加与开播是播放
+/// 线程内的一个原子命令：UI 不猜队列长度再发 `Jump`（旧流程在停止态会二次
+/// open、镜像滞后时会跳错条目、随机播放时批首会落到洗牌槽位之外）。
 pub(crate) fn play_items_now(cx: &mut App, items: impl IntoIterator<Item = QueueItemData>) {
-    // 空选集早退必须保留：否则 queue_list 空转后仍会 jump 到队尾
     let items: Vec<_> = items.into_iter().collect();
     if items.is_empty() {
         return;
     }
-    let queue_length = current_queue_length(cx);
-    let playback_interface = cx.global::<PlaybackInterface>();
-    playback_interface.queue_list(items);
-    playback_interface.jump(queue_length);
+    cx.global::<PlaybackInterface>().queue_and_play(items);
 }
 
 /// 把 `items` 按顺序插到当前队列位置之后。
