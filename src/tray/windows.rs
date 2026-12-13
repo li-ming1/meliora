@@ -222,14 +222,18 @@ impl WindowsTray {
     /// 的用途是拿回「壳还认不认这个注册」这个答复。
     pub(super) fn service_shell_recovery(&self) {
         let now = Instant::now();
-        let mut state = RECOVERY.lock_recovered();
-        if let Some(at) = state.retry_at {
+        let retry_at = RECOVERY.lock_recovered().retry_at;
+        if let Some(at) = retry_at {
             if now < at {
                 return;
             }
-            state.attempts += 1;
-            let attempts = state.attempts;
+            let attempts = {
+                let mut state = RECOVERY.lock_recovered();
+                state.attempts += 1;
+                state.attempts
+            };
             // 图标句柄也重取：旧 explorer 的共享句柄不再可信。
+            // Shell_NotifyIconW 可能阻塞数秒，不能持 RECOVERY 锁调用。
             let added = unsafe {
                 notify(
                     "add",
@@ -240,6 +244,7 @@ impl WindowsTray {
                     load_icon(),
                 )
             };
+            let mut state = RECOVERY.lock_recovered();
             if added {
                 tracing::warn!(attempts, "tray shell: icon re-registered");
                 *state = ShellRecovery::idle_at(now);
@@ -254,15 +259,16 @@ impl WindowsTray {
             }
             return;
         }
-        if state
-            .last_probe
-            .is_some_and(|at| now - at < SHELL_PROBE_INTERVAL)
         {
-            return;
+            let mut state = RECOVERY.lock_recovered();
+            if state
+                .last_probe
+                .is_some_and(|at| now - at < SHELL_PROBE_INTERVAL)
+            {
+                return;
+            }
+            state.last_probe = Some(now);
         }
-        state.last_probe = Some(now);
-        // 探针失败要 arm_reregister，必须先放锁——std Mutex 不可重入。
-        drop(state);
         if !self.modify(&tooltip_cache_text()) {
             arm_reregister();
         }

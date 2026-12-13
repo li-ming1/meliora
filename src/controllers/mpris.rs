@@ -407,9 +407,9 @@ impl PlaybackController for MprisController {
 
         if let Some(original_position) = original_position {
             let position_diff = new_position as i64 - original_position as i64;
-            // 正常播放期间位置 tick 每秒到一次；任何非 +1 s 的变化都意味着跳转定位，
-            // 必须通过 Seeked 信号告知 MPRIS 客户端。
-            if position_diff != 1 {
+            // 正常播放期间位置 tick 每秒到一次；负载下丢一个 tick 会出现 +2s，
+            // 那不是跳转。只有正向超过一个漏 tick 或任何倒退才发 Seeked。
+            if !(1..=2).contains(&position_diff) {
                 self.server
                     .emit(Signal::Seeked {
                         position: Time::from_secs(new_position as i64),
@@ -459,7 +459,14 @@ impl PlaybackController for MprisController {
         let mut data = self.data.write().await;
 
         let b64 = BASE64_STANDARD.encode(album_art);
-        let url = format!("data:image/jpeg;base64,{}", b64);
+        // 封面可能是 PNG/WebP/BMP，不只是 JPEG；客户端按 MIME 解码。
+        let mime = match image::guess_format(album_art) {
+            Ok(image::ImageFormat::Png) => "image/png",
+            Ok(image::ImageFormat::WebP) => "image/webp",
+            Ok(image::ImageFormat::Bmp) => "image/bmp",
+            _ => "image/jpeg",
+        };
+        let url = format!("data:{mime};base64,{b64}");
 
         data.last_album_art = Some(url);
         drop(data);

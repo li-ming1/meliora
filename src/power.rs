@@ -123,11 +123,11 @@ impl PlatformPower {
         }
         let process_info = NSProcessInfo::processInfo();
         let reason = NSString::from_str("Meliora is playing media");
-        self.activity =
-            Some(process_info.beginActivityWithOptions_reason(
-                NSActivityOptions::IdleDisplaySleepDisabled,
-                &reason,
-            ));
+        self.activity = Some(process_info.beginActivityWithOptions_reason(
+            NSActivityOptions::IdleDisplaySleepDisabled
+                | NSActivityOptions::IdleSystemSleepDisabled,
+            &reason,
+        ));
     }
 
     fn uninhibit(&mut self) {
@@ -141,7 +141,10 @@ impl PlatformPower {
 // --- Linux：经 zbus 调用 org.freedesktop.ScreenSaver ---
 
 #[cfg(target_os = "linux")]
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[cfg(target_os = "linux")]
 use tokio::sync::Mutex;
@@ -161,6 +164,11 @@ struct State {
 
 #[cfg(target_os = "linux")]
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+
+/// 最后一次期望的抑制态。inhibit/uninhibit 只改这里并唤醒同一个 apply 任务；
+/// 两个独立 detached task 在 2-worker runtime 上可能乱序，留下永久抑制。
+#[cfg(target_os = "linux")]
+static DESIRED_INHIBIT: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "linux")]
 fn state() -> &'static Mutex<State> {
@@ -190,54 +198,62 @@ async fn connection(state: &mut State) -> Option<Connection> {
 struct PlatformPower;
 
 #[cfg(target_os = "linux")]
+async fn apply_desired() {
+    let mut state = state().lock().await;
+    // 必须在锁内读：两个任务乱序时，后执行者以最新期望态为准。
+    let desired = DESIRED_INHIBIT.load(Ordering::Acquire);
+    if desired {
+        if state.cookie.is_some() {
+            return;
+        }
+        let Some(conn) = connection(&mut state).await else {
+            return;
+        };
+        let result: Result<u32, _> = conn
+            .call_method(
+                Some(SERVICE),
+                PATH,
+                Some(SERVICE),
+                "Inhibit",
+                &("Meliora", "Playing media"),
+            )
+            .await
+            .and_then(|r| r.body().deserialize());
+
+        match result {
+            Ok(cookie) => state.cookie = Some(cookie),
+            Err(e) => tracing::warn!("failed to inhibit screen saver: {e}"),
+        }
+    } else {
+        let Some(cookie) = state.cookie.take() else {
+            return;
+        };
+        let Some(conn) = connection(&mut state).await else {
+            return;
+        };
+        if let Err(e) = conn
+            .call_method(Some(SERVICE), PATH, Some(SERVICE), "UnInhibit", &(cookie))
+            .await
+        {
+            tracing::warn!("failed to uninhibit screen saver: {e}");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 impl PlatformPower {
     fn new() -> Self {
         Self
     }
 
     fn inhibit(&mut self) {
-        meliora_core::RUNTIME.spawn(async {
-            let mut state = state().lock().await;
-            if state.cookie.is_some() {
-                return;
-            }
-            let Some(conn) = connection(&mut state).await else {
-                return;
-            };
-            let result: Result<u32, _> = conn
-                .call_method(
-                    Some(SERVICE),
-                    PATH,
-                    Some(SERVICE),
-                    "Inhibit",
-                    &("Meliora", "Playing media"),
-                )
-                .await
-                .and_then(|r| r.body().deserialize());
-
-            match result {
-                Ok(cookie) => state.cookie = Some(cookie),
-                Err(e) => tracing::warn!("failed to inhibit screen saver: {e}"),
-            }
-        });
+        DESIRED_INHIBIT.store(true, Ordering::Release);
+        meliora_core::RUNTIME.spawn(apply_desired());
     }
 
     fn uninhibit(&mut self) {
-        meliora_core::RUNTIME.spawn(async {
-            let mut state = state().lock().await;
-            let Some(cookie) = state.cookie.take() else {
-                return;
-            };
-            let Some(conn) = connection(&mut state).await else {
-                return;
-            };
-            if let Err(e) = conn
-                .call_method(Some(SERVICE), PATH, Some(SERVICE), "UnInhibit", &(cookie))
-                .await
-            {
-                tracing::warn!("failed to uninhibit screen saver: {e}");
-            }
-        });
+        DESIRED_INHIBIT.store(false, Ordering::Release);
+        meliora_core::RUNTIME.spawn(apply_desired());
     }
 }
 
