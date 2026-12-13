@@ -58,8 +58,14 @@ pub fn init() -> anyhow::Result<()> {
             ),
         };
     let active_log_path = default_active_log_path();
-    let _ = ACTIVE_LOG_PATH.set(active_log_path.clone());
     let file_writer = open_file_make_writer(&active_log_path);
+    // 记录实际可写的路径：目录不可用时 writer 已回退到临时目录，
+    // 若仍把主路径写进 ACTIVE_LOG_PATH，flush/故障排查都会指向不存在的文件。
+    let actual_log_path = file_writer
+        .as_ref()
+        .map(|writer| writer.path.clone())
+        .unwrap_or_else(|| active_log_path.clone());
+    let _ = ACTIVE_LOG_PATH.set(actual_log_path);
 
     if let Some(writer) = &file_writer {
         let _ = LOG_FILE.set(writer.file.clone());
