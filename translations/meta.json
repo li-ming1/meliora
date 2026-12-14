@@ -277,7 +277,7 @@
   },
   "APP_NAME": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:611",
+    "definedIn": "src/ui/controls/info_section.rs:624",
     "plural": false,
     "description": "Use the english name everywhere unless this is strictly disagreeable.\n                                "
   },
@@ -1255,7 +1255,7 @@
   },
   "LIKE": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:344",
+    "definedIn": "src/ui/controls/info_section.rs:357",
     "plural": false,
     "description": null
   },
@@ -2341,19 +2341,19 @@
   },
   "UNKNOWN_ARTIST": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:683",
+    "definedIn": "src/ui/controls/info_section.rs:696",
     "plural": false,
     "description": null
   },
   "UNKNOWN_TRACK": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:652",
+    "definedIn": "src/ui/controls/info_section.rs:665",
     "plural": false,
     "description": null
   },
   "UNLIKE": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:341",
+    "definedIn": "src/ui/controls/info_section.rs:354",
     "plural": false,
     "description": null
   },

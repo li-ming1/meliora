@@ -142,6 +142,19 @@ impl InfoSection {
                 this.current_library_track.as_ref().map(|t| t.id)
             });
 
+            // 在线星标以登录账号为键（liked 集合随换号清空）。换号期间若本区
+            // 仍在显示在线曲目，必须重探身份并重查新账号的点赞态，不能等
+            // 下一次切歌（AGENTS 契约 5：以登录用户为键的挂载视图 observe 代纪）。
+            #[cfg(feature = "kugou")]
+            cx.observe_global::<crate::ui::library::KugouAccountEpoch>(
+                |this: &mut Self, cx: &mut Context<Self>| {
+                    this.detect_online_track();
+                    this.schedule_online_liked_query(cx);
+                    cx.notify();
+                },
+            )
+            .detach();
+
             let mut info_section = Self {
                 artist_name: None,
                 track_name: None,
