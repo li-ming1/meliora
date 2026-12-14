@@ -655,7 +655,7 @@
   },
   "IMMERSIVE_BACK_TO_POSTER_WALL": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:2053",
+    "definedIn": "src/ui/immersive.rs:2052",
     "plural": false,
     "description": null
   },
@@ -667,7 +667,7 @@
   },
   "IMMERSIVE_EXIT": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1382",
+    "definedIn": "src/ui/immersive.rs:1381",
     "plural": false,
     "description": null
   },
@@ -949,19 +949,19 @@
   },
   "KUGOU_LIKE_REMOVED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:916",
+    "definedIn": "src/ui/kugou.rs:913",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:920",
+    "definedIn": "src/ui/kugou.rs:917",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:771",
+    "definedIn": "src/ui/kugou.rs:768",
     "plural": false,
     "description": null
   },
@@ -973,7 +973,7 @@
   },
   "KUGOU_LOAD_FAILED": {
     "context": "kugou_view_common.rs",
-    "definedIn": "src/ui/library/kugou_view_common.rs:31",
+    "definedIn": "src/ui/library/kugou_view_common.rs:30",
     "plural": false,
     "description": null
   },
@@ -1171,7 +1171,7 @@
   },
   "KUGOU_UNLIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:925",
+    "definedIn": "src/ui/kugou.rs:922",
     "plural": false,
     "description": null
   },
@@ -1543,7 +1543,7 @@
   },
   "POSTER_NOW_PLAYING": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1195",
+    "definedIn": "src/ui/immersive.rs:1194",
     "plural": false,
     "description": null
   },

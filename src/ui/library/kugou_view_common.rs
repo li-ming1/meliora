@@ -27,13 +27,7 @@ pub(crate) const ONLINE_TRACK_ROW_HEIGHT: f32 = 60.0;
 /// 两个发现视图统一的「加载失败」文案：前缀本地化，原始错误原样接在后面。
 /// 这是 `KUGOU_LOAD_FAILED` 词条的唯一定义点（带默认串），其它地方只许裸引用。
 pub(crate) fn load_failed_message(err: &impl std::fmt::Display) -> SharedString {
-    tr!(
-        "KUGOU_LOAD_FAILED",
-        "Request failed: {{err}}",
-        err = err.to_string()
-    )
-    .to_string()
-    .into()
+    tr!("KUGOU_LOAD_FAILED", "Request failed: {{err}}", err = !err).into()
 }
 
 /// 两个发现视图共享的曲目列表加载态：数据本体在视图的 `tracks` 向量里，

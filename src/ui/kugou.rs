@@ -761,16 +761,13 @@ pub fn like_track_with_result(
                     }
                 }
                 Ok(Err(err)) => {
-                    emit_toast(Toast::warning(tr!(
-                        "KUGOU_LIKE_FAILED",
-                        err = err.to_string()
-                    )));
+                    emit_toast(Toast::warning(tr!("KUGOU_LIKE_FAILED", err = !err)));
                 }
                 Err(err) => {
                     emit_toast(Toast::error(tr!(
                         "KUGOU_LIKE_TASK_FAILED",
                         "Like request failed: {{err}}",
-                        err = err.to_string()
+                        err = !err
                     )));
                 }
             }
@@ -919,12 +916,12 @@ pub fn unlike_track_with_result(
                 Ok(Err(err)) => emit_toast(Toast::warning(tr!(
                     "KUGOU_LIKE_REMOVED_FAILED",
                     "Could not unlike track: {{err}}",
-                    err = err.to_string()
+                    err = !err
                 ))),
                 Err(err) => emit_toast(Toast::error(tr!(
                     "KUGOU_UNLIKE_TASK_FAILED",
                     "Unlike request failed: {{err}}",
-                    err = err.to_string()
+                    err = !err
                 ))),
             }
         });

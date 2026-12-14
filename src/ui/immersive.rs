@@ -1103,7 +1103,6 @@ impl ImmersiveView {
                             "Track #{{number}}",
                             number = number
                         )
-                        .to_string()
                         .into()
                     });
                 let artist = ui_data

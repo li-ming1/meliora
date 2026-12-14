@@ -446,7 +446,7 @@ pub fn download_track_ui(cx: &mut gpui::App, track: KugouTrackInfo) {
             Ok(path) => emit_toast(Toast::success(tr!(
                 "KUGOU_DOWNLOADED",
                 "Downloaded to {{path}}",
-                path = path.display().to_string()
+                path = !path.display()
             ))),
             Err(err) => emit_toast(Toast::error(tr!(
                 "KUGOU_DOWNLOAD_FAILED",

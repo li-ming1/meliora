@@ -431,7 +431,7 @@ impl KugouRanksView {
             tr!("KUGOU_RANKS")
         };
 
-        let mut header = view_header(title.to_string());
+        let mut header = view_header(title);
 
         if self.selected.is_none() {
             let is_stage = self.recommend_view_mode == RecommendViewMode::Stage;
