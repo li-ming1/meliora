@@ -187,23 +187,22 @@ impl RenderOnce for TrackContextMenu {
                 let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
                 let pool = cx.global::<Pool>().0.clone();
 
-                menu.item(
-                    menu_item(
-                        "track_remove_from_playlist",
-                        Some(PLAYLIST_REMOVE),
-                        tr!("REMOVE_FROM_PLAYLIST", "Remove from playlist"),
-                        move |_, _, cx| {
-                            remove_from_playlist(
-                                info.item_id,
-                                info.id,
-                                pool.clone(),
-                                playlist_tracker.clone(),
-                                cx,
-                            );
-                        },
-                    )
-                    .disabled(!is_available),
-                )
+                // 不按 `is_available` 禁用：从歌单移除是纯 DB 操作，文件缺失
+                // （离线盘/文件被移走）恰恰是用户最需要清掉这条记录的场景。
+                menu.item(menu_item(
+                    "track_remove_from_playlist",
+                    Some(PLAYLIST_REMOVE),
+                    tr!("REMOVE_FROM_PLAYLIST", "Remove from playlist"),
+                    move |_, _, cx| {
+                        remove_from_playlist(
+                            info.item_id,
+                            info.id,
+                            pool.clone(),
+                            playlist_tracker.clone(),
+                            cx,
+                        );
+                    },
+                ))
             })
     }
 }
