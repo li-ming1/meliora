@@ -315,9 +315,8 @@ pub fn init_pbc_task(cx: &mut App, window: &Window) {
             // block_on 足够。将来若有平台引入真正的 await，block_on 也只会
             // 停住这个阻塞线程，不会传染给别人。
             if let Some(pbc) = controller.as_mut()
-                && let Err(err) = futures::executor::block_on(
-                    event.handle_event(pbc.as_mut()).instrument(span.clone()),
-                )
+                && let Err(err) =
+                    futures::executor::block_on(event.handle_event(pbc.as_mut()).instrument(span))
             {
                 error!(?err, "playback controller: {err}");
             }

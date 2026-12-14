@@ -111,7 +111,7 @@ impl RenderOnce for AlbumContextMenu {
         // LibraryAccess 的点击路径（UI 线程 block_on + 慢查询告警），专辑
         // 行数少、有 Arc 缓存的索引查询。
         let menu = if is_available {
-            let album_for_reveal = self.album.clone();
+            let album_for_reveal = self.album;
             menu.item(menu_item(
                 "album_show_in_file_manager",
                 Some(FOLDER_SEARCH),

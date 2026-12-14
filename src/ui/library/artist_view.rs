@@ -19,9 +19,8 @@ impl ArtistView {
         view_switch_model: Entity<NavigationHistory>,
         initial_scroll_offset: Option<f32>,
     ) -> Entity<Self> {
-        let handler_model = view_switch_model.clone();
         let handler = Rc::new(move |cx: &mut App, id: &i64| {
-            handler_model.update(cx, |_, cx| cx.emit(ViewSwitchMessage::Artist(*id)))
+            view_switch_model.update(cx, |_, cx| cx.emit(ViewSwitchMessage::Artist(*id)))
         });
 
         let shell: Entity<TableShell<ArtistWithCounts, ArtistColumn>> =

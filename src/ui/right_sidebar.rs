@@ -147,109 +147,100 @@ impl RightSidebar {
                                 .child(div().flex_1().h_full().overflow_hidden().child(lyrics)),
                         )
                     })
-                    .when(show_queue && show_lyrics, {
-                        let show_queue_model = show_queue_model.clone();
-                        let show_lyrics_model = show_lyrics_model.clone();
-                        move |d| {
-                            // 两者同时开启时，默认呈现队列，并在顶部提供分段开关切换
-                            let queue_view = AnyView::from(queue_entity)
-                                .cached(StyleRefinement::default().size_full());
-                            d.child(
-                                div()
-                                    .h_full()
-                                    .w_full()
-                                    .flex()
-                                    .flex_col()
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_between()
-                                            .h(px(40.0))
-                                            .px(px(10.0))
-                                            .border_b_1()
-                                            .border_color(theme.border_color)
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .p(px(2.5))
-                                                    .rounded_full()
-                                                    .bg(theme.elevated_background)
-                                                    .border_1()
-                                                    .border_color(theme.elevated_border_color)
-                                                    .shadow_sm()
-                                                    .child(
-                                                        div()
-                                                            .id("right-sidebar-queue-tab")
-                                                            .px(SPACE_MD)
-                                                            .py(px(3.5))
-                                                            .rounded_full()
-                                                            .text_xs()
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .bg(theme.button_primary)
-                                                            .text_color(theme.button_primary_text)
-                                                            .shadow_sm()
-                                                            .cursor_pointer()
-                                                            .child(tr!("QUEUE_TITLE")),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .id("right-sidebar-lyrics-tab")
-                                                            .px(SPACE_MD)
-                                                            .py(px(3.5))
-                                                            .rounded_full()
-                                                            .text_xs()
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(theme.text_secondary)
-                                                            .cursor_pointer()
-                                                            .hover(|s| s.text_color(theme.text))
-                                                            .on_click(move |_, _, cx| {
-                                                                show_queue_model.update(
-                                                                    cx,
-                                                                    |v, cx| {
-                                                                        *v = false;
-                                                                        // update 不自动通知，见 close-lyrics
-                                                                        cx.notify();
-                                                                    },
-                                                                );
-                                                            })
-                                                            .child(tr!("LYRICS", "Lyrics")),
-                                                    ),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id("close-sidebar-wrap")
-                                                    .size(px(26.0))
-                                                    .rounded_full()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .hover(|s| s.bg(theme.nav_button_hover))
-                                                    .child(
-                                                        nav_button("close-sidebar", CROSS)
-                                                            .on_click(move |_, _, cx| {
-                                                                show_lyrics_model.update(
-                                                                    cx,
-                                                                    |v, cx| {
-                                                                        *v = false;
-                                                                        // update 不自动通知，见 close-lyrics
-                                                                        cx.notify();
-                                                                    },
-                                                                );
-                                                            })
-                                                            .tooltip(build_tooltip(tr!(
-                                                                "CLOSE", "Close"
-                                                            ))),
-                                                    ),
-                                            ),
-                                    )
-                                    .child(
-                                        div().flex_1().h_full().overflow_hidden().child(queue_view),
-                                    ),
-                            )
-                        }
+                    .when(show_queue && show_lyrics, move |d| {
+                        // 两者同时开启时，默认呈现队列，并在顶部提供分段开关切换
+                        let queue_view = AnyView::from(queue_entity)
+                            .cached(StyleRefinement::default().size_full());
+                        d.child(
+                            div()
+                                .h_full()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .h(px(40.0))
+                                        .px(px(10.0))
+                                        .border_b_1()
+                                        .border_color(theme.border_color)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .p(px(2.5))
+                                                .rounded_full()
+                                                .bg(theme.elevated_background)
+                                                .border_1()
+                                                .border_color(theme.elevated_border_color)
+                                                .shadow_sm()
+                                                .child(
+                                                    div()
+                                                        .id("right-sidebar-queue-tab")
+                                                        .px(SPACE_MD)
+                                                        .py(px(3.5))
+                                                        .rounded_full()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .bg(theme.button_primary)
+                                                        .text_color(theme.button_primary_text)
+                                                        .shadow_sm()
+                                                        .cursor_pointer()
+                                                        .child(tr!("QUEUE_TITLE")),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id("right-sidebar-lyrics-tab")
+                                                        .px(SPACE_MD)
+                                                        .py(px(3.5))
+                                                        .rounded_full()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(theme.text_secondary)
+                                                        .cursor_pointer()
+                                                        .hover(|s| s.text_color(theme.text))
+                                                        .on_click(move |_, _, cx| {
+                                                            show_queue_model.update(cx, |v, cx| {
+                                                                *v = false;
+                                                                // update 不自动通知，见 close-lyrics
+                                                                cx.notify();
+                                                            });
+                                                        })
+                                                        .child(tr!("LYRICS", "Lyrics")),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("close-sidebar-wrap")
+                                                .size(px(26.0))
+                                                .rounded_full()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .hover(|s| s.bg(theme.nav_button_hover))
+                                                .child(
+                                                    nav_button("close-sidebar", CROSS)
+                                                        .on_click(move |_, _, cx| {
+                                                            show_lyrics_model.update(
+                                                                cx,
+                                                                |v, cx| {
+                                                                    *v = false;
+                                                                    // update 不自动通知，见 close-lyrics
+                                                                    cx.notify();
+                                                                },
+                                                            );
+                                                        })
+                                                        .tooltip(build_tooltip(tr!(
+                                                            "CLOSE", "Close"
+                                                        ))),
+                                                ),
+                                        ),
+                                )
+                                .child(div().flex_1().h_full().overflow_hidden().child(queue_view)),
+                        )
                     }),
             )
     }

@@ -313,7 +313,7 @@
   },
   "CLOSE": {
     "context": "right_sidebar.rs",
-    "definedIn": "src/ui/right_sidebar.rs:243",
+    "definedIn": "src/ui/right_sidebar.rs:237",
     "plural": false,
     "description": null
   },
@@ -1279,7 +1279,7 @@
   },
   "LYRICS": {
     "context": "right_sidebar.rs",
-    "definedIn": "src/ui/right_sidebar.rs:218",
+    "definedIn": "src/ui/right_sidebar.rs:212",
     "plural": false,
     "description": null
   },

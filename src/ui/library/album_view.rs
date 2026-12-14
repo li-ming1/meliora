@@ -19,9 +19,8 @@ impl AlbumView {
         view_switch_model: Entity<super::NavigationHistory>,
         initial_scroll_offset: Option<f32>,
     ) -> Entity<Self> {
-        let handler_model = view_switch_model.clone();
         let handler = Rc::new(move |cx: &mut App, id: &(u32, String)| {
-            handler_model.update(cx, |_, cx| {
+            view_switch_model.update(cx, |_, cx| {
                 cx.emit(ViewSwitchMessage::Release(id.0 as i64, None))
             })
         });
