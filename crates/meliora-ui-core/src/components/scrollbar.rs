@@ -28,7 +28,9 @@ use meliora_settings::SettingsGlobal;
 
 /// 绘制出来的滑块长度下限。
 const MIN_THUMB_LENGTH: Pixels = px(20.0);
-/// 按下时算作"抓住滑块"的滑块容差范围。
+/// 按下时算作"抓住滑块"的滑块容差范围（两轴各向外扩）：纵向滚动条上它主要
+/// 放宽滑块两端的抓取区——短滑块（`MIN_THUMB_LENGTH`）最需要的就是这 4px；
+/// 横向同理。只扩交叉轴是无效的：鼠标按下前必须命中 6px 宽的 hitbox。
 const THUMB_GRAB_EXPANSION: Pixels = px(4.0);
 
 #[derive(Clone)]
@@ -730,26 +732,16 @@ impl Element for Scrollbar {
                         handler(window, cx);
                     }
 
-                    let expanded_thumb_bounds = match axis {
-                        ScrollbarAxis::Vertical => Bounds {
-                            origin: gpui::Point {
-                                x: thumb_bounds_down.origin.x - THUMB_GRAB_EXPANSION,
-                                y: thumb_bounds_down.origin.y,
-                            },
-                            size: gpui::Size {
-                                width: thumb_bounds_down.size.width + THUMB_GRAB_EXPANSION * 2.0,
-                                height: thumb_bounds_down.size.height,
-                            },
+                    // 两轴同形展开，与方向无关：纵向滚动条的滑块只需要两端（纵向）
+                    // 的抓取余量，横向同理。
+                    let expanded_thumb_bounds = Bounds {
+                        origin: gpui::Point {
+                            x: thumb_bounds_down.origin.x - THUMB_GRAB_EXPANSION,
+                            y: thumb_bounds_down.origin.y - THUMB_GRAB_EXPANSION,
                         },
-                        ScrollbarAxis::Horizontal => Bounds {
-                            origin: gpui::Point {
-                                x: thumb_bounds_down.origin.x,
-                                y: thumb_bounds_down.origin.y - THUMB_GRAB_EXPANSION,
-                            },
-                            size: gpui::Size {
-                                width: thumb_bounds_down.size.width,
-                                height: thumb_bounds_down.size.height + THUMB_GRAB_EXPANSION * 2.0,
-                            },
+                        size: gpui::Size {
+                            width: thumb_bounds_down.size.width + THUMB_GRAB_EXPANSION * 2.0,
+                            height: thumb_bounds_down.size.height + THUMB_GRAB_EXPANSION * 2.0,
                         },
                     };
                     let pointer_axis_position = match axis {
