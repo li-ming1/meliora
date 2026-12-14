@@ -111,8 +111,6 @@ pub struct Theme {
     pub nav_button_hover_border: Rgba,
     pub nav_button_active: Rgba,
     pub nav_button_active_border: Rgba,
-    pub nav_button_pressed: Rgba,
-    pub nav_button_pressed_border: Rgba,
 
     pub playback_button: Rgba,
     pub playback_button_hover: Rgba,
@@ -121,14 +119,6 @@ pub struct Theme {
     pub playback_button_toggled: Rgba,
     pub playback_button_repeat_one: Rgba,
     pub stop_after_current_indicator: Rgba,
-
-    pub window_button: Rgba,
-    pub window_button_hover: Rgba,
-    pub window_button_active: Rgba,
-
-    pub close_button: Rgba,
-    pub close_button_hover: Rgba,
-    pub close_button_active: Rgba,
 
     pub queue_item: Rgba,
     pub queue_item_hover: Rgba,
@@ -194,7 +184,6 @@ pub struct Theme {
 
     pub modal_overlay_bg: Rgba,
 
-    pub text_input_selection: Rgba,
     pub caret_color: Rgba,
     pub text_highlight_background: Rgba,
 
@@ -229,9 +218,7 @@ pub struct Theme {
 
     pub liked_song: Rgba,
 
-    pub status_success: Rgba,
     pub status_error: Rgba,
-    pub status_disabled: Rgba,
 
     pub toast_info_background: Rgba,
     pub toast_info_border: Rgba,
@@ -273,7 +260,7 @@ impl<'de> Deserialize<'de> for Theme {
                 A: MapAccess<'de>,
             {
                 // 主题字段清一色是「JSON 键 == 结构体字段名 == Rgba」这一形态。逐条
-                // 手写 match 分支就是维护 129 份复制粘贴，而漏掉一条不会报错：未知键
+                // 手写 match 分支就是每个颜色字段一份复制粘贴，而漏掉一条不会报错：未知键
                 // 被最后一支当噪音吃掉，该颜色静默停在默认值。宏把键名与字段名成对列
                 // 在唯一一处，新增主题色只加一行。
                 // theme/map/key 由调用点传入：宏体内的自由标识符按定义点解析，
@@ -308,8 +295,6 @@ impl<'de> Deserialize<'de> for Theme {
                         "nav_button_hover_border" => nav_button_hover_border,
                         "nav_button_active" => nav_button_active,
                         "nav_button_active_border" => nav_button_active_border,
-                        "nav_button_pressed" => nav_button_pressed,
-                        "nav_button_pressed_border" => nav_button_pressed_border,
                         "playback_button" => playback_button,
                         "playback_button_hover" => playback_button_hover,
                         "playback_button_active" => playback_button_active,
@@ -317,12 +302,6 @@ impl<'de> Deserialize<'de> for Theme {
                         "playback_button_toggled" => playback_button_toggled,
                         "playback_button_repeat_one" => playback_button_repeat_one,
                         "stop_after_current_indicator" => stop_after_current_indicator,
-                        "window_button" => window_button,
-                        "window_button_hover" => window_button_hover,
-                        "window_button_active" => window_button_active,
-                        "close_button" => close_button,
-                        "close_button_hover" => close_button_hover,
-                        "close_button_active" => close_button_active,
                         "queue_item" => queue_item,
                         "queue_item_hover" => queue_item_hover,
                         "queue_item_active" => queue_item_active,
@@ -377,7 +356,6 @@ impl<'de> Deserialize<'de> for Theme {
                         "menu_item_active" => menu_item_active,
                         "menu_item_border_active" => menu_item_border_active,
                         "modal_overlay_bg" => modal_overlay_bg,
-                        "text_input_selection" => text_input_selection,
                         "caret_color" => caret_color,
                         "text_highlight_background" => text_highlight_background,
                         "palette_item_hover" => palette_item_hover,
@@ -405,9 +383,7 @@ impl<'de> Deserialize<'de> for Theme {
                         "callout_border" => callout_border,
                         "callout_text" => callout_text,
                         "liked_song" => liked_song,
-                        "status_success" => status_success,
                         "status_error" => status_error,
-                        "status_disabled" => status_disabled,
                         "toast_info_background" => toast_info_background,
                         "toast_info_border" => toast_info_border,
                         "toast_info_text" => toast_info_text,
@@ -459,8 +435,6 @@ impl Default for Theme {
             nav_button_hover_border: rgba(0xFFFFFF14),
             nav_button_active: rgb(0x242833),
             nav_button_active_border: rgba(0xFFFFFF1F),
-            nav_button_pressed: rgb(0x2B303D),
-            nav_button_pressed_border: rgba(0xFFFFFF29),
 
             playback_button: rgba(0x00000000),
             playback_button_hover: rgb(0x2A2E3B),
@@ -470,19 +444,11 @@ impl Default for Theme {
             playback_button_repeat_one: rgb(0x10B981),
             stop_after_current_indicator: rgb(0xF59E0B),
 
-            window_button: rgba(0x00000000),
-            window_button_hover: rgb(0x2A2E3B),
-            window_button_active: rgb(0x14161C),
-
             queue_item: rgba(0x00000000),
             queue_item_hover: rgb(0x1D2028),
             queue_item_active: rgb(0x171920),
             queue_item_current: rgb(0x262A36),
             queue_item_selected: rgb(0x2A3148),
-
-            close_button: rgba(0x00000000),
-            close_button_hover: rgb(0x7E2C2C),
-            close_button_active: rgb(0x5B1D1D),
 
             button_primary: rgb(0x4F46E5),
             button_primary_border: rgb(0x6366F1),
@@ -542,7 +508,6 @@ impl Default for Theme {
 
             modal_overlay_bg: rgba(0x00000066),
 
-            text_input_selection: rgba(0x6366F144),
             caret_color: rgb(0xF1F3F5),
             text_highlight_background: rgba(0x6366F130),
 
@@ -577,9 +542,7 @@ impl Default for Theme {
 
             liked_song: rgb(0x688CF0),
 
-            status_success: rgb(0x63C58D),
             status_error: rgb(0xE54D4D),
-            status_disabled: rgb(0x5F5F71),
 
             toast_info_background: rgb(0x1B1E2A),
             toast_info_border: rgb(0x2B3048),
@@ -634,8 +597,6 @@ impl Theme {
             nav_button_hover_border: rgba(0x0000000A),
             nav_button_active: rgb(0xE8EDF5),
             nav_button_active_border: rgba(0x00000012),
-            nav_button_pressed: rgb(0xDEE2E6),
-            nav_button_pressed_border: rgba(0x0000001F),
 
             playback_button: rgba(0x00000000),
             playback_button_hover: rgb(0xEEF2F6),
@@ -645,19 +606,11 @@ impl Theme {
             playback_button_repeat_one: rgb(0x10B981),
             stop_after_current_indicator: rgb(0xF59E0B),
 
-            window_button: rgba(0x00000000),
-            window_button_hover: rgb(0xEEF2F6),
-            window_button_active: rgb(0xDEE2E6),
-
             queue_item: rgba(0x00000000),
             queue_item_hover: rgb(0xF1F3F5),
             queue_item_active: rgb(0xE9ECEF),
             queue_item_current: rgb(0xEEF2F8),
             queue_item_selected: rgb(0xE0E7FF),
-
-            close_button: rgba(0x00000000),
-            close_button_hover: rgb(0xD05555),
-            close_button_active: rgb(0xA83A3A),
 
             button_primary: rgb(0x4F46E5),
             button_primary_border: rgb(0x4338CA),
@@ -717,7 +670,6 @@ impl Theme {
 
             modal_overlay_bg: rgba(0x00000040),
 
-            text_input_selection: rgba(0x4F46E533),
             caret_color: rgb(0x1A1D20),
             text_highlight_background: rgba(0x4F46E52A),
 
@@ -752,9 +704,7 @@ impl Theme {
 
             liked_song: rgb(0x3B63E8),
 
-            status_success: rgb(0x2FA96B),
             status_error: rgb(0xD64545),
-            status_disabled: rgb(0xB2B1BD),
 
             toast_info_background: rgb(0xFDFCFA),
             toast_info_border: rgb(0xE4DFD2),
