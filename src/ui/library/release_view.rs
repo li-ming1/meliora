@@ -358,39 +358,46 @@ impl ReleaseView {
         cx.spawn(async move |this, cx| {
             let loaded = meliora_core::RUNTIME
                 .spawn(async move {
-                    // 查询失败按原样降级（保留占位头部/空列表/未全赞），但不静默：
-                    // 照 sidebar 先例记 warn，使 Err 与正常空结果在日志里可分辨。
+                    // 三条查询各自降级：失败保留上一份可见数据（不静默：照 sidebar
+                    // 先例记 warn，使 Err 与正常空结果在日志里可分辨）。
                     let album = db::get_album_by_id(&pool, album_id)
                         .await
                         .inspect_err(
                             |err| tracing::warn!(error = %err, "album header query failed"),
                         )
                         .ok();
-                    let tracks = db::list_tracks_in_album(&pool, album_id)
-                        .await
-                        .unwrap_or_else(|err| {
+                    // 查询失败不把可见专辑清空（与 playlist_view 的「失败保留旧快照」
+                    // 同口径）：tracks/all_liked 用 Option 把 Err 与合法的空结果分开，
+                    // 落地时只覆盖成功的那一半。
+                    let tracks = match db::list_tracks_in_album(&pool, album_id).await {
+                        Ok(tracks) => Some(tracks),
+                        Err(err) => {
                             tracing::warn!(error = %err, "album tracks query failed");
-                            Arc::new(Vec::new())
-                        });
+                            None
+                        }
+                    };
                     // 与 `compute_all_liked` 完全相同的已点赞专辑检查（含它的空列表
                     // 提前返回），但挪出 UI 线程：这些 id 只在曲目列表加载完后才存在，
-                    // 所以检查就搭在这里跑。
-                    let all_liked = if tracks.is_empty() {
-                        false
-                    } else {
-                        let ids: Vec<i64> = tracks.iter().map(|track| track.id).collect();
-                        db::playlist_contains_all_tracks(&pool, LIKED_SONGS_PLAYLIST_ID, &ids)
-                            .await
-                            .unwrap_or_else(|err| {
-                                tracing::warn!(error = %err, "album liked check query failed");
-                                false
-                            })
+                    // 所以检查就搭在这里跑。检查失败保留旧值，不把星标错误地熄灭。
+                    let all_liked = match &tracks {
+                        None => None,
+                        Some(tracks) if tracks.is_empty() => Some(false),
+                        Some(tracks) => {
+                            let ids: Vec<i64> = tracks.iter().map(|track| track.id).collect();
+                            db::playlist_contains_all_tracks(&pool, LIKED_SONGS_PLAYLIST_ID, &ids)
+                                .await
+                                .map(Some)
+                                .unwrap_or_else(|err| {
+                                    tracing::warn!(error = %err, "album liked check query failed");
+                                    None
+                                })
+                        }
                     };
                     (album, tracks, all_liked)
                 })
                 .await
                 .inspect_err(|err| tracing::warn!(error = ?err, "album reload task failed"))
-                .unwrap_or((None, Arc::new(Vec::new()), false));
+                .unwrap_or((None, None, None));
 
             let _ = this.update(cx, |this, cx| {
                 // 更新的加载已取代这一轮：本结果陈旧。
@@ -409,8 +416,8 @@ impl ReleaseView {
     fn apply_loaded(
         &mut self,
         album: Option<Arc<Album>>,
-        tracks: Arc<Vec<Track>>,
-        all_liked: bool,
+        tracks: Option<Arc<Vec<Track>>>,
+        all_liked: Option<bool>,
         target_track_id: Option<i64>,
         cx: &mut Context<Self>,
     ) {
@@ -445,52 +452,56 @@ impl ReleaseView {
             });
             self.album = album;
         }
-        self.track_ids = tracks.iter().map(|track| track.id).collect();
-        let new_available = Arc::new(
-            tracks
-                .iter()
-                .map(|track| is_track_available_snapshot(cx, track))
-                .collect(),
-        );
-        // 行装配守卫（album_ids 式，先例 artist_detail_view.rs / Table 的
-        // clear_row_views）：曲目内容、可用性、艺人名可见性与 vinyl 模式全部未变
-        // 时保留行实体缓存与列表状态——`reset_with_uniform_height` 会丢掉滚动
-        // 位置与已测行高，重扫无变更触发的 reload 不得把读者弹回顶部。头部/页脚
-        // 不在守卫范围内：它们每次渲染都从 self 现场构建，没有缓存可陈旧。
-        let listing_changed = self.tracks != tracks
-            || self.tracks_available != new_available
-            || prev_artist_name != self.artist_name
-            || prev_vinyl_numbering != self.album.vinyl_numbering;
-        self.tracks = tracks.clone();
-        self.tracks_available = new_available;
-        if listing_changed {
-            self.track_listing = Arc::new(TrackListing::new(
-                tracks.clone(),
-                ArtistNameVisibility::OnlyIfDifferent(self.artist_name.clone()),
-                self.album.vinyl_numbering,
-            ));
-            self.row_views.update(cx, |views, _| views.clear());
-            self.render_counter.update(cx, |counter, _| *counter = 0);
-            // 曲目集合变化等于一张新列表：用统一行高提示重建，滚动条在首次绘制
-            // 收敛真实高度之前大致正确（先例 lyrics.rs 的 reset_with_uniform_height）。
-            // reset 同时把视图送回顶部——「跳转到曲目」的 pending_scroll 随后接管。
-            self.list_state.reset_with_uniform_height(
-                release_list_item_count(tracks.len()),
-                px(ROW_HEIGHT_HINT_PX),
+        if let Some(tracks) = tracks {
+            self.track_ids = tracks.iter().map(|track| track.id).collect();
+            let new_available = Arc::new(
+                tracks
+                    .iter()
+                    .map(|track| is_track_available_snapshot(cx, track))
+                    .collect(),
             );
+            // 行装配守卫（album_ids 式，先例 artist_detail_view.rs / Table 的
+            // clear_row_views）：曲目内容、可用性、艺人名可见性与 vinyl 模式全部未变
+            // 时保留行实体缓存与列表状态——`reset_with_uniform_height` 会丢掉滚动
+            // 位置与已测行高，重扫无变更触发的 reload 不得把读者弹回顶部。头部/页脚
+            // 不在守卫范围内：它们每次渲染都从 self 现场构建，没有缓存可陈旧。
+            let listing_changed = self.tracks != tracks
+                || self.tracks_available != new_available
+                || prev_artist_name != self.artist_name
+                || prev_vinyl_numbering != self.album.vinyl_numbering;
+            self.tracks = tracks.clone();
+            self.tracks_available = new_available;
+            if listing_changed {
+                self.track_listing = Arc::new(TrackListing::new(
+                    tracks.clone(),
+                    ArtistNameVisibility::OnlyIfDifferent(self.artist_name.clone()),
+                    self.album.vinyl_numbering,
+                ));
+                self.row_views.update(cx, |views, _| views.clear());
+                self.render_counter.update(cx, |counter, _| *counter = 0);
+                // 曲目集合变化等于一张新列表：用统一行高提示重建，滚动条在首次绘制
+                // 收敛真实高度之前大致正确（先例 lyrics.rs 的 reset_with_uniform_height）。
+                // reset 同时把视图送回顶部——「跳转到曲目」的 pending_scroll 随后接管。
+                self.list_state.reset_with_uniform_height(
+                    release_list_item_count(tracks.len()),
+                    px(ROW_HEIGHT_HINT_PX),
+                );
+            }
+            self.collection_summary = format_collection_summary(
+                tracks.len() as i64,
+                tracks.iter().map(|track| track.duration).sum(),
+            );
+            self.pending_scroll = target_track_id.and_then(|track_id| {
+                tracks.iter().position(|track| {
+                    track.id == track_id && is_track_available_snapshot(cx, track)
+                })
+            });
+            // 派生的头部状态，每次加载算一次而不是每帧算。
+            self.has_available_tracks = self.tracks_available.iter().any(|&a| a);
         }
-        self.collection_summary = format_collection_summary(
-            tracks.len() as i64,
-            tracks.iter().map(|track| track.duration).sum(),
-        );
-        self.pending_scroll = target_track_id.and_then(|track_id| {
-            tracks
-                .iter()
-                .position(|track| track.id == track_id && is_track_available_snapshot(cx, track))
-        });
-        self.all_liked = all_liked;
-        // 派生的头部状态，每次加载算一次而不是每帧算。
-        self.has_available_tracks = self.tracks_available.iter().any(|&a| a);
+        if let Some(all_liked) = all_liked {
+            self.all_liked = all_liked;
+        }
         self.current_track_in_album = self.compute_current_track_in_album(cx);
 
         cx.notify();
