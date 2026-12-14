@@ -26,6 +26,24 @@ type FolderArtFuture = Shared<BoxFuture<'static, Option<Arc<Vec<u8>>>>>;
 /// 所以限制并发解码数以免内存占用过高。
 const MAX_DECODE_WORKERS: usize = 4;
 
+/// 单个文件夹封面的读盘上限。解码器的 256 MiB 分配上限作用在读盘之后：不先
+/// 限制字节数，一个畸形的巨型 `folder.jpg`（损坏文件/改名的原始图）会在
+/// `std::fs::read` 里先吃满内存再被解码器拒绝——启动扫描每次都会命中。
+/// 与网络封面 `http_source::COVER_MAX_BYTES` 同一量级；正常封面远小于它。
+const MAX_FOLDER_ART_BYTES: u64 = 64 * 1024 * 1024;
+
+/// 有上限地读一个文件：最多读 `max_bytes + 1` 字节，超限返回 `None`。
+/// 用 `take` 而不是先读再检查，避免文件在检查与读取之间变大时仍被整读。
+fn read_capped(path: &std::path::Path, max_bytes: u64) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut reader = std::fs::File::open(path)
+        .ok()?
+        .take(max_bytes.saturating_add(1));
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= max_bytes).then_some(bytes)
+}
+
 /// 单个文件夹封面路径的加载器状态。
 enum FolderArtLoadState {
     /// 加载正在进行；请求方通过共享 future 加入。
@@ -108,7 +126,7 @@ impl FolderArtLoader {
                 // 走，并发闸不被取消旁路（managed_image.rs
                 // run_blocking_with_permit 同款定型）。
                 let _permit = permit;
-                std::fs::read(path).ok().map(Arc::new)
+                read_capped(path.as_std_path(), MAX_FOLDER_ART_BYTES).map(Arc::new)
             })
             .await
             .ok()
@@ -261,6 +279,17 @@ mod tests {
             processed: None,
             source: ArtSource::Embedded,
         }
+    }
+
+    /// 读盘上限必须真的拦住超限文件，缺失文件同样返回 `None`。
+    #[test]
+    fn folder_art_reads_are_capped() {
+        let dir = meliora_test_support::TestDir::new("folder-art-cap");
+        let path = dir.join("cover.jpg");
+        std::fs::write(&path, b"1234").unwrap();
+        assert_eq!(read_capped(&path, 4).as_deref(), Some(&b"1234"[..]));
+        assert!(read_capped(&path, 3).is_none());
+        assert!(read_capped(&dir.join("missing.jpg"), 4).is_none());
     }
 
     /// 回滚后必须重新可解码：这是 `forget` 存在的全部理由。
