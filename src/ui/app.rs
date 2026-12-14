@@ -1062,6 +1062,13 @@ pub fn run() -> anyhow::Result<()> {
 
                 // 刷出最后那段未听完的记录，免得一次会话的最后几秒丢失。
                 // `write_rows` 走 tokio，所以在后台线程上经 RUNTIME 的上下文执行。
+
+                // 退出路径的收听统计收口（契约见 `stats::drain_inflight_flushes_for_exit`
+                // 与 `settings::flush_pending_settings` 的文档）：先等在途异步 flush
+                // 清零，再取半行。否则早先 spawn 但尚未执行的那批行会随进程退出无声
+                // 丢失——本路径与硬阀门 exit(70) 分支必须同款（Phase B1 拆分时后者已
+                // 更新、本处漏掉）。同步等待上限 500ms，只在 flush 卡住时付出。
+                crate::stats::drain_inflight_flushes_for_exit();
                 let pending_rows = {
                     let stats = cx.global::<crate::stats::StatsHandle>();
                     let mut recorder = stats.0.lock_recovered();

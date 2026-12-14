@@ -2455,7 +2455,7 @@
   },
   "UPDATE_RESTART_FAILED_TOAST": {
     "context": "updater.rs",
-    "definedIn": "src/updater.rs:454",
+    "definedIn": "src/updater.rs:458",
     "plural": false,
     "description": null
   },
