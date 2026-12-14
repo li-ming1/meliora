@@ -332,10 +332,18 @@ impl FileWriter {
             // 过去一次瞬时错误（杀毒软件占用、文件系统短暂抖动）会让本次会话
             // 余下时间的文件日志彻底失效且不留原因。改成重开落盘通道：抖动只为
             // 当前这一条在途记录买单；只有路径再也打不开时才彻底放弃。
-            // 重开前先补建目录：file-rotate 在建不出目录时内部 expect panic，
-            // 而这里是持锁的日志路径，release（panic=abort）下会直接带走进程。
-            if let Some(parent) = self.path.parent() {
-                let _ = fs::create_dir_all(parent);
+            // 重开前先补建目录**并检查结果**：file-rotate 的 `new` 在目录建不
+            // 出来时内部 `expect("create dir")` panic，而这里持着日志互斥锁——
+            // panic=abort 下 panic 钩子还会再来取同一把锁（`flush`），会挂死而
+            // 不是 abort。建不出来就关掉文件日志（`None`）：本会话可观测性降
+            // 级，但不把进程带走。
+            let parent_ready = self
+                .path
+                .parent()
+                .is_some_and(|parent| fs::create_dir_all(parent).is_ok());
+            if !parent_ready {
+                *state = None;
+                return;
             }
             *state = new_log_rotate(&self.path);
         }
