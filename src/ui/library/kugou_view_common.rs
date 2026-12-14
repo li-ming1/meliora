@@ -49,6 +49,11 @@ pub(crate) struct LikeState {
     liked: HashSet<String>,
     unliked: HashSet<String>,
     in_flight: HashSet<String>,
+    /// 账号代纪：`clear()`（换号/登出）递增。乐观更新的结果回调跨网络往返，
+    /// 旧账号回调落地时若代纪已变，既不回滚也不碰 `in_flight`——否则旧账号的
+    /// 失败快照会把它的 liked/unliked 旗标写进新账号的会话状态（契约 3 的
+    /// 视图级同型守卫）。
+    epoch: u64,
 }
 
 /// 一次乐观更新的失败回滚快照。
@@ -57,11 +62,14 @@ struct LikeSnapshot {
     want_liked: bool,
     was_liked: bool,
     was_unliked: bool,
+    /// 发起本次更新的账号代纪；落地时与 `LikeState::epoch` 不符即丢弃。
+    epoch: u64,
 }
 
 impl LikeState {
-    /// 账号切换/重置：三个集合一并清空。
+    /// 账号切换/重置：三个集合一并清空，并递增代纪使旧账号的在途回调失效。
     pub(crate) fn clear(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.liked.clear();
         self.unliked.clear();
         self.in_flight.clear();
@@ -101,6 +109,7 @@ impl LikeState {
             want_liked,
             was_liked: self.liked.contains(hash),
             was_unliked: self.unliked.contains(hash),
+            epoch: self.epoch,
         };
         if want_liked {
             self.liked.insert(hash.to_string());
@@ -118,6 +127,11 @@ impl LikeState {
 
     /// 结果落地：移除在途标记；失败按快照回滚。返回是否需要重绘（仅失败为 true）。
     fn finish(&mut self, hash: &str, liked: bool, snapshot: LikeSnapshot) -> bool {
+        // 账号已切换（或状态被整体重置）：旧账号的结果既不回滚也不释放
+        // `in_flight`——那个标记此刻可能属于新账号对同一首的新一次点击。
+        if snapshot.epoch != self.epoch {
+            return false;
+        }
         self.in_flight.remove(hash);
         if liked {
             return false;
@@ -276,6 +290,30 @@ mod tests {
         let snapshot = state.begin_with("h", false, false).expect("first click");
         assert!(!state.finish("h", true, snapshot));
         assert!(state.is_liked_with("h", false, false));
+        assert!(state.begin_with("h", false, false).is_some());
+    }
+
+    /// 换号（`clear`）后，旧账号在途请求的结果不得写进新账号的会话状态：
+    /// 失败不回滚，也不得释放新账号对同一首重新发起的在途标记。
+    #[test]
+    fn stale_result_after_account_switch_is_ignored() {
+        let mut state = LikeState::default();
+        // 旧账号：普通页点成已赞，请求在途。
+        let stale = state.begin_with("h", false, false).expect("old click");
+        state.clear();
+
+        // 新账号：同一首再次点击（新的在途标记与乐观值）。
+        let fresh = state.begin_with("h", false, false).expect("new click");
+        // 旧账号的失败回调不得回滚新状态，也不得清掉新在途标记。
+        assert!(!state.finish("h", false, stale));
+        assert!(state.is_liked_with("h", false, false));
+        assert!(
+            state.begin_with("h", false, false).is_none(),
+            "new in-flight must survive the stale callback"
+        );
+
+        // 新账号的回调仍正常落地并释放在途标记。
+        assert!(!state.finish("h", true, fresh));
         assert!(state.begin_with("h", false, false).is_some());
     }
 }
