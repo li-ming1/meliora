@@ -158,7 +158,7 @@ impl Render for LibrarySettings {
                         .into();
 
                 div()
-                    .id(format!("library-scan-path-{idx}"))
+                    .id(("library-scan-path", idx))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
@@ -191,7 +191,7 @@ impl Render for LibrarySettings {
                             .style(ButtonStyle::Minimal)
                             .intent(ButtonIntent::Secondary)
                             .child(icon(TRASH).size(ICON_SM))
-                            .id(format!("library-scan-remove-{idx}"))
+                            .id(("library-scan-remove", idx))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if LibrarySettings::remove_folder(settings.clone(), &path_clone, cx)
                                 {

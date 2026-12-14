@@ -503,7 +503,7 @@ impl KugouRanksView {
     ) -> impl IntoElement {
         let active = self.tab == tab;
         button()
-            .id(format!("kugou-rank-tab-{:?}", tab))
+            .id(("kugou-rank-tab", tab as usize))
             .style(if active {
                 ButtonStyle::Regular
             } else {
