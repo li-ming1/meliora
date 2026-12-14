@@ -1,10 +1,7 @@
 //! 酷狗发现页：平台榜单列表（含每个榜单的曲目）与每日推荐歌单。在线曲目的串流
 //! 方式与云歌单页相同。受 `kugou` cargo feature 门控。
 
-use std::{
-    collections::HashSet,
-    sync::{Arc, LazyLock, Mutex},
-};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::ui::online_track_row::{error_line, muted_line};
 use cntp_i18n::tr;
@@ -25,7 +22,8 @@ use crate::ui::{
     },
     kugou::{KugouRank, KugouTrackInfo, parse_rank_tracks, parse_ranks, parse_recommend_tracks},
     library::{
-        EscapeBack, kugou_view_common, kugou_view_common::TracksState, view_header::view_header,
+        EscapeBack, kugou_view_common, kugou_view_common::HasLikeState,
+        kugou_view_common::TracksState, view_header::view_header,
     },
     models::PlaybackInfo,
     online_common::{
@@ -108,14 +106,28 @@ pub struct KugouRanksView {
     /// 每日推荐加载世代（登录键数据，守卫语义同上）。
     recommend_generation: u64,
     recommend: RecommendState,
-    /// 本次会话内点过赞的 hash（驱动星标图标）
-    liked: HashSet<String>,
-    /// 有赞/取消赞请求已在途的 hash；这些行上的额外点击在请求落地前一律忽略
-    like_in_flight: HashSet<String>,
+    /// 本次会话内的点赞状态：乐观覆盖、在途去重与失败回滚（实现见
+    /// `kugou_view_common::LikeState`，与歌单页共用）。
+    liked: kugou_view_common::LikeState,
     scroll_handle: ScrollHandle,
     /// 虚拟化曲目列表（打开的榜单或每日推荐）的滚动位置；可见列表一变就重置，
     /// 使其从顶部开始。
     tracks_scroll_handle: UniformListScrollHandle,
+}
+
+impl kugou_view_common::HasLikeState for KugouRanksView {
+    fn like_state(&self) -> &kugou_view_common::LikeState {
+        &self.liked
+    }
+
+    fn like_state_mut(&mut self) -> &mut kugou_view_common::LikeState {
+        &mut self.liked
+    }
+
+    /// 榜单与每日推荐页都是普通页：会话赞 OR 全局集合，不涉及 `unliked`。
+    fn is_liked_playlist(&self) -> bool {
+        false
+    }
 }
 
 impl KugouRanksView {
@@ -135,8 +147,7 @@ impl KugouRanksView {
                 ranks_generation: 0,
                 recommend_generation: 0,
                 recommend: RecommendState::Idle,
-                liked: HashSet::new(),
-                like_in_flight: HashSet::new(),
+                liked: kugou_view_common::LikeState::default(),
                 scroll_handle: ScrollHandle::new(),
                 tracks_scroll_handle: UniformListScrollHandle::new(),
             };
@@ -181,7 +192,6 @@ impl KugouRanksView {
         self.has_more_tracks = false;
         self.track_generation = self.track_generation.wrapping_add(1);
         self.liked.clear();
-        self.like_in_flight.clear();
         self.recommend = RecommendState::Idle;
         self.stage_focus_index = 0;
         self.ranks_generation += 1;
@@ -414,50 +424,6 @@ impl KugouRanksView {
         cx.notify();
     }
 
-    fn is_liked(&self, hash: &str) -> bool {
-        self.liked.contains(hash) || crate::ui::kugou::liked_set_contains(hash)
-    }
-
-    fn toggle_like(&mut self, track: &KugouTrackInfo, cx: &mut Context<Self>) {
-        let hash = track.hash.clone();
-        // 每首曲目同时只有一个赞/取消赞请求；请求已在途期间的点击被忽略
-        if !self.like_in_flight.insert(hash.clone()) {
-            return;
-        }
-        let want_liked = !self.is_liked(&hash);
-        // 供失败回滚使用的快照
-        let was_liked = self.liked.contains(&hash);
-        // 乐观更新
-        if want_liked {
-            self.liked.insert(hash.clone());
-        } else {
-            self.liked.remove(&hash);
-        }
-        cx.notify();
-
-        // 结果回调是唯一的回滚机制：失败立即还原乐观更新。此前轮询全局
-        // liked-set，失败要等满 30s，且集合本就匹配时还会把它误判成成功。
-        let entity = cx.weak_entity();
-        let on_result = move |liked: bool, cx: &mut App| {
-            let _ = entity.update(cx, |view, cx| {
-                view.like_in_flight.remove(&hash);
-                if !liked {
-                    if was_liked {
-                        view.liked.insert(hash.clone());
-                    } else {
-                        view.liked.remove(&hash);
-                    }
-                    cx.notify();
-                }
-            });
-        };
-        if want_liked {
-            crate::ui::kugou::like_track_with_result(cx, track, on_result);
-        } else {
-            crate::ui::kugou::unlike_track_with_result(cx, track, on_result);
-        }
-    }
-
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let title = if self.tab == Tab::DailyRecommend {
             tr!("KUGOU_DAILY_RECOMMEND", "Daily Recommend")
@@ -670,8 +636,8 @@ impl KugouRanksView {
             cx,
             "kugou-rank-track",
             false,
-            |view, hash| view.is_liked(hash),
-            |view, track, cx| view.toggle_like(track, cx),
+            |view, hash| view.track_liked(hash),
+            |view, track, cx| kugou_view_common::toggle_track_like(view, track, cx),
         )
     }
 
@@ -742,7 +708,7 @@ impl KugouRanksView {
         let theme = cx.global::<Theme>();
         let focus = self.stage_focus_index.min(tracks.len().saturating_sub(1));
         let focus_track = &tracks[focus];
-        let liked = self.is_liked(&focus_track.hash);
+        let liked = self.track_liked(&focus_track.hash);
 
         let (is_playing_focus_track, is_paused_focus_track) = if cx.has_global::<PlaybackInfo>() {
             let info = cx.global::<PlaybackInfo>();
@@ -954,7 +920,7 @@ impl KugouRanksView {
                                             }),
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toggle_like(&like_track, cx);
+                                        kugou_view_common::toggle_track_like(this, &like_track, cx);
                                     })),
                             )
                             .child(

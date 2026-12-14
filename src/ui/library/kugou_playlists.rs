@@ -2,10 +2,7 @@
 //! （共享行会忽略双击的第二次点击，故双击不会把「取链接 + 打开」跑两遍）。
 //! 受 `kugou` cargo feature 门控。
 
-use std::{
-    collections::HashSet,
-    sync::{Arc, LazyLock, Mutex},
-};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::online_track_row::{error_line, muted_line};
@@ -31,7 +28,7 @@ use crate::ui::{
     kugou::{KugouPlaylistInfo, KugouTrackInfo, parse_playlists, parse_tracks},
     library::{
         kugou_view_common,
-        kugou_view_common::{TracksState, load_failed_message},
+        kugou_view_common::{HasLikeState, TracksState, load_failed_message},
         view_header::view_header,
     },
     online_common::{
@@ -126,13 +123,9 @@ pub struct KugouPlaylistsView {
     track_generation: u64,
     /// 歌单列表加载世代：账号代纪切换与重复刷新递增，旧响应落地时丢弃。
     list_generation: u64,
-    /// 本次会话内点过赞的曲目 hash（驱动星标图标）
-    liked: HashSet<String>,
-    /// 本次会话内用户显式取消赞的 hash。只在查看「我喜欢的」歌单
-    /// （listid 2）时有意义——那里每首曲目默认都已点赞。
-    unliked: HashSet<String>,
-    /// 有赞/取消赞请求已在途的 hash；这些行上的额外点击在请求落地前一律忽略
-    like_in_flight: HashSet<String>,
+    /// 本次会话内的点赞状态：乐观覆盖、在途去重与失败回滚（实现见
+    /// `kugou_view_common::LikeState`，与榜单页共用）。
+    liked: kugou_view_common::LikeState,
     scroll_handle: ScrollHandle,
     /// 虚拟化歌单总览的滚动位置；打开某个歌单时重置，
     /// 使返回总览时从顶部开始。
@@ -144,6 +137,21 @@ pub struct KugouPlaylistsView {
     import_input: Option<Entity<Textbox>>,
     import_busy: bool,
     import_status: SharedString,
+}
+
+impl kugou_view_common::HasLikeState for KugouPlaylistsView {
+    fn like_state(&self) -> &kugou_view_common::LikeState {
+        &self.liked
+    }
+
+    fn like_state_mut(&mut self) -> &mut kugou_view_common::LikeState {
+        &mut self.liked
+    }
+
+    /// 「我喜欢的」歌单（listid 2）里每首曲目默认已点赞，判据与其它页不同。
+    fn is_liked_playlist(&self) -> bool {
+        self.selected.as_ref().is_some_and(|s| s.listid == 2)
+    }
 }
 
 impl KugouPlaylistsView {
@@ -160,9 +168,7 @@ impl KugouPlaylistsView {
                 has_more_tracks: false,
                 track_generation: 0,
                 list_generation: 0,
-                liked: HashSet::new(),
-                unliked: HashSet::new(),
-                like_in_flight: HashSet::new(),
+                liked: kugou_view_common::LikeState::default(),
                 scroll_handle: ScrollHandle::new(),
                 playlists_scroll_handle: UniformListScrollHandle::new(),
                 tracks_scroll_handle: UniformListScrollHandle::new(),
@@ -216,8 +222,6 @@ impl KugouPlaylistsView {
         self.has_more_tracks = false;
         self.track_generation = self.track_generation.wrapping_add(1);
         self.liked.clear();
-        self.unliked.clear();
-        self.like_in_flight.clear();
         self.import_open = false;
         self.import_input = None;
         self.import_busy = false;
@@ -308,7 +312,7 @@ impl KugouPlaylistsView {
         self.has_more_tracks = false;
         // 使上一次会话（本歌单或别的歌单）仍留在途的分页响应失效
         self.track_generation += 1;
-        self.unliked.clear();
+        self.liked.clear_unliked();
         self.scroll_handle = ScrollHandle::new();
         self.playlists_scroll_handle = UniformListScrollHandle::new();
         self.tracks_scroll_handle = UniformListScrollHandle::new();
@@ -492,66 +496,6 @@ impl KugouPlaylistsView {
         self.has_more_tracks = false;
         self.track_generation += 1;
         cx.notify();
-    }
-
-    /// `hash` 此刻该不该显示为已点赞。除「我喜欢的」歌单（listid 2）之外，
-    /// 判据都是会话集合 OR 进程级已点赞集合（由共享的赞/取消赞辅助函数保持同步）；
-    /// 在 listid 2 内部由全局集合决定，再减去本会话被用户取消赞的 hash。
-    fn is_track_liked(&self, hash: &str) -> bool {
-        if self.selected.as_ref().is_some_and(|s| s.listid == 2) {
-            crate::ui::kugou::liked_set_contains(hash) && !self.unliked.contains(hash)
-        } else {
-            self.liked.contains(hash) || crate::ui::kugou::liked_set_contains(hash)
-        }
-    }
-
-    /// 带点击去重的乐观赞/取消赞；请求失败时结果回调把快照回滚。
-    /// 对齐 `KugouRanksView::toggle_like`，外加「我喜欢的」歌单（listid 2）
-    /// 需要的 `unliked` 集合。
-    fn toggle_like(&mut self, track: &KugouTrackInfo, cx: &mut Context<Self>) {
-        let hash = track.hash.clone();
-        // 每首曲目同时只有一个赞/取消赞请求；请求已在途期间的点击被忽略
-        if !self.like_in_flight.insert(hash.clone()) {
-            return;
-        }
-        let want_liked = !self.is_track_liked(&hash);
-        // 供失败回滚使用的快照
-        let was_liked = self.liked.contains(&hash);
-        let was_unliked = self.unliked.contains(&hash);
-        if want_liked {
-            self.unliked.remove(&hash);
-            self.liked.insert(hash.clone());
-        } else {
-            self.unliked.insert(hash.clone());
-            self.liked.remove(&hash);
-        }
-        cx.notify();
-
-        // 结果回调是唯一的回滚机制：失败立即还原两个集合的乐观更新。
-        let entity = cx.weak_entity();
-        let on_result = move |liked: bool, cx: &mut App| {
-            let _ = entity.update(cx, |view, cx| {
-                view.like_in_flight.remove(&hash);
-                if !liked {
-                    if was_liked {
-                        view.liked.insert(hash.clone());
-                    } else {
-                        view.liked.remove(&hash);
-                    }
-                    if was_unliked {
-                        view.unliked.insert(hash.clone());
-                    } else {
-                        view.unliked.remove(&hash);
-                    }
-                    cx.notify();
-                }
-            });
-        };
-        if want_liked {
-            crate::ui::kugou::like_track_with_result(cx, track, on_result);
-        } else {
-            crate::ui::kugou::unlike_track_with_result(cx, track, on_result);
-        }
     }
 
     // ---- 外部歌单导入（网易云 / QQ → 酷狗）----
@@ -826,8 +770,8 @@ impl KugouPlaylistsView {
             cx,
             "kugou-track",
             true,
-            |view, hash| view.is_track_liked(hash),
-            |view, track, cx| view.toggle_like(track, cx),
+            |view, hash| view.track_liked(hash),
+            |view, track, cx| kugou_view_common::toggle_track_like(view, track, cx),
         )
     }
 }

@@ -1,12 +1,13 @@
 //! 两个酷狗发现视图（`kugou_ranks` 与 `kugou_playlists`）的共享部分：固定的曲目行高、
-//! 曲目行视图构造器、共享加载态与加载失败文案。与它的两个使用者一起受 `kugou`
-//! cargo feature 门控。
+//! 曲目行视图构造器、共享加载态、加载失败文案与点赞状态机。与它的两个使用者一起受
+//! `kugou` cargo feature 门控。
 //!
 //! 这里放的是当所有真实差异——元素 id 前缀、时长补齐、已点赞谓词、点赞回调——都改为
 //! 参数注入后，两个视图之间逐字节相同的片段（2026-10-15 收编台阶 D）。同一轮收编里与
 //! 音源无关的布局片段（列表容器、页面滚动器、Load More 药丸）住在 `ui::online_common`；
 //! 本文件只收天生属于酷狗的部分（liked-set 谓词、播放/点赞/下载回调、加载失败文案与共享加载态）。
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use cntp_i18n::tr;
@@ -41,6 +42,150 @@ pub(crate) enum TracksState {
     Idle,
     Loading,
     Failed(SharedString),
+}
+
+/// 两个发现视图共用的点赞状态：会话内乐观覆盖、在途去重与失败回滚。
+///
+/// `unliked` 只服务「我喜欢的」歌单（listid 2）：该页每首曲目默认已点赞，
+/// 判据是「全局集合 − 本会话取消赞」；其余页面的判据是「会话赞 OR 全局集合」，
+/// 因此其它视图不会往里写。账号切换清三个集合；打开另一个歌单只清 `unliked`
+/// （会话赞跨歌单继续有效）。
+#[derive(Default)]
+pub(crate) struct LikeState {
+    liked: HashSet<String>,
+    unliked: HashSet<String>,
+    in_flight: HashSet<String>,
+}
+
+/// 一次乐观更新的失败回滚快照。
+#[derive(Clone, Copy)]
+struct LikeSnapshot {
+    want_liked: bool,
+    was_liked: bool,
+    was_unliked: bool,
+}
+
+impl LikeState {
+    /// 账号切换/重置：三个集合一并清空。
+    pub(crate) fn clear(&mut self) {
+        self.liked.clear();
+        self.unliked.clear();
+        self.in_flight.clear();
+    }
+
+    /// 打开另一个歌单：只清「本会话取消赞」。
+    pub(crate) fn clear_unliked(&mut self) {
+        self.unliked.clear();
+    }
+
+    fn is_liked_with(&self, hash: &str, liked_playlist: bool, global_liked: bool) -> bool {
+        if liked_playlist {
+            global_liked && !self.unliked.contains(hash)
+        } else {
+            self.liked.contains(hash) || global_liked
+        }
+    }
+
+    /// 在途去重 + 乐观更新。`None` 表示该曲目已有请求在途。
+    fn begin(&mut self, hash: &str, liked_playlist: bool) -> Option<LikeSnapshot> {
+        let global_liked = crate::ui::kugou::liked_set_contains(hash);
+        self.begin_with(hash, liked_playlist, global_liked)
+    }
+
+    /// 纯状态机入口：全局已点赞状态由调用方给入，便于单测。
+    fn begin_with(
+        &mut self,
+        hash: &str,
+        liked_playlist: bool,
+        global_liked: bool,
+    ) -> Option<LikeSnapshot> {
+        if !self.in_flight.insert(hash.to_string()) {
+            return None;
+        }
+        let want_liked = !self.is_liked_with(hash, liked_playlist, global_liked);
+        let snapshot = LikeSnapshot {
+            want_liked,
+            was_liked: self.liked.contains(hash),
+            was_unliked: self.unliked.contains(hash),
+        };
+        if want_liked {
+            self.liked.insert(hash.to_string());
+            if liked_playlist {
+                self.unliked.remove(hash);
+            }
+        } else {
+            self.liked.remove(hash);
+            if liked_playlist {
+                self.unliked.insert(hash.to_string());
+            }
+        }
+        Some(snapshot)
+    }
+
+    /// 结果落地：移除在途标记；失败按快照回滚。返回是否需要重绘（仅失败为 true）。
+    fn finish(&mut self, hash: &str, liked: bool, snapshot: LikeSnapshot) -> bool {
+        self.in_flight.remove(hash);
+        if liked {
+            return false;
+        }
+        if snapshot.was_liked {
+            self.liked.insert(hash.to_string());
+        } else {
+            self.liked.remove(hash);
+        }
+        if snapshot.was_unliked {
+            self.unliked.insert(hash.to_string());
+        } else {
+            self.unliked.remove(hash);
+        }
+        true
+    }
+}
+
+/// 视图提供点赞状态与「当前是否在『我喜欢的』歌单」。
+pub(crate) trait HasLikeState {
+    fn like_state(&self) -> &LikeState;
+    fn like_state_mut(&mut self) -> &mut LikeState;
+    fn is_liked_playlist(&self) -> bool;
+
+    /// 行渲染与舞台焦点用的前置判定（全局已点赞集合在此取）。
+    fn track_liked(&self, hash: &str) -> bool {
+        self.like_state().is_liked_with(
+            hash,
+            self.is_liked_playlist(),
+            crate::ui::kugou::liked_set_contains(hash),
+        )
+    }
+}
+
+/// 赞/取消赞的完整流程：在途去重、乐观更新、失败回滚。两个发现视图共用；
+/// 视图只需持有 [`LikeState`] 并声明当前是否在「我喜欢的」歌单里。
+pub(crate) fn toggle_track_like<V: HasLikeState + 'static>(
+    view: &mut V,
+    track: &KugouTrackInfo,
+    cx: &mut Context<V>,
+) {
+    let hash = track.hash.clone();
+    let liked_playlist = view.is_liked_playlist();
+    let Some(snapshot) = view.like_state_mut().begin(&hash, liked_playlist) else {
+        return;
+    };
+    cx.notify();
+
+    // 结果回调是唯一的回滚机制：失败立即还原乐观更新。
+    let entity = cx.weak_entity();
+    let on_result = move |liked: bool, cx: &mut App| {
+        let _ = entity.update(cx, |view, cx| {
+            if view.like_state_mut().finish(&hash, liked, snapshot) {
+                cx.notify();
+            }
+        });
+    };
+    if snapshot.want_liked {
+        crate::ui::kugou::like_track_with_result(cx, track, on_result);
+    } else {
+        crate::ui::kugou::unlike_track_with_result(cx, track, on_result);
+    }
 }
 
 /// 为两个视图之一构造一行发现曲目。行本身是 [`track_row`]；两个视图之间的差异只有
@@ -104,5 +249,39 @@ mod tests {
     #[test]
     fn shared_online_row_constants_are_pinned() {
         assert_eq!(ONLINE_TRACK_ROW_HEIGHT, 60.0);
+    }
+
+    /// 普通页：点一下转成「已赞」，在途时再点被忽略，失败回滚到点前状态。
+    #[test]
+    fn optimistic_like_rolls_back_on_failure() {
+        let mut state = LikeState::default();
+        let snapshot = state.begin_with("h", false, false).expect("first click");
+        assert!(snapshot.want_liked);
+        assert!(state.is_liked_with("h", false, false));
+        assert!(state.begin_with("h", false, false).is_none());
+        assert!(state.finish("h", false, snapshot));
+        assert!(!state.is_liked_with("h", false, false));
+    }
+
+    /// 「我喜欢的」歌单：曲目默认全局已赞；取消赞先只落本会话，失败回滚后
+    /// 重新可见为已赞。
+    #[test]
+    fn liked_playlist_unlike_rolls_back_to_globally_liked() {
+        let mut state = LikeState::default();
+        let snapshot = state.begin_with("h", true, true).expect("first click");
+        assert!(!snapshot.want_liked);
+        assert!(!state.is_liked_with("h", true, true));
+        assert!(state.finish("h", false, snapshot));
+        assert!(state.is_liked_with("h", true, true));
+    }
+
+    /// 成功落地：保留乐观值、清掉在途标记（同一首能再点一次）。
+    #[test]
+    fn success_keeps_optimistic_value_and_releases_in_flight() {
+        let mut state = LikeState::default();
+        let snapshot = state.begin_with("h", false, false).expect("first click");
+        assert!(!state.finish("h", true, snapshot));
+        assert!(state.is_liked_with("h", false, false));
+        assert!(state.begin_with("h", false, false).is_some());
     }
 }
