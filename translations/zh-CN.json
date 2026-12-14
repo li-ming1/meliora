@@ -325,6 +325,7 @@
   "TRACK_DISC": "碟片 {{num}}",
   "TRACK_DISC_SUBTITLE": "碟片 {{num}} - {{subtitle}}",
   "TRACK_NUMBER": "#",
+  "TRACK_NUMBER_FALLBACK": "曲目 {{number}}",
   "TRACK_SIDE": "{{side}} 面",
   "UNKNOWN_ARTIST": "未知艺人",
   "UNKNOWN_TRACK": "未知曲目",

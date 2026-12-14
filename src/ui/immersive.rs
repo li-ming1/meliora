@@ -1095,7 +1095,16 @@ impl ImmersiveView {
                 let title = ui_data
                     .as_ref()
                     .and_then(|u| u.name.clone())
-                    .unwrap_or_else(|| SharedString::from(format!("Track #{}", idx + 1)));
+                    .unwrap_or_else(|| {
+                        let number = idx + 1;
+                        tr!(
+                            "TRACK_NUMBER_FALLBACK",
+                            "Track #{{number}}",
+                            number = number
+                        )
+                        .to_string()
+                        .into()
+                    });
                 let artist = ui_data
                     .as_ref()
                     .and_then(|u| u.artist_name.clone())

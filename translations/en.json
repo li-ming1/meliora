@@ -400,6 +400,7 @@
   "TRACK_DISC": "Disc {{num}}",
   "TRACK_DISC_SUBTITLE": "Disc {{num}} - {{subtitle}}",
   "TRACK_NUMBER": "#",
+  "TRACK_NUMBER_FALLBACK": "Track #{{number}}",
   "TRACK_SIDE": "Side {{side}}",
   "TRAY_HIDE": "Hide Window",
   "TRAY_NEXT": "Next",
