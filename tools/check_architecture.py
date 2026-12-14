@@ -1050,15 +1050,145 @@ def print_module_graph() -> None:
         print(f"{crate_dir.name}\t{len(nodes)} 节点\t{sum(len(v) for v in edges.values())} 边")
 
 
+_BIN_MOD_RE = re.compile(
+    r'(?:(?:#\[path\s*=\s*"([^"]+)"\])\s*)?'
+    r'(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;'
+)
+_BIN_USE_RE = re.compile(r"\buse\s+crate::([^;]+);", re.DOTALL)
+_BIN_REF_RE = re.compile(r"\bcrate::([a-z0-9_]+(?:::[a-z0-9_]+)*)")
+
+
+def _bin_module_graph() -> dict[str, set[str]]:
+    """bin（`src/main.rs`）的完整模块路径依赖图。
+
+    与 `_module_graph` 的一/二级粗节点不同，bin 用完整模块路径：
+    `ui::library::kugou_playlists` 与 `ui::library` 是不同节点，装配层一旦
+    引入环，报出的就是具体的一对文件模块。测试文件与 `#[cfg(test)]` 块与
+    member 图一样排除（`_drop_cfg_test_blocks`）。
+    """
+    modules: dict[tuple[str, ...], pathlib.Path] = {}
+    seen: set[pathlib.Path] = set()
+
+    def visit(path: pathlib.Path, prefix: tuple[str, ...]) -> None:
+        path = path.resolve()
+        if path in seen:
+            return
+        seen.add(path)
+        if prefix:
+            modules[prefix] = path
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        text = _drop_cfg_test_blocks(_strip_comments_and_strings(raw))
+        # `#[path = "..."] mod x;` 的路径字面量会被字符串剥离抹掉，从原文抓。
+        path_names: set[str] = set()
+        for match in re.finditer(
+            r'#\[path\s*=\s*"([^"]+)"\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;',
+            raw,
+        ):
+            name = match.group(2)
+            path_names.add(name)
+            child = (path.parent / match.group(1)).resolve()
+            if not child.is_file():
+                continue
+            try:
+                rel = child.relative_to(ROOT).as_posix()
+            except ValueError:
+                continue
+            if not _is_test_file(rel):
+                visit(child, prefix + (name,))
+        for match in _BIN_MOD_RE.finditer(text):
+            name = match.group(2)
+            if name in path_names:
+                continue
+            for rel in _module_file_candidates(path, name):
+                if _is_test_file(rel):
+                    continue
+                visit(ROOT / rel, prefix + (name,))
+                break
+
+    visit(ROOT / "src" / "main.rs", ())
+
+    def resolve(segments: tuple[str, ...]) -> tuple[str, ...] | None:
+        for end in range(len(segments), 0, -1):
+            if segments[:end] in modules:
+                return segments[:end]
+        return None
+
+    edges: dict[str, set[str]] = {"::".join(key): set() for key in modules}
+    for prefix, path in modules.items():
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        text = _drop_cfg_test_blocks(_strip_comments_and_strings(raw))
+        refs: list[tuple[str, ...]] = []
+        for match in _BIN_USE_RE.finditer(text):
+            for part in re.split(r"[,{}]", match.group(1)):
+                part = part.strip().split(" as ")[0].strip().rstrip(":")
+                if part:
+                    refs.append(tuple(part.split("::")))
+        for match in _BIN_REF_RE.finditer(text):
+            refs.append(tuple(match.group(1).split("::")))
+        me = "::".join(prefix)
+        for ref in refs:
+            target = resolve(ref)
+            if target is not None and target != prefix:
+                edges[me].add("::".join(target))
+    return edges
+
+
+def _find_sccs(edges: dict[str, set[str]]) -> list[list[str]]:
+    """迭代式 Tarjan：返回全部强连通分量（节点须在 `edges` 里，哪怕无出边）。"""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    counter = 0
+    components: list[list[str]] = []
+    for start in sorted(edges):
+        if start in index:
+            continue
+        work = [(start, iter(sorted(edges.get(start, ()))))]
+        while work:
+            node, it = work[-1]
+            if node not in index:
+                index[node] = low[node] = counter
+                counter += 1
+                stack.append(node)
+                on_stack.add(node)
+            advanced = False
+            for nxt in it:
+                if nxt not in index:
+                    work.append((nxt, iter(sorted(edges.get(nxt, ())))))
+                    advanced = True
+                    break
+                if nxt in on_stack:
+                    low[node] = min(low[node], index[nxt])
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                comp: list[str] = []
+                while True:
+                    item = stack.pop()
+                    on_stack.discard(item)
+                    comp.append(item)
+                    if item == node:
+                        break
+                components.append(comp)
+    return components
+
+
 def check_module_cycles() -> None:
-    """member 内部的模块级依赖不得成环（`crate::a::b` 引用图）。
+    """member 与 bin 的模块级依赖不得成环（`crate::a::b` 引用图）。
 
     缘由：Rust 模块允许任意互引，编译器管不到——同一子系统内相互回指的模块
     既无法单独理解，也无法单独测试。2026-12 实测唯一一个真生产环是
     `media::audio_cache ↔ media::http_source`（前者要共用 HTTP client，后者的
     整曲缓存回调回去），把 client 提到 `media` 根后消失；其余报告项全是
     `#[cfg(test)]` 块里的测试反向引用，已由剥离步骤排除。
-    图由 `_module_graph` 构造（`--graph` 打印同一份图的规模）。
+    member 用一/二级粗节点（`_module_graph`）；bin 用完整模块路径
+    （`_bin_module_graph`，`ui::app` 这类组装根的星形引用允许，双向环不允许）。
+    两段共用 `_find_sccs`。
     """
     for crate_dir in sorted((ROOT / "crates").iterdir()):
         if not (crate_dir / "src").is_dir():
@@ -1066,51 +1196,24 @@ def check_module_cycles() -> None:
         _, edges = _module_graph(crate_dir)
 
         # Tarjan（迭代式，避免深递归爆栈）。
-        index: dict[str, int] = {}
-        low: dict[str, int] = {}
-        stack: list[str] = []
-        on_stack: set[str] = set()
-        counter = 0
-        for start in sorted(edges):
-            if start in index:
-                continue
-            work = [(start, iter(sorted(edges.get(start, ()))))]
-            while work:
-                node, it = work[-1]
-                if node not in index:
-                    index[node] = low[node] = counter
-                    counter += 1
-                    stack.append(node)
-                    on_stack.add(node)
-                advanced = False
-                for nxt in it:
-                    if nxt not in index:
-                        work.append((nxt, iter(sorted(edges.get(nxt, ())))))
-                        advanced = True
-                        break
-                    if nxt in on_stack:
-                        low[node] = min(low[node], index[nxt])
-                if advanced:
-                    continue
-                work.pop()
-                if work:
-                    parent = work[-1][0]
-                    low[parent] = min(low[parent], low[node])
-                if low[node] == index[node]:
-                    comp: list[str] = []
-                    while True:
-                        item = stack.pop()
-                        on_stack.discard(item)
-                        comp.append(item)
-                        if item == node:
-                            break
-                    if len(comp) > 1:
-                        rel = crate_dir.name
-                        fail(
-                            "module-cycles",
-                            f"crates/{rel}/src",
-                            "模块级循环：" + " ↔ ".join(sorted(comp)),
-                        )
+        for comp in _find_sccs(edges):
+            if len(comp) > 1:
+                rel = crate_dir.name
+                fail(
+                    "module-cycles",
+                    f"crates/{rel}/src",
+                    "模块级循环：" + " ↔ ".join(sorted(comp)),
+                )
+
+    # bin 装配层用完整模块路径图（member 用一/二级粗节点）：`ui::app` 这类
+    # 组装根的星形引用允许，双向环不允许。
+    for comp in _find_sccs(_bin_module_graph()):
+        if len(comp) > 1:
+            fail(
+                "module-cycles",
+                "src",
+                "bin 模块级循环：" + " ↔ ".join(sorted(comp)),
+            )
 
 
 def check_doc_paths() -> None:
