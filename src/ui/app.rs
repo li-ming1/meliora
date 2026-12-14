@@ -461,7 +461,7 @@ fn build_main_window(
     cx: &mut App,
     toast_layer: Entity<ToastLayer>,
 ) -> Entity<MainWindow> {
-    let window_title = tr!("APP_NAME").to_string();
+    let window_title = tr!("APP_NAME");
     window.set_window_title(&window_title);
 
     // 视图树构造分解打点（2026-10-20）：`[startup] main window created` 实测

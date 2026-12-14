@@ -534,8 +534,7 @@ impl KugouPlaylistsView {
         }
 
         self.import_busy = true;
-        self.import_status =
-            SharedString::from(tr!("KUGOU_IMPORT_PARSING", "Parsing link…").to_string());
+        self.import_status = SharedString::from(tr!("KUGOU_IMPORT_PARSING", "Parsing link…"));
         // 在 UI 线程就地解析，好让本地化的兜底名称在管线跑到 Tokio 运行时上之后
         // 仍用对 locale
         let default_name = tr!("KUGOU_IMPORT_DEFAULT_NAME", "Imported playlist").to_string();
@@ -657,7 +656,7 @@ impl KugouPlaylistsView {
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let header = view_header(tr!("KUGOU_PLAYLISTS").to_string());
+        let header = view_header(tr!("KUGOU_PLAYLISTS"));
 
         if let Some(selected) = &self.selected {
             header

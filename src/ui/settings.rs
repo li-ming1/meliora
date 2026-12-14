@@ -108,7 +108,8 @@ fn open_or_focus_settings_window(cx: &mut App, section: Option<SettingsSectionKi
                 ..Default::default()
             },
             move |window, cx| {
-                window.set_window_title(tr!("SETTINGS").to_string().as_str());
+                let title = tr!("SETTINGS");
+                window.set_window_title(&title);
                 SettingsWindow::new(section, cx)
             },
         )

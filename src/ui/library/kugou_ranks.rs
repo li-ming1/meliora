@@ -487,12 +487,8 @@ impl KugouRanksView {
                                 ),
                         )
                     })
-                    .child(self.tab_button(Tab::Ranks, tr!("KUGOU_RANKS").to_string(), cx))
-                    .child(self.tab_button(
-                        Tab::DailyRecommend,
-                        tr!("KUGOU_DAILY_RECOMMEND").to_string(),
-                        cx,
-                    )),
+                    .child(self.tab_button(Tab::Ranks, tr!("KUGOU_RANKS"), cx))
+                    .child(self.tab_button(Tab::DailyRecommend, tr!("KUGOU_DAILY_RECOMMEND"), cx)),
             );
         }
 

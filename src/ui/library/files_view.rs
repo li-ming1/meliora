@@ -557,7 +557,7 @@ impl Render for FilesView {
         let collapse_entity = cx.entity();
         let refresh_entity = cx.entity();
 
-        let header = view_header(tr!("FILES").to_string()).right(
+        let header = view_header(tr!("FILES")).right(
             div()
                 .flex()
                 .items_center()
