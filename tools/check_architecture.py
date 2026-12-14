@@ -1947,6 +1947,60 @@ def check_no_duplicated_path_segment() -> None:
                 )
 
 
+# ---------------------------------------------------------------- 规则 28：图像回收漏斗
+
+DROP_IMAGE_CALL = re.compile(r"\.drop_image\s*\(")
+# `window.drop_image` 的唯一合法落点（契约见 AGENTS.md「图集复位阀门」与 RECLAIM_DELAY）。
+DROP_IMAGE_FUNNEL_FILE = "crates/meliora-ui-core/src/util.rs"
+
+
+def check_drop_image_funnel() -> None:
+    """生产代码的 `.drop_image(` 只允许一处，且必须在回收漏斗文件里。
+
+    缘由：gpui 的场景缓存会回放已录制的绘制原语，原语里的瓦片 id 指向图集；
+    `drop_image` 立刻释放图集页，若某个「跳过重绘」的视图随后回放旧场景，
+    `texture()` 就会对空槽位 unwrap——2026-09-08 的崩溃类（AGENTS.md「图集
+    复位阀门」）。结构性防线是：全进程唯一调用点 `reclaim_images_from_app`
+    只经 `cx.defer` 在帧间批量回收，并受回收漏斗年龄门保护。任何新的直接调用
+    都同时绕开这两层（帧间时机 + 年龄门），到达即真缺陷，故当前计数必须恰为
+    1；漏斗若被整体移走，规则也报红提醒同步更新本常量，而不是静默失明。
+    """
+    hits: list[str] = []
+    for path, text in rust_files(SRC, CRATES):
+        rel = path.relative_to(ROOT).as_posix()
+        if _is_test_file(rel):
+            continue
+        lines = text.split("\n")
+        code = _strip_comments_and_strings(text).split("\n")
+        for index in _production_line_numbers(lines):
+            if DROP_IMAGE_CALL.search(code[index]):
+                hits.append(f"{rel}:{index + 1}")
+    if not hits:
+        fail(
+            "drop-image-funnel",
+            DROP_IMAGE_FUNNEL_FILE,
+            "找不到 `window.drop_image` 的唯一回收漏斗调用点（漏斗被移走/改写？"
+            "先对照 AGENTS.md 的悬空场景崩溃类契约，再同步本规则）",
+        )
+        return
+    unexpected = [hit for hit in hits if not hit.startswith(f"{DROP_IMAGE_FUNNEL_FILE}:")]
+    for hit in unexpected:
+        fail(
+            "drop-image-funnel",
+            hit,
+            "`window.drop_image` 的直接调用绕开回收漏斗的帧间批量与年龄门，"
+            "会重新打开 2026-09-08 的悬空场景崩溃类；唯一落点应为 "
+            f"{DROP_IMAGE_FUNNEL_FILE} 的 reclaim_images_from_app",
+        )
+    funnel_hits = len(hits) - len(unexpected)
+    if funnel_hits > 1:
+        fail(
+            "drop-image-funnel",
+            DROP_IMAGE_FUNNEL_FILE,
+            f"回收漏斗文件里出现 {funnel_hits} 处 `.drop_image` 调用（契约是唯一一处）",
+        )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -1975,6 +2029,7 @@ RULES = (
     check_i18n_plurals,
     check_no_inline_sql,
     check_no_duplicated_path_segment,
+    check_drop_image_funnel,
 )
 
 
