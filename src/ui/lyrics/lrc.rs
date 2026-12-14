@@ -58,7 +58,12 @@ fn parse_lrc_line(line: &str) -> Option<Vec<LrcLine>> {
     let mut rest = line;
 
     while rest.starts_with('[') {
-        let end = rest.find(']')?;
+        let Some(end) = rest.find(']') else {
+            // 未闭合的 '[' 按正文处理：前面已解析出的时间标签仍然有效，
+            // 不能因为一个残缺括号丢掉整行歌词（契约只要求至少有一个
+            // 有效时间标签）。
+            break;
+        };
         let tag = &rest[1..end];
         rest = &rest[end + 1..];
 
@@ -354,6 +359,15 @@ mod tests {
         assert_eq!(parse_time_tag("01:bb.34"), None);
         assert_eq!(parse_time_tag("01:02.xx"), None);
         assert_eq!(parse_time_tag("01:02.1234"), None);
+    }
+
+    #[test]
+    fn parse_lrc_line_keeps_timestamps_before_unclosed_bracket() {
+        // 正文里未闭合的 '[' 是歌词的一部分，不能让前面已解析的
+        // 时间标签连同整行一起丢掉。
+        let parsed = parse_lrc_line("[00:01.00][未闭合").unwrap();
+
+        assert_eq!(line_tuples(parsed), vec![(1_000, "[未闭合".to_string())]);
     }
 
     #[test]
