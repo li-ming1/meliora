@@ -191,6 +191,7 @@ mod tests {
         assert_eq!(session.queue_position, expected.queue_position);
         assert_eq!(session.shuffle, expected.shuffle);
         assert_eq!(session.repeat, expected.repeat);
+        assert!(session.playing, "playing 字段必须往返");
     }
 
     /// 旧版本写下的会话文件缺新字段时，整条队列仍必须恢复（缺的字段取默认值），

@@ -111,10 +111,10 @@ pub fn credential_present(credential: Option<&str>) -> bool {
 /// `has_active_vip` 与设置页按 `/data/busi_vip` 扫描的那棵树）+ ~1.5KB 的
 /// `t1` 刷新票据。
 ///
-/// 注：播放会话（队列/播放进度）不经本模块 —— playback/session_storage.rs
-/// 是另一套 async tmp+rename 实现，`save` 的全部调用方只有在线音源
-/// client（已核对），故"1000 条 QueueItemData 的 playback_session"在本模块
-/// 没有测量对象，不设项。
+/// 注：播放会话（队列/播放进度）不经本模块 —— playback/session_storage.rs 由
+/// 独立后台 worker 调 `meliora_core::atomic_file::write` 落盘（同一原子写实现，
+/// 异步驱动），`save` 的全部调用方只有在线音源 client（已核对），故"1000 条
+/// QueueItemData 的 playback_session"在本模块没有测量对象，不设项。
 ///
 /// 排除出常规测试运行 —— 计时依赖环境，只作为人工读数报告有意义：
 ///

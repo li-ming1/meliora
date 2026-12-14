@@ -59,8 +59,9 @@ impl StatsHandle {
 /// 退出等待者。此前的裸 spawn 无人追踪——退出前某次 flush 的 spawn 尚未被
 /// 调度执行时，那批行（≤60s 收听）随进程退出无声丢失且无日志。
 static FLUSH_INFLIGHT: AtomicUsize = AtomicUsize::new(0);
-/// 退出等待的低频唤醒通道。计数才是事实源，这里只负责"睡了就叫醒"，
-/// 唤醒丢失由等待循环里的计数复检兜底，不依赖唤醒语义的精确性。
+/// 退出等待的低频唤醒通道。计数才是事实源，收尾侧在**同一互斥域**内递减并
+/// 唤醒（与等待循环的「检查计数 → `wait_timeout`」互斥），唤醒不会丢失；
+/// 超时路径的计数复检只是兜底。
 static FLUSH_DONE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 /// 退出路径等在途 flush 清零的上限：超时 warn 放行——不为一行收听统计
 /// 拖死退出。
@@ -78,6 +79,12 @@ pub fn flush_rows_async(pool: sqlx::SqlitePool, rows: Vec<ListenRow>) {
     FLUSH_INFLIGHT.fetch_add(1, Ordering::Release);
     meliora_core::RUNTIME.spawn(async move {
         queries::write_rows(&pool, rows).await;
+        // 递减与唤醒必须在等待侧「检查计数 → 进入等待」的同一互斥域里：否则
+        // 收尾恰好落在两者之间时唤醒丢失，退出路径会空等满 FLUSH_EXIT_WAIT。
+        let _guard = FLUSH_DONE
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         FLUSH_INFLIGHT.fetch_sub(1, Ordering::Release);
         FLUSH_DONE.1.notify_all();
     });
@@ -225,6 +232,8 @@ mod tests {
         FLUSH_INFLIGHT.store(1, Ordering::Release);
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(30));
+            // 镜像生产路径：递减与唤醒在同一互斥域内。
+            let _guard = FLUSH_DONE.0.lock().unwrap();
             FLUSH_INFLIGHT.fetch_sub(1, Ordering::Release);
             FLUSH_DONE.1.notify_all();
         });
