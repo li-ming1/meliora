@@ -40,7 +40,7 @@ impl Textbox {
             Self {
                 style,
                 handle: handle.clone(),
-                input: TextInput::new(cx, handle, None, None, Some(handler)),
+                input: TextInput::new(cx, handle, None, Some(handler)),
             }
         })
     }
@@ -75,7 +75,7 @@ impl Textbox {
                     }
                 },
             );
-            let input = TextInput::new(cx, handle.clone(), None, None, Some(handler));
+            let input = TextInput::new(cx, handle.clone(), None, Some(handler));
             input_cell.replace(Some(input.downgrade()));
 
             Self {

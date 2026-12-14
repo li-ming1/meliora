@@ -91,7 +91,7 @@ where
                 });
             };
 
-            let input = TextInput::new(cx, handle.clone(), None, None, Some(Box::new(handler)));
+            let input = TextInput::new(cx, handle.clone(), None, Some(Box::new(handler)));
 
             // 把输入变更接到 finder
             cx.subscribe(&input, move |this: &mut Self, _, ev: &SharedString, cx| {

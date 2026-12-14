@@ -14,7 +14,7 @@ use gpui::{
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, Font, GlobalElementId, Hsla,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
     ScrollHandle, ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
-    actions, div, fill, hsla, point, prelude::*, px, relative, size,
+    actions, div, fill, point, prelude::*, px, relative, size,
 };
 use tracing::error;
 use unicode_segmentation::*;
@@ -170,7 +170,6 @@ pub struct TextInput {
     scroll_handle: ScrollHandle,
     pub content: SharedString,
     last_emitted: LastEmittedContent,
-    placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -846,11 +845,8 @@ impl Element for TextElement {
         let marked_range = input.marked_range.clone();
         let style = window.text_style();
 
-        let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), hsla(0., 0., 0., 0.2))
-        } else {
-            (content, style.color)
-        };
+        let display_text = content;
+        let text_color = style.color;
 
         let font = style.font();
         let font_size = style.font_size.to_pixels(window.rem_size());
@@ -1050,7 +1046,6 @@ impl TextInput {
         cx: &mut App,
         focus_handle: FocusHandle,
         content: Option<SharedString>,
-        placeholder: Option<SharedString>,
         enriched_input_handler: Option<EnrichedInputHandler>,
     ) -> Entity<TextInput> {
         cx.new(|_| {
@@ -1060,7 +1055,6 @@ impl TextInput {
                 was_focused: false,
                 last_emitted: LastEmittedContent::new(&content),
                 content,
-                placeholder: placeholder.unwrap_or_else(|| "".into()),
                 selected_range: 0..0,
                 selection_reversed: false,
                 marked_range: None,
