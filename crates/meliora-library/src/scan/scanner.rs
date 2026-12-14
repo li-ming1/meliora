@@ -187,32 +187,45 @@ impl Scanner {
         }
         let mut scan_record = load_scan_record(&scan_record_path).await;
 
-        // 合并崩溃扫描留下的检查点，然后把它删掉
+        // 合并崩溃扫描留下的检查点，然后把它删掉。检查点自身也带 SCAN_VERSION：
+        // 旧版本写的检查点不能并进当前记录——若基准记录恰好缺失/损坏，合并会让
+        // 后续「版本不匹配 → 强制全量重扫」的门槛失效，旧算法的跳过判据被当作
+        // 本版结果使用。丢弃只损失一次断点续扫进度（重扫这些文件），换来版本语义
+        // 不被绕过。
         if try_exists(&checkpoint_path).await.unwrap_or(false) {
             let checkpoint = load_scan_record(&checkpoint_path).await;
-            let base_dirs: FxHashSet<Utf8PathBuf> = scan_record
-                .directories
-                .iter()
-                .map(|directory| fold_path(directory))
-                .collect();
-            for directory in checkpoint.directories {
-                if !base_dirs.contains(&fold_path(&directory)) {
-                    scan_record.directories.push(directory);
-                }
-            }
-            let added = checkpoint.records.len();
-            scan_record.records.extend(checkpoint.records);
-            if let Err(error) = tokio::fs::remove_file(&checkpoint_path).await {
+            if checkpoint.is_version_mismatch() {
                 warn!(
-                    "Failed to delete scan record checkpoint after merging: {:?}",
-                    error
+                    found = checkpoint.version,
+                    expected = SCAN_VERSION,
+                    "discarding scan record checkpoint from a different scan version"
+                );
+                let _ = tokio::fs::remove_file(&checkpoint_path).await;
+            } else {
+                let base_dirs: FxHashSet<Utf8PathBuf> = scan_record
+                    .directories
+                    .iter()
+                    .map(|directory| fold_path(directory))
+                    .collect();
+                for directory in checkpoint.directories {
+                    if !base_dirs.contains(&fold_path(&directory)) {
+                        scan_record.directories.push(directory);
+                    }
+                }
+                let added = checkpoint.records.len();
+                scan_record.records.extend(checkpoint.records);
+                if let Err(error) = tokio::fs::remove_file(&checkpoint_path).await {
+                    warn!(
+                        "Failed to delete scan record checkpoint after merging: {:?}",
+                        error
+                    );
+                }
+                info!(
+                    "Merged scan record checkpoint ({} entries, {} total)",
+                    added,
+                    scan_record.records.len()
                 );
             }
-            info!(
-                "Merged scan record checkpoint ({} entries, {} total)",
-                added,
-                scan_record.records.len()
-            );
         }
 
         Self {
