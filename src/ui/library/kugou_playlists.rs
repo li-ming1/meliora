@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::online_track_row::{error_line, muted_line};
 use cntp_i18n::{tr, trn};
 use futures::{StreamExt as _, stream};
@@ -35,7 +35,7 @@ use crate::ui::{
         view_header::view_header,
     },
     online_common::{
-        CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
+        CachedRoot, LoadMoreSpec, cached_root, clear_root, discover_column, online_list_container,
         page_scroll_container, store_root,
     },
     settings::{SettingsSectionKind, open_settings_window_with_section},
@@ -1028,19 +1028,9 @@ impl Render for KugouPlaylistsView {
             let playlists_scroll_handle = self.playlists_scroll_handle.clone();
 
             root = root.child(
-                div()
+                discover_column()
                     .id("kugou-playlists-list-container")
                     .relative()
-                    .w_full()
-                    .max_w(px(900.0))
-                    .mr_auto()
-                    .ml_auto()
-                    .flex()
-                    .flex_col()
-                    .flex_grow(1.0)
-                    .min_h(px(0.0))
-                    .px(SPACE_LG)
-                    .pt(SPACE_XS)
                     .pb(SPACE_XL)
                     .child(
                         div()

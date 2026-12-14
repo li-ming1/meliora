@@ -248,64 +248,34 @@ fn make_view(
     // 在此采样内存，可以把周期探针解释不了的那部分浏览驱动阶跃归因出来。
     crate::log_mem_event(&format!("library view: {message:?}"));
 
+    // 七个分支共用同一键的偏移；一次取出，避免同一表达式抄七遍。
+    let scroll_offset = scroll_state
+        .scroll_offsets
+        .get(&scroll_storage_key(message))
+        .copied();
+
     match message {
-        ViewSwitchMessage::Albums => LibraryView::Album(AlbumView::new(
-            cx,
-            model.clone(),
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
-        )),
-        ViewSwitchMessage::Tracks => LibraryView::Tracks(TrackView::new(
-            cx,
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
-        )),
-        ViewSwitchMessage::Artists => LibraryView::Artists(ArtistView::new(
-            cx,
-            model.clone(),
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
-        )),
+        ViewSwitchMessage::Albums => {
+            LibraryView::Album(AlbumView::new(cx, model.clone(), scroll_offset))
+        }
+        ViewSwitchMessage::Tracks => LibraryView::Tracks(TrackView::new(cx, scroll_offset)),
+        ViewSwitchMessage::Artists => {
+            LibraryView::Artists(ArtistView::new(cx, model.clone(), scroll_offset))
+        }
         ViewSwitchMessage::Files => LibraryView::Files(FilesView::new(
             cx,
             scroll_state.files_expanded.clone(),
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
+            scroll_offset,
         )),
-        ViewSwitchMessage::Release(id, target_track_id) => LibraryView::Release(ReleaseView::new(
-            cx,
-            *id,
-            *target_track_id,
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
-        )),
-        ViewSwitchMessage::Artist(id) => LibraryView::ArtistDetail(ArtistDetailView::new(
-            cx,
-            *id,
-            model.clone(),
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
-        )),
-        ViewSwitchMessage::Playlist(id) => LibraryView::Playlist(PlaylistView::new(
-            cx,
-            *id,
-            scroll_state
-                .scroll_offsets
-                .get(&scroll_storage_key(message))
-                .copied(),
-        )),
+        ViewSwitchMessage::Release(id, target_track_id) => {
+            LibraryView::Release(ReleaseView::new(cx, *id, *target_track_id, scroll_offset))
+        }
+        ViewSwitchMessage::Artist(id) => {
+            LibraryView::ArtistDetail(ArtistDetailView::new(cx, *id, model.clone(), scroll_offset))
+        }
+        ViewSwitchMessage::Playlist(id) => {
+            LibraryView::Playlist(PlaylistView::new(cx, *id, scroll_offset))
+        }
         #[cfg(feature = "kugou")]
         ViewSwitchMessage::KugouPlaylists => {
             LibraryView::KugouPlaylists(kugou_playlists::KugouPlaylistsView::new(cx))

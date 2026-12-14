@@ -231,6 +231,22 @@ pub(crate) struct LoadMoreSpec<V> {
     pub on_click: LoadMoreHandler<V>,
 }
 
+/// 在线发现页共用的居中列几何：宽上限 900、水平居中、纵向弹性、页面内边距。
+/// 歌单 / 榜单 / 搜索结果都从它出发，只追加各自的滚动容器与下边距。
+pub(crate) fn discover_column() -> gpui::Div {
+    div()
+        .w_full()
+        .max_w(px(900.0))
+        .mr_auto()
+        .ml_auto()
+        .flex()
+        .flex_col()
+        .flex_grow(1.0)
+        .min_h(px(0.0))
+        .px(SPACE_LG)
+        .pt(SPACE_XS)
+}
+
 /// 酷狗发现页共用的虚拟化曲目列表容器：一个固定行高的 `uniform_list`，它自己就是
 /// 自己的滚动容器（所以无论多少页，累积起来的行始终保持虚拟化），可选的标题行，
 /// 可选的「加载更多」药丸，以及浮动滚动条。
@@ -257,19 +273,9 @@ pub(crate) fn online_list_container<V: 'static, T>(
 ) -> impl IntoElement {
     let list_entity = cx.entity();
 
-    let mut container = div()
+    let mut container = discover_column()
         .id(container_id)
         .when(container_relative, |this| this.relative())
-        .w_full()
-        .max_w(px(900.0))
-        .mr_auto()
-        .ml_auto()
-        .flex()
-        .flex_col()
-        .flex_grow(1.0)
-        .min_h(px(0.0))
-        .px(SPACE_LG)
-        .pt(SPACE_XS)
         .when(container_pb > 0.0, |this| this.pb(px(container_pb)))
         .when_some(title, |this, name| {
             this.child(
@@ -324,18 +330,8 @@ pub(crate) fn page_scroll_container(
     scroll_handle: &ScrollHandle,
     content: AnyElement,
 ) -> impl IntoElement {
-    div()
+    discover_column()
         .id(id)
-        .w_full()
-        .max_w(px(900.0))
-        .mr_auto()
-        .ml_auto()
-        .flex()
-        .flex_col()
-        .flex_grow(1.0)
-        .min_h(px(0.0))
-        .px(SPACE_LG)
-        .pt(SPACE_XS)
         .overflow_y_scroll()
         .track_scroll(scroll_handle)
         .child(content)

@@ -15,7 +15,7 @@ use gpui::{
     linear_color_stop, linear_gradient, prelude::FluentBuilder, px, uniform_list,
 };
 
-use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::ui::{
     components::{
         button::{ButtonIntent, ButtonStyle, button},
@@ -29,7 +29,7 @@ use crate::ui::{
     },
     models::PlaybackInfo,
     online_common::{
-        CachedRoot, LoadMoreSpec, cached_root, clear_root, online_list_container,
+        CachedRoot, LoadMoreSpec, cached_root, clear_root, discover_column, online_list_container,
         page_scroll_container, store_root,
     },
     theme::Theme,
@@ -562,21 +562,11 @@ impl KugouRanksView {
             _ => 0,
         };
         let entity = cx.entity().downgrade();
-        div()
+        discover_column()
             .id("kugou-ranks-grid-container")
-            .w_full()
-            .max_w(px(900.0))
             .min_w(px(GRID_CARD_W * GRID_COLS as f32
                 + GRID_GAP * (GRID_COLS - 1) as f32
                 + 32.0))
-            .mr_auto()
-            .ml_auto()
-            .flex()
-            .flex_col()
-            .flex_grow(1.0)
-            .min_h(px(0.0))
-            .px(SPACE_LG)
-            .pt(SPACE_XS)
             .pb(SPACE_XL)
             .child(
                 div()
@@ -914,18 +904,7 @@ impl KugouRanksView {
                             .items_center()
                             .gap(SPACE_LG)
                             .child(
-                                div()
-                                    .id("stage-prev-btn")
-                                    .size(px(34.0))
-                                    .rounded_full()
-                                    .bg(Rgba::new(1.0, 1.0, 1.0, 0.06))
-                                    .border_1()
-                                    .border_color(Rgba::new(1.0, 1.0, 1.0, 0.12))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme.nav_button_hover))
+                                stage_circle_button("stage-prev-btn", theme)
                                     .text_color(theme.text)
                                     .child("‹")
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -964,18 +943,7 @@ impl KugouRanksView {
                                     }),
                             )
                             .child(
-                                div()
-                                    .id("stage-like-btn")
-                                    .size(px(34.0))
-                                    .rounded_full()
-                                    .bg(Rgba::new(1.0, 1.0, 1.0, 0.06))
-                                    .border_1()
-                                    .border_color(Rgba::new(1.0, 1.0, 1.0, 0.12))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme.nav_button_hover))
+                                stage_circle_button("stage-like-btn", theme)
                                     .child(
                                         icon(if liked { HEART_FILLED } else { HEART })
                                             .size(px(18.0))
@@ -990,18 +958,7 @@ impl KugouRanksView {
                                     })),
                             )
                             .child(
-                                div()
-                                    .id("stage-next-btn")
-                                    .size(px(34.0))
-                                    .rounded_full()
-                                    .bg(Rgba::new(1.0, 1.0, 1.0, 0.06))
-                                    .border_1()
-                                    .border_color(Rgba::new(1.0, 1.0, 1.0, 0.12))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme.nav_button_hover))
+                                stage_circle_button("stage-next-btn", theme)
                                     .text_color(theme.text)
                                     .child("›")
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1018,6 +975,23 @@ impl KugouRanksView {
 }
 
 /// 榜单网格与曲目列表两者的加载态、空态所用的静默占位行。
+/// 舞台焦点区的圆形小按钮（上一首 / 喜欢 / 下一首共用几何与配色）；
+/// 各按钮只追加自己的文字颜色、图标与点击处理。
+fn stage_circle_button(id: &'static str, theme: &Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .size(px(34.0))
+        .rounded_full()
+        .bg(Rgba::new(1.0, 1.0, 1.0, 0.06))
+        .border_1()
+        .border_color(Rgba::new(1.0, 1.0, 1.0, 0.12))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|s| s.bg(theme.nav_button_hover))
+}
+
 impl Render for KugouRanksView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scroll_handle = self.scroll_handle.clone();

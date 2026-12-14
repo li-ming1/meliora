@@ -48,7 +48,7 @@ use super::{
         HasLikedState, Models, PlaybackInfo, is_song_liked, subscribe_liked_updates,
         toggle_album_like, toggle_like,
     },
-    scroll_follow::{FollowTarget, MIN_ANIMATION_DELTA_PX, SmoothScrollFollow},
+    scroll_follow::{FollowTarget, SmoothScrollFollow},
     theme::Theme,
     util::{VIEW_KEEP_AROUND, create_or_retrieve_view, reduced_motion_enabled},
 };
@@ -1921,11 +1921,7 @@ impl Queue {
             return FollowTarget::NoScrollNeeded;
         };
 
-        if (target_scroll_top - current_scroll_top).abs() <= px(MIN_ANIMATION_DELTA_PX) {
-            FollowTarget::NoScrollNeeded
-        } else {
-            FollowTarget::Target(target_scroll_top)
-        }
+        FollowTarget::decide(current_scroll_top, target_scroll_top)
     }
 }
 

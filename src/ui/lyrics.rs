@@ -20,7 +20,7 @@ use crate::ui::{
         scrollbar::{ScrollableHandle, floating_scrollbar},
     },
     models::{CurrentTrack, Models, PlaybackInfo},
-    scroll_follow::{FollowTarget, MIN_ANIMATION_DELTA_PX, SmoothScrollFollow, ease_out_cubic},
+    scroll_follow::{FollowTarget, SmoothScrollFollow, ease_out_cubic},
     theme::Theme,
     util::{extract_accent, reduced_motion_enabled},
 };
@@ -1175,11 +1175,7 @@ impl Lyrics {
             .max(px(0.0))
             .min(max_scroll_top);
 
-        if (target_scroll_top - current_scroll_top).abs() <= px(MIN_ANIMATION_DELTA_PX) {
-            FollowTarget::NoScrollNeeded
-        } else {
-            FollowTarget::Target(target_scroll_top)
-        }
+        FollowTarget::decide(current_scroll_top, target_scroll_top)
     }
 
     fn start_line_emphasis_animation(&mut self, active_line: Option<usize>, reduced_motion: bool) {

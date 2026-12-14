@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use crate::components::scrollbar::ScrollableHandle;
 
-/// 低于这个像素数的位移肉眼不可见：跟随器不为它起动画，跟随决策（三处
-/// `compute_follow_target`）也把它当作「已在目标位置」。
+/// 低于这个像素数的位移肉眼不可见：跟随器不为它起动画，`FollowTarget::decide`
+/// 也把它当作「已在目标位置」。
 pub const MIN_ANIMATION_DELTA_PX: f32 = 0.1;
 
 /// 一段在飞动画：在跟随器时长内从 `start_scroll_top` 缓动到 `target_scroll_top`。
@@ -26,6 +26,18 @@ pub enum FollowTarget {
     NoScrollNeeded,
     /// 目标滚动位置。
     Target(Pixels),
+}
+
+impl FollowTarget {
+    /// 三处 `compute_follow_target` 的公共尾段（队列 / 歌词 / 专辑详情）：差值在
+    /// 无感阈值内即「无需滚动」，否则给出目标。判定只有这一份实现。
+    pub fn decide(current_scroll_top: Pixels, target_scroll_top: Pixels) -> Self {
+        if (target_scroll_top - current_scroll_top).abs() <= px(MIN_ANIMATION_DELTA_PX) {
+            Self::NoScrollNeeded
+        } else {
+            Self::Target(target_scroll_top)
+        }
+    }
 }
 
 /// 在固定时长内把滚动句柄缓动到目标偏移。
@@ -164,4 +176,30 @@ impl SmoothScrollFollow {
 /// `1 - (1 - t)³` 缓动：起步快、落点轻。
 pub fn ease_out_cubic(progress: f32) -> f32 {
     1.0 - (1.0 - progress).powi(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FollowTarget, MIN_ANIMATION_DELTA_PX};
+    use gpui::px;
+
+    /// 跟随判定只有这一份实现：阈值内（含正负方向）视为无需滚动，越过即给出目标。
+    #[test]
+    fn follow_target_decide_uses_the_shared_threshold() {
+        let current = px(0.0);
+        assert!(matches!(
+            FollowTarget::decide(current, px(MIN_ANIMATION_DELTA_PX)),
+            FollowTarget::NoScrollNeeded
+        ));
+        assert!(matches!(
+            FollowTarget::decide(current, px(-MIN_ANIMATION_DELTA_PX)),
+            FollowTarget::NoScrollNeeded
+        ));
+        match FollowTarget::decide(current, px(-(MIN_ANIMATION_DELTA_PX * 2.0))) {
+            FollowTarget::Target(target) => {
+                assert_eq!(target, px(-(MIN_ANIMATION_DELTA_PX * 2.0)));
+            }
+            _ => panic!("expected a target beyond the threshold"),
+        }
+    }
 }
