@@ -58,6 +58,29 @@ where
 /// 而不是每行一次 UI 线程 `block_on` DB 访问。
 const ROW_PREFETCH_PAD: usize = 256;
 
+/// 预取调度的唯一判定：可见中心相对上次调度移动超过半个带宽，或缓存换代，
+/// 才返回需要预取的行范围（`center ± ROW_PREFETCH_PAD`，夹在列表长度内）；
+/// `None` 表示不必排定（静止/空列表）。表格与歌单视图共用这一份判定与带宽，
+/// 只有取回后的写入目标不同。
+pub fn row_prefetch_range(
+    state: &Cell<(u64, usize)>,
+    generation: u64,
+    center: usize,
+    len: usize,
+) -> Option<std::ops::Range<usize>> {
+    let (scheduled_generation, scheduled_center) = state.get();
+    if scheduled_generation == generation
+        && scheduled_center.abs_diff(center) <= ROW_PREFETCH_PAD / 2
+    {
+        return None;
+    }
+    state.set((generation, center));
+
+    let start = center.saturating_sub(ROW_PREFETCH_PAD);
+    let end = (center + ROW_PREFETCH_PAD + 1).min(len);
+    (start < end).then_some(start..end)
+}
+
 /// 可视中心自上次预取移动了半个预取带宽时排定一次后台行预取。`state` 记录
 /// (行世代, 中心)，所以静止的表格每帧只花一次 `Cell` 读取；一旦排定，就在异步 runtime 上
 /// 把 `center ± ROW_PREFETCH_PAD` 的完整行取进 `TableData` 行缓存（每次重载都会清空），
@@ -72,22 +95,12 @@ fn schedule_row_prefetch<T, C>(
     T: TableData<C>,
     C: Column,
 {
-    let (scheduled_generation, scheduled_center) = state.get();
-    if scheduled_generation == generation
-        && scheduled_center.abs_diff(center) <= ROW_PREFETCH_PAD / 2
-    {
+    let Some(range) = row_prefetch_range(state, generation, center, items.len()) else {
         return;
-    }
-    state.set((generation, center));
-
-    let start = center.saturating_sub(ROW_PREFETCH_PAD);
-    let end = (center + ROW_PREFETCH_PAD + 1).min(items.len());
-    if start >= end {
-        return;
-    }
+    };
 
     let pool = cx.global::<Pool>().0.clone();
-    if let Some(prefetch) = T::prefetch_rows(pool, &items[start..end]) {
+    if let Some(prefetch) = T::prefetch_rows(pool, &items[range]) {
         // 丢弃 JoinHandle 即让任务脱离
         #[allow(clippy::let_underscore_future)]
         let _ = meliora_core::RUNTIME.spawn(prefetch);
@@ -1022,5 +1035,34 @@ where
                     .right(px(14.0)),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ROW_PREFETCH_PAD, row_prefetch_range};
+    use std::cell::Cell;
+
+    /// 预取调度：静止（世代相同、移动 ≤ 半个带宽）不排定；移动超过半个带宽或
+    /// 缓存换代才排定 `center ± 带宽`；空列表不排定（但状态仍推进）。
+    #[test]
+    fn row_prefetch_range_gates_on_generation_and_half_band() {
+        let state = Cell::new((0u64, 1000usize));
+        assert_eq!(row_prefetch_range(&state, 0, 1000, 5000), None);
+        assert_eq!(
+            row_prefetch_range(&state, 0, 1000 + ROW_PREFETCH_PAD / 2, 5000),
+            None
+        );
+
+        let center = 1000 + ROW_PREFETCH_PAD / 2 + 1;
+        let range = row_prefetch_range(&state, 0, center, 5000).expect("band moved");
+        assert_eq!(range.start, center - ROW_PREFETCH_PAD);
+        assert_eq!(range.end, center + ROW_PREFETCH_PAD + 1);
+
+        let range = row_prefetch_range(&state, 1, center, 5000).expect("generation bump");
+        assert_eq!(range.start, center - ROW_PREFETCH_PAD);
+
+        assert_eq!(row_prefetch_range(&state, 2, 0, 0), None);
+        assert_eq!(state.get(), (2, 0));
     }
 }

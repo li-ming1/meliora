@@ -601,7 +601,7 @@
   },
   "EXPORT_PLAYLIST_TO_M3U": {
     "context": "playlist_view.rs",
-    "definedIn": "src/ui/library/playlist_view.rs:379",
+    "definedIn": "src/ui/library/playlist_view.rs:365",
     "plural": false,
     "description": null
   },
@@ -1981,13 +1981,13 @@
   },
   "SORT_ALBUM": {
     "context": "playlist_view.rs",
-    "definedIn": "src/ui/library/playlist_view.rs:183",
+    "definedIn": "src/ui/library/playlist_view.rs:169",
     "plural": false,
     "description": null
   },
   "SORT_ARTIST": {
     "context": "playlist_view.rs",
-    "definedIn": "src/ui/library/playlist_view.rs:180",
+    "definedIn": "src/ui/library/playlist_view.rs:166",
     "plural": false,
     "description": null
   },
@@ -1999,7 +1999,7 @@
   },
   "SORT_CUSTOM": {
     "context": "playlist_view.rs",
-    "definedIn": "src/ui/library/playlist_view.rs:175",
+    "definedIn": "src/ui/library/playlist_view.rs:161",
     "plural": false,
     "description": null
   },
@@ -2011,7 +2011,7 @@
   },
   "SORT_DURATION": {
     "context": "playlist_view.rs",
-    "definedIn": "src/ui/library/playlist_view.rs:186",
+    "definedIn": "src/ui/library/playlist_view.rs:172",
     "plural": false,
     "description": null
   },

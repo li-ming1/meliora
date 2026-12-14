@@ -67,11 +67,6 @@ actions!(playlist, [Export, Import]);
 // 行高 + 边框
 const PLAYLIST_ITEM_HEIGHT: f32 = 40.0;
 
-/// 预取带宽：当可见行中心移动超过该行数的一半时，视图就在异步运行时上批量预取
-/// `center ± ROW_PREFETCH_PAD` 的整行，写入视图本地的行缓存，于是新建的行命中
-/// 缓存，而不是每行一次 UI 线程 `block_on` DB 查询。
-const ROW_PREFETCH_PAD: usize = 256;
-
 /// 视图本地的行预取缓存：类型与全部操作取自 `library_table`（同一份 FIFO + 代纪
 /// 语义），实例按视图各持一份——歌单曲目集合在 reload 时整体换掉，缓存必须随之
 /// 清空并让在途预取失效，不能与表格的静态实例混用。
@@ -84,11 +79,10 @@ fn insert_prefetched_current(cache: &PlaylistRowCache, track: Arc<Track>) {
     insert_cached_row(cache, track.id, track, generation);
 }
 
-/// 可见中心相比上次调度移动了半个预取带宽时，安排一次后台行预取。`state` 记录
-/// （缓存世代号，可见中心），因此静止的列表每帧只花一次 `Cell` 读 + 一次无竞争的
-/// 锁。一旦安排，就在异步运行时上取回 `center ± ROW_PREFETCH_PAD` 的整行写入视图的
-/// 行缓存（每次 reload 清空），把逐行的 `cx.get_track_by_id` UI 线程 `block_on`
-/// 变成超出 keep-around 带的那些行的缓存命中。形状与表格的 `schedule_row_prefetch` 相同。
+/// 可见中心相比上次调度移动了半个预取带宽（或缓存换代）时，安排一次后台行预取。
+/// 调度判定与带宽来自 `components::table::row_prefetch_range`（与表格同一份），
+/// 这里只做取回后的写入目标：视图本地的行缓存（每次 reload 清空），把逐行的
+/// `cx.get_track_by_id` UI 线程 `block_on` 变成超出 keep-around 带的那些行的缓存命中。
 fn schedule_row_prefetch(
     state: &Rc<Cell<(u64, usize)>>,
     rows_cache: &PlaylistRowCache,
@@ -97,22 +91,14 @@ fn schedule_row_prefetch(
     cx: &App,
 ) {
     let generation = row_cache_generation(rows_cache);
-    let (scheduled_generation, scheduled_center) = state.get();
-    if scheduled_generation == generation
-        && scheduled_center.abs_diff(center) <= ROW_PREFETCH_PAD / 2
-    {
+    let Some(range) =
+        crate::ui::components::table::row_prefetch_range(state, generation, center, items.len())
+    else {
         return;
-    }
-    state.set((generation, center));
-
-    let start = center.saturating_sub(ROW_PREFETCH_PAD);
-    let end = (center + ROW_PREFETCH_PAD + 1).min(items.len());
-    if start >= end {
-        return;
-    }
+    };
 
     let pool = cx.global::<Pool>().0.clone();
-    let track_ids: Vec<i64> = items[start..end].iter().map(|row| row.track_id).collect();
+    let track_ids: Vec<i64> = items[range].iter().map(|row| row.track_id).collect();
     let rows_cache = rows_cache.clone();
 
     // 丢弃 JoinHandle 即让任务脱离托管
