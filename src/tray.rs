@@ -23,6 +23,7 @@
 use std::{
     rc::Rc,
     sync::{
+        OnceLock,
         atomic::{AtomicBool, Ordering},
         mpsc::{Sender, channel},
     },
@@ -143,6 +144,32 @@ fn close_to_tray(cx: &App) -> bool {
         .close_to_tray
 }
 
+/// 在主窗口上执行一次操作；窗口不存在时返回 false。
+pub type WithWindowFn = fn(&mut App, &mut dyn FnMut(&mut Window)) -> bool;
+
+/// 主窗口访问钩子：由 `ui::app` 在创建托盘前登记，避免 tray 反向依赖 app
+/// （2026-12-14 bin 模块环收尾）。三个操作覆盖托盘对主窗口的全部需求。
+#[derive(Clone, Copy)]
+pub struct MainWindowAccess {
+    /// 在主窗口上执行一次操作；窗口不存在时返回 false。
+    pub with_window: WithWindowFn,
+    /// 主窗口已销毁时重建并显示。
+    pub restore: fn(&mut App),
+    /// 给定句柄是否为主窗口。
+    pub is_main_window: fn(&App, AnyWindowHandle) -> bool,
+}
+
+static MAIN_WINDOW_ACCESS: OnceLock<MainWindowAccess> = OnceLock::new();
+
+/// 启动期由 `ui::app` 登记；重复调用忽略。
+pub fn install_main_window_access(access: MainWindowAccess) {
+    let _ = MAIN_WINDOW_ACCESS.set(access);
+}
+
+fn main_window_access() -> Option<&'static MainWindowAccess> {
+    MAIN_WINDOW_ACCESS.get()
+}
+
 /// 创建托盘并接线。调用点：`ui::app::run` 主窗口建起之后（需要 `Models` /
 /// `PlaybackInterface` 全局就位）。`start_minimized` 设置开启时直接以隐藏
 /// 状态启动（创建后即藏，不产生可见闪烁帧之外的中间态成本）。
@@ -155,10 +182,11 @@ pub fn init(cx: &mut App) {
     }
     TRAY_AVAILABLE.store(true, Ordering::Relaxed);
 
-    // 登记主窗口句柄（Windows 菜单标签的显隐判断用）。
-    if let Some(handle) = crate::ui::app::find_main_window(cx) {
+    // 登记主窗口句柄（Windows 菜单标签的显隐判断用）。经 access 钩子取窗口：
+    // tray 不反向依赖 ui::app（模块环 2026-12-14 收尾）。
+    if let Some(access) = main_window_access() {
         let platform = Rc::clone(&platform);
-        let _ = handle.update(cx, |_, window, _| platform.note_window(window));
+        (access.with_window)(cx, &mut |window| platform.note_window(window));
     }
 
     // 启动即入托盘。
@@ -237,9 +265,8 @@ pub fn init(cx: &mut App) {
 /// 退出），与 ✕ / Alt+F4 同路径；次级窗无拦截语义直接移除。原先 Ctrl+W 直接
 /// `remove_window` 会绕过托盘决策真销毁主窗（close_to_tray 开启时）。
 pub fn close_for_shortcut(window: &mut Window, cx: &mut App) {
-    let is_main = crate::ui::app::find_main_window(cx).is_some_and(|handle| {
-        AnyWindowHandle::from(handle).window_id() == window.window_handle().window_id()
-    });
+    let is_main = main_window_access()
+        .is_some_and(|access| (access.is_main_window)(cx, window.window_handle()));
     if is_main {
         handle_close_request(window, cx);
     } else {
@@ -325,11 +352,10 @@ fn tray_tooltip(
 
 #[cfg(any(windows, target_os = "macos"))]
 fn toggle_main_window(cx: &mut App) {
-    let visible = crate::ui::app::find_main_window(cx).is_some_and(|handle| {
-        handle
-            .update(cx, |_, window, _| platform_window_visible(window))
-            .unwrap_or(false)
-    });
+    let mut visible = false;
+    if let Some(access) = main_window_access() {
+        (access.with_window)(cx, &mut |window| visible = platform_window_visible(window));
+    }
     if visible {
         hide_main_window(cx);
     } else {
@@ -339,14 +365,24 @@ fn toggle_main_window(cx: &mut App) {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn show_main_window(cx: &mut App) {
-    let Some(handle) = crate::ui::app::find_main_window(cx) else {
-        // 极端路径：窗口已销毁（正常托盘流程只显隐不销毁）。经 host 全局重建。
-        crate::ui::app::restore_main_window(cx);
+    let Some(access) = main_window_access() else {
         return;
     };
+    let shown = (access.with_window)(cx, &mut |window| {
+        platform_show_window(window);
+        // macOS 没有同步重入本进程窗口过程的问题（NSApp activate 由系统异步
+        // 投递），直接激活；Windows 的前台推迟到下一拍（见下方 50ms 任务）。
+        #[cfg(target_os = "macos")]
+        window.activate_window();
+    });
+    if !shown {
+        // 极端路径：窗口已销毁（正常托盘流程只显隐不销毁）。经 host 全局重建。
+        (access.restore)(cx);
+        return;
+    }
     // 显示本身是异步投递的（tray/windows.rs 的 ShowWindowAsync），这里只是
     // 把请求交给壳，不会同步派发消息，因此不会在 App 借用期内重入 gpui。
-    let _ = handle.update(cx, |_, window, _| platform_show_window(window));
+    //
     // 拿前台推迟到下一拍：此刻窗口还没真的可见（显示请求只是被投递），立刻
     // 设前台是无效操作。前台任务体由 gpui 在消息循环里轮询
     // （WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD），**不在任何 App 借用期内**，
@@ -361,16 +397,13 @@ fn show_main_window(cx: &mut App) {
         platform_focus_main_window();
     })
     .detach();
-    // macOS 没有同步重入本进程窗口过程的问题（NSApp activate 由系统异步
-    // 投递），保持 gpui 自己的路径。
-    #[cfg(target_os = "macos")]
-    let _ = handle.update(cx, |_, window, _| window.activate_window());
 }
 
 #[cfg(any(windows, target_os = "macos"))]
 fn hide_main_window(cx: &mut App) {
-    if let Some(handle) = crate::ui::app::find_main_window(cx) {
-        let _ = handle.update(cx, |_, window, _| platform_hide_window(window));
+    let hidden = main_window_access()
+        .is_some_and(|access| (access.with_window)(cx, &mut |window| platform_hide_window(window)));
+    if hidden {
         crate::ui::components::managed_image::render_cache_shrink(0);
         crate::ui::components::managed_image::backdrop_cache_shrink(0, None);
     }

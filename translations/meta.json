@@ -2299,31 +2299,31 @@
   },
   "TRAY_NEXT": {
     "context": "tray.rs",
-    "definedIn": "src/tray.rs:72",
+    "definedIn": "src/tray.rs:73",
     "plural": false,
     "description": null
   },
   "TRAY_PLAY_PAUSE": {
     "context": "tray.rs",
-    "definedIn": "src/tray.rs:64",
+    "definedIn": "src/tray.rs:65",
     "plural": false,
     "description": null
   },
   "TRAY_PREVIOUS": {
     "context": "tray.rs",
-    "definedIn": "src/tray.rs:68",
+    "definedIn": "src/tray.rs:69",
     "plural": false,
     "description": null
   },
   "TRAY_QUIT": {
     "context": "tray.rs",
-    "definedIn": "src/tray.rs:76",
+    "definedIn": "src/tray.rs:77",
     "plural": false,
     "description": null
   },
   "TRAY_SETTINGS": {
     "context": "tray.rs",
-    "definedIn": "src/tray.rs:80",
+    "definedIn": "src/tray.rs:81",
     "plural": false,
     "description": null
   },

@@ -263,6 +263,22 @@ pub(crate) fn restore_main_window(cx: &mut App) {
     let _ = ensure_main_window(cx, layer);
 }
 
+/// 托盘访问主窗口：在主窗口上执行一次操作（不存在返回 false）。
+#[cfg(any(windows, target_os = "macos"))]
+fn with_main_window(cx: &mut App, f: &mut dyn FnMut(&mut Window)) -> bool {
+    let Some(handle) = find_main_window(cx) else {
+        return false;
+    };
+    handle.update(cx, |_, window, _| f(window)).is_ok()
+}
+
+/// 托盘访问主窗口：给定句柄是否为主窗口。
+#[cfg(any(windows, target_os = "macos"))]
+fn is_main_window(cx: &App, handle: AnyWindowHandle) -> bool {
+    find_main_window(cx)
+        .is_some_and(|main| AnyWindowHandle::from(main).window_id() == handle.window_id())
+}
+
 /// 进入沉浸模式时主窗口是否处于最大化；决定退出全屏时的还原动作。纯 OS 窗口状态
 /// 记忆——Models 里没有所属域可以容纳它。
 static IMMERSIVE_WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
@@ -1100,6 +1116,15 @@ pub fn run() -> anyhow::Result<()> {
         // 定时器不依赖帧，且失败处理与原先同步调用完全一致（退化为"无桌面
         // 集成"）；PbcHandle 的全局与事件观察者在同一个 cx.update 块里装配，
         // 不存在"观察者先于全局存在"的窗口。
+        // 托盘需要主窗口的三项能力（在其上执行操作/重建/判主窗）——由这里
+        // 登记，tray 不反向依赖 ui::app（模块环 2026-12-14 收尾）。
+        #[cfg(any(windows, target_os = "macos"))]
+        crate::tray::install_main_window_access(crate::tray::MainWindowAccess {
+            with_window: with_main_window,
+            restore: restore_main_window,
+            is_main_window,
+        });
+
         let main_window_for_integrations = main_window;
         cx.spawn(async move |cx| {
             cx.background_executor()
