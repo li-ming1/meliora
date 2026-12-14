@@ -190,6 +190,9 @@ impl WindowsTray {
     /// 与 ADD 同一套完整 flags（参考实现的 GetData() 模式）：只发 NIF_TIP 时
     /// 部分 shell 版本不会更新 infotip。
     fn modify(&self, text: &str) -> bool {
+        // SAFETY: `self.hwnd` 是本结构体持有的 message-only 窗口句柄（`init` 创建、
+        // `Drop` 前有效）；`notify` 只构造本地 `NOTIFYICONDATAW` 并调用
+        // `Shell_NotifyIconW`，不保留指针。
         unsafe {
             notify(
                 "modify",
@@ -234,6 +237,8 @@ impl WindowsTray {
             };
             // 图标句柄也重取：旧 explorer 的共享句柄不再可信。
             // Shell_NotifyIconW 可能阻塞数秒，不能持 RECOVERY 锁调用。
+            // SAFETY: `self.hwnd` 在 `Drop` 前有效；tip 来自拥有所有权的临时
+            // `String`，在调用期间存活；`notify` 的契约见其定义。
             let added = unsafe {
                 notify(
                     "add",
@@ -277,6 +282,8 @@ impl WindowsTray {
 
 impl Drop for WindowsTray {
     fn drop(&mut self) {
+        // SAFETY: `self.hwnd` 由 `init` 的 `CreateWindowExW` 创建，且只在本 `Drop`
+        // 中销毁一次；`notify` 只读句柄，`DestroyWindow` 后不再使用它。
         unsafe {
             notify(
                 "delete",
@@ -293,6 +300,8 @@ impl Drop for WindowsTray {
 
 pub(super) fn init(tx: Sender<TrayCommand>) -> Option<WindowsTray> {
     let _ = TRAY_TX.set(tx);
+    // SAFETY: `PCWSTR(null)` 请求当前模块句柄，无指针前置条件；返回 `Result`
+    // 由 `?` 检查。
     let hinstance = HINSTANCE(unsafe { GetModuleHandleW(PCWSTR::null()).ok()?.0 });
 
     let wnd_class = WNDCLASSW {
@@ -303,8 +312,12 @@ pub(super) fn init(tx: Sender<TrayCommand>) -> Option<WindowsTray> {
     };
     // atom == 0 也可能是类已注册（重复 init 的防御），不视为失败——
     // CreateWindowExW 对已注册类照样可用。
+    // SAFETY: `wnd_class` 是栈上完整初始化的 `WNDCLASSW`，window proc 是有效的
+    // `extern "system"` 函数指针，类名指向静态字符串；调用期间结构体存活。
     unsafe { RegisterClassW(&wnd_class) };
 
+    // SAFETY: 类名/窗口名是静态 NUL 结尾宽字符串，`hinstance` 来自成功的
+    // `GetModuleHandleW`，父窗口为 `HWND_MESSAGE`；返回 `Result` 由 `.ok()?` 检查。
     let hwnd = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -325,12 +338,16 @@ pub(super) fn init(tx: Sender<TrayCommand>) -> Option<WindowsTray> {
     // 0 = 注册失败。必须挡掉：`tray_wndproc` 用「消息号 == 存储值」匹配，而
     // `open_menu` 会自发 `WM_NULL`(=0)，两者一旦相等每次右键菜单收尾都会误触发
     // 一次重注册。
+    // SAFETY: `w!` 是静态 NUL 结尾宽字符串；返回 0 表示注册失败（下一行判断）。
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if taskbar_created != 0 {
         let _ = TASKBAR_CREATED_MSG.set(taskbar_created);
     }
 
+    // SAFETY: `load_icon` 只做无指针前置条件的 Win32 查询，返回共享图标句柄。
     let icon = unsafe { load_icon() };
+    // SAFETY: `hwnd` 来自成功的 `CreateWindowExW`；tip 的临时 `String` 在调用
+    // 期间存活；`icon` 来自 `load_icon`；`notify` 的契约见其定义。
     let added = unsafe {
         notify(
             "add",
@@ -343,6 +360,7 @@ pub(super) fn init(tx: Sender<TrayCommand>) -> Option<WindowsTray> {
     };
     if !added {
         // 壳拒绝（explorer 未就绪等）：销毁窗口，返回 None 降级。
+        // SAFETY: `hwnd` 来自成功的 `CreateWindowExW` 且尚未移交；只在此处销毁一次。
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
@@ -373,6 +391,8 @@ pub(super) fn show_window(window: &mut gpui::Window) {
     // `ShowWindowAsync` 只把 show 请求 post 到消息队列，那些消息在消息循环里
     // 重新排队，届时没有任何借用。激活由调用方在下一拍补做（窗口那时才真的
     // 可见，SetForegroundWindow 才有效）。
+    // SAFETY: `hwnd` 来自 `window_hwnd(window)` 的已验证 Win32 句柄；
+    // `IsIconic`/`ShowWindowAsync` 只查询/投递该句柄，不保留指针。
     unsafe {
         // 最小化用 SW_RESTORE；最大化时不能用它——MSDN 规定 SW_RESTORE 会把
         // 目标还原到最大化之前的尺寸，最大化 + 关闭到托盘的用户每次唤回都会
@@ -393,6 +413,8 @@ pub(super) fn hide_window(window: &mut gpui::Window) {
     // 同 `show_window`：隐藏也是异步投递，避免同步派发在 App 借用期内重入
     // gpui 回调并被丢弃（audit-2026-10-22 P3-19）。隐藏的可见性判断
     // （`window_visible` / 菜单标签）都发生在用户操作时，晚一拍无妨。
+    // SAFETY: `hwnd` 来自 `window_hwnd(window)` 的已验证 Win32 句柄；
+    // `ShowWindowAsync` 只投递隐藏请求。
     unsafe {
         let _ = ShowWindowAsync(hwnd, SW_HIDE);
     }
@@ -402,6 +424,8 @@ pub(super) fn window_visible(window: &mut gpui::Window) -> bool {
     let Some(hwnd) = window_hwnd(window) else {
         return false;
     };
+    // SAFETY: `hwnd` 来自 `window_hwnd(window)` 的已验证 Win32 句柄；两个 API
+    // 都只查询窗口状态，不解引用、不保留指针。
     unsafe { treat_as_visible(IsWindowVisible(hwnd).as_bool(), IsIconic(hwnd).as_bool()) }
 }
 
@@ -424,9 +448,12 @@ pub(super) fn focus_main_window() {
     let hwnd = HWND(MAIN_HWND.load(Ordering::Relaxed) as *mut _);
     // 缓存的句柄可能已陈旧（主窗被销毁后重建、或退出期）且句柄值会被同进程其它
     // 窗口复用：不校验就会把前台给到无关窗口。
+    // SAFETY: `hwnd` 是 `MAIN_HWND` 缓存值（null 已先判）；`IsWindow` 只查询
+    // 句柄是否有效，不解引用、不保留指针。
     if hwnd.0.is_null() || !unsafe { IsWindow(Some(hwnd)).as_bool() } {
         return;
     }
+    // SAFETY: `hwnd` 刚经 `IsWindow` 验证仍有效；调用不保留指针。
     unsafe {
         let _ = SetForegroundWindow(hwnd);
     }
@@ -438,6 +465,9 @@ pub(super) fn focus_main_window() {
 /// 这个：唤回失效回落到弹窗）。
 /// 前台锁处理：本进程（用户刚启动、是前台）授权目标进程设置前台。
 pub(super) fn activate_existing_instance() -> bool {
+    // SAFETY: `FindWindowExW` 以 `HWND_MESSAGE` 父窗口与静态类名查询，句柄来自
+    // 系统查询；`GetWindowThreadProcessId` 写栈上 `pid`；`AllowSetForegroundWindow`
+    // 只接受进程 id；`PostMessageW` 只投递消息，不保留指针。
     unsafe {
         // 首实例的托盘壳要等主窗创建后的延迟任务才注册（装配窗口 ~1-2s）：
         // 二次启动撞进窗口期时 FindWindowExW 查空——短暂重试几轮越过装配窗
@@ -479,8 +509,11 @@ fn window_hwnd(window: &gpui::Window) -> Option<HWND> {
 }
 
 unsafe fn load_icon() -> Option<HICON> {
+    // SAFETY: `PCWSTR(null)` 请求当前模块句柄；返回 `Result` 由 `?` 检查。
     let hinstance = HINSTANCE(unsafe { GetModuleHandleW(PCWSTR::null()).ok()?.0 });
+    // SAFETY: 常量索引查询系统度量，无指针前置条件。
     let cx = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    // SAFETY: 同上。
     let cy = unsafe { GetSystemMetrics(SM_CYSMICON) };
     // 资源 id 1 = assets/icon.rc 的 `1 ICON "app.ico"`（embed-resource 已
     // 把它链进 exe）。LR_SHARED：共享图标无需 DestroyIcon。
@@ -490,6 +523,10 @@ unsafe fn load_icon() -> Option<HICON> {
     // clippy::manual_dangling_ptr 在此为误报（建议的
     // `std::ptr::dangling::<u16>()` 语义是"对齐地址 2"，会传错 id）。
     #[allow(clippy::manual_dangling_ptr)]
+    // SAFETY: `hinstance` 来自 `GetModuleHandleW`；`PCWSTR(1 as *const u16)` 是
+    // MAKEINTRESOURCE(1) 的标准写法（资源 id 1 由 `icon.rc` 链入 exe）；尺寸是
+    // 系统小图标；`LR_SHARED` 表示共享图标、无需 `DestroyIcon`；返回 `Result`
+    // 由 `.ok()?` 检查。
     let icon = unsafe {
         LoadImageW(
             Some(hinstance),
@@ -531,12 +568,16 @@ unsafe fn notify(
         write_tip(&mut nid.szTip, tip);
     }
     let started = Instant::now();
+    // SAFETY: `nid` 是栈上完整初始化的 `NOTIFYICONDATAW`（`cbSize` 正确、
+    // `hwnd` 有效、tip 已写入），调用期间存活；返回 bool。
     let ok = unsafe { Shell_NotifyIconW(message, &nid).as_bool() };
     let elapsed = started.elapsed();
     // 诊断：tooltip 不显示的排查靠这几行（kind/flags/tip 长度 + 结果）。
     // meliora.log 里 grep "tray shell"。失败意味着这次 IPC 没被壳接受（最常见
     // 是注册已不在），必须到 warn 才不会被淹没在每次切歌的刷新日志中。
     if !ok {
+        // SAFETY: Win32 线程局部查询，无参数；必须在失败的
+        // `Shell_NotifyIconW` 之后立即读，这里正是如此。
         let err = unsafe { GetLastError() };
         tracing::warn!(
             target: "tray",
@@ -596,6 +637,9 @@ unsafe extern "system" fn tray_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // SAFETY: WndProc 由系统在拥有窗口的线程调用，参数由系统保证有效；
+    // `wparam`/`lparam` 按消息类型解释；`DefWindowProcW` 兜底未处理消息；
+    // 不保留指针到调用外。
     unsafe {
         match msg {
             WM_APP_CALLBACK => {
@@ -641,12 +685,15 @@ unsafe fn open_menu(hwnd: HWND) {
         return;
     }
     let _menu_guard = MenuOpenGuard;
+    // SAFETY: `CreatePopupMenu` 无参数，返回 `Result` 由 let-else 检查。
     let Ok(menu) = (unsafe { CreatePopupMenu() }) else {
         return;
     };
     append_item(menu, &super::play_pause_label(), IDM_PLAY_PAUSE);
     append_item(menu, &super::previous_label(), IDM_PREVIOUS);
     append_item(menu, &super::next_label(), IDM_NEXT);
+    // SAFETY: `menu` 来自成功的 `CreatePopupMenu`；分隔符无文本，null
+    // `PCWSTR` 合法。
     let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
     let toggle_label = if main_window_visible() {
         tr!("TRAY_HIDE", "Hide Window").to_string()
@@ -654,15 +701,20 @@ unsafe fn open_menu(hwnd: HWND) {
         tr!("TRAY_SHOW", "Show Window").to_string()
     };
     append_item(menu, &toggle_label, IDM_TOGGLE);
+    // SAFETY: 同上；分隔符无文本。
     let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
     append_item(menu, &super::settings_label(), IDM_SETTINGS);
     append_item(menu, &super::quit_label(), IDM_QUIT);
 
     let mut point = POINT::default();
+    // SAFETY: `point` 是栈上可写 `POINT`，调用期间有效。
     let _ = unsafe { GetCursorPos(&mut point) };
     // TrackPopupMenu 要求 owner 窗口暂时成为前台，否则菜单不消失/不吃点击；
     // 收尾的 WM_NULL 是配套的标准动作。
+    // SAFETY: `hwnd` 是有效的 message-only owner 窗口句柄；调用不保留指针。
     let _ = unsafe { SetForegroundWindow(hwnd) };
+    // SAFETY: `menu` 来自成功的 `CreatePopupMenu`；坐标来自 `GetCursorPos`；
+    // owner `hwnd` 有效；`TPM_RETURNCMD` 同步返回，不保留指针。
     let chosen = unsafe {
         TrackPopupMenu(
             menu,
@@ -674,7 +726,9 @@ unsafe fn open_menu(hwnd: HWND) {
             None,
         )
     };
+    // SAFETY: owner `hwnd` 有效；消息/参数为常量，不保留指针。
     let _ = unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) };
+    // SAFETY: `menu` 来自 `CreatePopupMenu` 且只在这里销毁一次。
     let _ = unsafe { DestroyMenu(menu) };
 
     match chosen.0 as usize {
@@ -690,6 +744,8 @@ unsafe fn open_menu(hwnd: HWND) {
 
 fn append_item(menu: HMENU, text: &str, id: usize) {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` 是本地 NUL 结尾 UTF-16 缓冲，调用期间存活；`AppendMenuW`
+    // 复制字符串，不保留指针。
     let _ = unsafe { AppendMenuW(menu, MF_STRING, id, PCWSTR(wide.as_ptr())) };
 }
 
@@ -700,6 +756,8 @@ fn main_window_visible() -> bool {
     }
     let hwnd = HWND(raw as *mut _);
     // 与 `window_visible` 同一口径；句柄失活则当不可见（菜单标签回退到安全方向）。
+    // SAFETY: `hwnd` 来自 `MAIN_HWND` 缓存且刚经 `IsWindow` 校验；两个 API
+    // 都只查询窗口状态，不解引用、不保留指针。
     unsafe {
         IsWindow(Some(hwnd)).as_bool()
             && treat_as_visible(IsWindowVisible(hwnd).as_bool(), IsIconic(hwnd).as_bool())

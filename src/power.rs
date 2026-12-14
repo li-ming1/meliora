@@ -39,6 +39,9 @@ impl PlatformPower {
         }
         let reason = w!("Playing music");
 
+        // SAFETY: `reason` 是静态 NUL 结尾宽字符串，`PWSTR` 指向它且只在调用期间
+        // 使用；`PowerCreateRequest` 不保留指针；返回句柄只在两个请求都成功后
+        // 保存，失败路径立即关闭。
         unsafe {
             let context = REASON_CONTEXT {
                 Version: POWER_REQUEST_CONTEXT_VERSION,
@@ -81,6 +84,9 @@ impl PlatformPower {
     }
 
     fn uninhibit(&mut self) {
+        // SAFETY: `handle` 是 `PowerCreateRequest` 返回且两个请求都设置成功的句柄；
+        // `take` 后在本块内各调用一次 `PowerClearRequest`/`CloseHandle`，句柄有效
+        // 且未移交给其它路径。
         unsafe {
             if let Some(handle) = self.handle.take() {
                 for request_type in [PowerRequestDisplayRequired, PowerRequestSystemRequired] {
@@ -134,6 +140,9 @@ impl PlatformPower {
         let Some(activity) = self.activity.take() else {
             return;
         };
+        // SAFETY: `activity` 是 `beginActivityWithOptions:reason:` 返回、由本结构体
+        // 独享的活动令牌；`endActivity:` 要求有效令牌且只结束一次，这里 take 后
+        // 立即调用，不会重复结束。
         unsafe { NSProcessInfo::processInfo().endActivity(&activity) };
     }
 }

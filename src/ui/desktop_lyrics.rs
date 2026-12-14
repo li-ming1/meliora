@@ -306,6 +306,9 @@ fn disable_os_window_chrome(window: &mut Window) {
         return;
     };
     let hwnd = HWND(win32.hwnd.get() as *mut _);
+    // SAFETY: `hwnd` 来自已验证的 `RawWindowHandle::Win32`（非 Win32 已提前返回）；
+    // 属性指针均指向栈上常量，大小由 `size_of_val` 给出，DWM 调用不保留指针；
+    // 返回值被忽略（不支持的属性/旧系统降级为无效果）。
     unsafe {
         // 老式 NC 渲染：系统边框 + 投影。
         let _ = DwmSetWindowAttribute(

@@ -2293,7 +2293,7 @@
   },
   "TRAY_HIDE": {
     "context": "windows.rs",
-    "definedIn": "src/tray/windows.rs:652",
+    "definedIn": "src/tray/windows.rs:699",
     "plural": false,
     "description": null
   },
@@ -2329,13 +2329,13 @@
   },
   "TRAY_SHOW": {
     "context": "windows.rs",
-    "definedIn": "src/tray/windows.rs:654",
+    "definedIn": "src/tray/windows.rs:701",
     "plural": false,
     "description": null
   },
   "TRAY_TOGGLE": {
     "context": "macos.rs",
-    "definedIn": "src/tray/macos.rs:151",
+    "definedIn": "src/tray/macos.rs:153",
     "plural": false,
     "description": null
   },

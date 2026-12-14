@@ -9,6 +9,7 @@
     all(not(test), not(debug_assertions), target_os = "windows"),
     windows_subsystem = "windows"
 )]
+#![warn(clippy::undocumented_unsafe_blocks)]
 
 use cntp_i18n::{I18N_MANAGER, tr_load};
 use gpui::set_trace_enabled;
@@ -63,6 +64,30 @@ static ALLOC_GUARD: test_support::alloc_guard::CountingAllocator =
 #[global_allocator]
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[cfg(not(test))]
+use std::ffi::{c_int, c_long};
+
+#[cfg(not(test))]
+unsafe extern "C" {
+    fn mi_option_get(option: c_int) -> c_long;
+    fn mi_option_set(option: c_int, value: c_long);
+}
+
+/// 读 mimalloc v3 的进程级选项。
+#[cfg(not(test))]
+fn mi_option_get_value(option: c_int) -> c_long {
+    // SAFETY: mimalloc v3 的选项访问器只接受表内固定整数下标，无指针/生命周期
+    // 前置条件；未知下标返回表内默认值，不会越界。
+    unsafe { mi_option_get(option) }
+}
+
+/// 写 mimalloc v3 的进程级选项。
+#[cfg(not(test))]
+fn mi_option_set_value(option: c_int, value: c_long) {
+    // SAFETY: 同上；下标与值都是表内合法整数，无指针前置条件。
+    unsafe { mi_option_set(option, value) }
+}
+
 /// 把 mimalloc 的 purge delay 设为程序默认 0：释放的页立即去提交，而不是等出厂
 /// 延迟，从而压低交互内存峰值（重度浏览点击会话实测 468 -> 407 MB）。该选项必须
 /// 经 C API 设置，因为进程启动后无法再注入环境变量。`purge_delay` 在内置 v3
@@ -70,25 +95,16 @@ static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// 合理性校验，这样未来枚举重排时会安全失败，而不是误改无关选项。
 #[cfg(not(test))]
 fn tune_mimalloc_purge_delay() {
-    use std::ffi::{c_int, c_long};
-
-    unsafe extern "C" {
-        fn mi_option_get(option: c_int) -> c_long;
-        fn mi_option_set(option: c_int, value: c_long);
-    }
-
     const MI_OPTION_PURGE_DELAY: c_int = 15;
     // 头注释声称默认 10 ms，但 v3 的 options.c 表实际发的是 1000 ms。
     const PURGE_DELAY_FACTORY_DEFAULT: c_long = 1000;
-    unsafe {
-        if mi_option_get(MI_OPTION_PURGE_DELAY) != PURGE_DELAY_FACTORY_DEFAULT {
-            return;
-        }
-        mi_option_set(MI_OPTION_PURGE_DELAY, 0);
-        let applied = mi_option_get(MI_OPTION_PURGE_DELAY);
-        meliora_core::MIMALLOC_PURGE_DELAY_APPLIED
-            .store(applied == 0, std::sync::atomic::Ordering::Relaxed);
+    if mi_option_get_value(MI_OPTION_PURGE_DELAY) != PURGE_DELAY_FACTORY_DEFAULT {
+        return;
     }
+    mi_option_set_value(MI_OPTION_PURGE_DELAY, 0);
+    let applied = mi_option_get_value(MI_OPTION_PURGE_DELAY);
+    meliora_core::MIMALLOC_PURGE_DELAY_APPLIED
+        .store(applied == 0, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// 让空闲页空间尽早去提交，而不是滞留在 arena 里：v3 的 `page_reset` 在每次释放时
@@ -101,13 +117,6 @@ fn tune_mimalloc_purge_delay() {
 /// 把旗标置 off，并由探针上报。旗标本体住 meliora-core（R35 spike 随 RUNTIME 下沉）。
 #[cfg(not(test))]
 fn tune_mimalloc_page_reset() {
-    use std::ffi::{c_int, c_long};
-
-    unsafe extern "C" {
-        fn mi_option_get(option: c_int) -> c_long;
-        fn mi_option_set(option: c_int, value: c_long);
-    }
-
     const MI_OPTION_PAGE_RESET: c_int = 10;
     const MI_OPTION_ABANDONED_PAGE_PURGE: c_int = 11;
     // 幂等闸：本函数设计为每进程一次（main_inner）；二次调用会把已置 1/1 的
@@ -117,15 +126,13 @@ fn tune_mimalloc_page_reset() {
         return;
     }
     // 两者出厂都是禁用；回读非零说明表布局与预期不符，改动它会误伤无关选项。
-    let mut applied = unsafe { mi_option_get(MI_OPTION_PAGE_RESET) } == 0
-        && unsafe { mi_option_get(MI_OPTION_ABANDONED_PAGE_PURGE) } == 0;
+    let mut applied = mi_option_get_value(MI_OPTION_PAGE_RESET) == 0
+        && mi_option_get_value(MI_OPTION_ABANDONED_PAGE_PURGE) == 0;
     if applied {
-        unsafe {
-            mi_option_set(MI_OPTION_PAGE_RESET, 1);
-            mi_option_set(MI_OPTION_ABANDONED_PAGE_PURGE, 1);
-        }
-        applied = unsafe { mi_option_get(MI_OPTION_PAGE_RESET) } == 1
-            && unsafe { mi_option_get(MI_OPTION_ABANDONED_PAGE_PURGE) } == 1;
+        mi_option_set_value(MI_OPTION_PAGE_RESET, 1);
+        mi_option_set_value(MI_OPTION_ABANDONED_PAGE_PURGE, 1);
+        applied = mi_option_get_value(MI_OPTION_PAGE_RESET) == 1
+            && mi_option_get_value(MI_OPTION_ABANDONED_PAGE_PURGE) == 1;
     }
     meliora_core::MIMALLOC_PAGE_RESET_APPLIED.store(applied, std::sync::atomic::Ordering::Relaxed);
 }
@@ -292,6 +299,8 @@ fn atlas_probe_snapshot() -> [u64; 15] {
         fn meliora_atlas_probe(out: *mut u64, len: usize) -> usize;
     }
     let mut out = [0u64; 15];
+    // SAFETY: `out` 指向栈上 15 个 `u64` 的可写数组，长度与声明一致；符号由
+    // gpui_windows rlib 导出（`cfg` 保证），C 侧只写 `(ptr, len)` 范围内的元素。
     unsafe {
         meliora_atlas_probe(out.as_mut_ptr(), out.len());
     }
@@ -1161,6 +1170,8 @@ fn init_windows_restart() -> anyhow::Result<()> {
         core::PWSTR,
     };
 
+    // SAFETY: 传 null 命令行与固定 flags；Win32 API 无指针前置条件（null
+    // `PWSTR` 合法表示沿用当前命令行）。
     unsafe { RegisterApplicationRestart(PWSTR::null(), RESTART_NO_REBOOT)? }
 
     Ok(())
@@ -1186,7 +1197,11 @@ fn enforce_single_instance() -> anyhow::Result<Option<std::time::Duration>> {
     let wait_started = std::time::Instant::now();
     let deadline = wait_started + std::time::Duration::from_secs(5);
     loop {
+        // SAFETY: 名称是静态 NUL 结尾宽字符串；无安全属性；返回句柄由 `?`
+        // 检查后再判 `ERROR_ALREADY_EXISTS`。
         let mutex = unsafe { CreateMutexW(None, false, w!("Local\\MelioraSingleInstance"))? };
+        // SAFETY: Win32 线程局部查询，无参数、无前置条件；必须在 `CreateMutexW`
+        // 之后立即调用，这里正是如此。
         if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
             // `HANDLE` 没有 Drop 实现：丢弃这个绑定会让内核句柄保持打开，于是
             // 互斥量在整个进程生命周期内一直被持有。内核会在退出时回收它
@@ -1195,6 +1210,8 @@ fn enforce_single_instance() -> anyhow::Result<Option<std::time::Duration>> {
             // 交接等待时长留给 logging 初始化后记录（见 main_inner）。
             return Ok(handoff.then(|| wait_started.elapsed()));
         }
+        // SAFETY: `mutex` 来自成功的 `CreateMutexW`；这里是“已有实例”分支，
+        // 句柄不被本进程持有，在此关闭一次且不交出。
         let _ = unsafe { CloseHandle(mutex) };
         if !handoff || std::time::Instant::now() >= deadline {
             // 已有实例：优先唤回它的窗口（托盘宿主窗口接收激活消息；窗口隐藏
@@ -1203,6 +1220,8 @@ fn enforce_single_instance() -> anyhow::Result<Option<std::time::Duration>> {
             if !crate::tray::activate_existing_instance() {
                 // 这里跑在 logging/i18n 初始化之前，所以提示用普通对话框配固定
                 // 双语硬编码文本，而不是 tr! 查表。
+                // SAFETY: 两个 `w!` 静态宽字符串均 NUL 结尾；无父窗口；flags 固定；
+                // 返回值忽略。
                 unsafe {
                     MessageBoxW(
                         None,
@@ -1239,6 +1258,8 @@ fn main() -> anyhow::Result<()> {
 /// 至少把错误与日志路径摆到眼前。
 fn show_fatal_error(message: &str) {
     #[cfg(target_os = "windows")]
+    // SAFETY: `HSTRING` 提供 NUL 结尾的 UTF-16 缓冲，`text`/`caption` 在调用
+    // 期间存活；`PCWSTR` 指针只在 `MessageBoxW` 调用内使用，无父窗口、flags 固定。
     unsafe {
         use windows::{
             Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},

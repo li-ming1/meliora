@@ -35,6 +35,9 @@ impl MacMediaPlayerController {
     /// 一份全新的 now-playing 字典，预先用当前已发布的那份填好，这样局部更新能保留
     /// 其余键。
     unsafe fn now_playing_with_previous() -> Retained<NSMutableDictionary<NSString>> {
+        // SAFETY: `MPNowPlayingInfoCenter`/`NSMutableDictionary` 都是已链接的
+        // MediaPlayer/Foundation 类方法；键是静态 `MPMediaItemProperty*` 协议对象；
+        // 对象在本块内保持存活，ObjC 调用不保留 Rust 指针。
         unsafe {
             let now_playing: Retained<NSMutableDictionary<NSString>> =
                 NSMutableDictionary::dictionary();
@@ -50,12 +53,16 @@ impl MacMediaPlayerController {
 
     /// 把 now-playing 字典发布到共享信息中心。
     unsafe fn set_now_playing(now_playing: &NSMutableDictionary<NSString>) {
+        // SAFETY: `now_playing` 是调用方持有的有效字典；媒体中心是进程级单例，
+        // `setNowPlayingInfo` 复制/持有它，调用后不再借用 Rust 侧引用。
         unsafe {
             MPNowPlayingInfoCenter::defaultCenter().setNowPlayingInfo(Some(now_playing));
         }
     }
 
     unsafe fn new_file(&mut self, path: &Path) {
+        // SAFETY: 字典/字符串由 objc2 安全构造器创建，键是静态
+        // `MPMediaItemProperty*`；`NSMutableDictionary` 在本块内保持存活。
         unsafe {
             debug!("New file: {:?}", path);
 
@@ -77,6 +84,7 @@ impl MacMediaPlayerController {
     }
 
     unsafe fn new_metadata(&mut self, metadata: &Metadata) {
+        // SAFETY: 同上；字符串/字典在块内保持存活，键为静态属性对象。
         unsafe {
             let now_playing = Self::now_playing_with_previous();
 
@@ -106,6 +114,7 @@ impl MacMediaPlayerController {
     }
 
     unsafe fn new_duration(&mut self, duration: u64) {
+        // SAFETY: 同上；`NSNumber` 与字典在块内保持存活。
         unsafe {
             let now_playing = Self::now_playing_with_previous();
 
@@ -120,6 +129,7 @@ impl MacMediaPlayerController {
     }
 
     unsafe fn new_position(&mut self, position: u64) {
+        // SAFETY: 同上；`NSNumber` 与字典在块内保持存活。
         unsafe {
             let now_playing = Self::now_playing_with_previous();
 
@@ -134,6 +144,8 @@ impl MacMediaPlayerController {
     }
 
     unsafe fn new_album_art(&mut self, art: &[u8]) {
+        // SAFETY: `NSData`/`NSImage`/`MPMediaItemArtwork` 都是 objc2 安全构造器；
+        // `RcBlock` 由 ObjC 复制持有，handler 捕获的 `image` 随之恰好释放一次。
         unsafe {
             debug!("Received album art");
             // 取图像尺寸，加载进 NP 时需要它
@@ -170,6 +182,8 @@ impl MacMediaPlayerController {
     }
 
     unsafe fn new_playback_state(&mut self, state: PlaybackState) {
+        // SAFETY: `MPNowPlayingInfoCenter::defaultCenter` 是进程级单例，
+        // `setPlaybackState` 无指针前置条件。
         unsafe {
             debug!("Setting playback state: {:?}", state);
             let media_center = MPNowPlayingInfoCenter::defaultCenter();
@@ -183,6 +197,8 @@ impl MacMediaPlayerController {
 
     /// 挂一个处理器，每次系统远程触发 `command` 时把 `action` 转发给播放线程。
     unsafe fn attach_command_handler(&self, command: &MPRemoteCommand, action: PlaybackCommand) {
+        // SAFETY: `command` 是 `MPRemoteCommandCenter` 返回的有效命令对象；
+        // `RcBlock` 由 ObjC 复制持有，handler 只捕获发送端，不保留外部指针。
         unsafe {
             let cmd_tx = self.cmd_tx.clone();
             // 处理器闭包是 `Fn`（可能触发任意多次），所以每次调用都克隆 command；
@@ -198,6 +214,8 @@ impl MacMediaPlayerController {
     }
 
     unsafe fn attach_command_handlers(&self) {
+        // SAFETY: `sharedCommandCenter` 是进程级单例，内部命令对象有效；
+        // 每个 handler 都遵循 `addTargetWithHandler` 的复制持有契约。
         unsafe {
             let command_center = MPRemoteCommandCenter::sharedCommandCenter();
 
@@ -234,12 +252,15 @@ impl MacMediaPlayerController {
 #[async_trait]
 impl PlaybackController for MacMediaPlayerController {
     async fn position_changed(&mut self, new_position: u64) -> anyhow::Result<()> {
+        // SAFETY: 调用的 `new_position` 是本类型内的 `unsafe fn`，安全前提由被调
+        // 函数自身保证；这里只做转发。
         unsafe {
             self.new_position(new_position);
             Ok(())
         }
     }
     async fn duration_changed(&mut self, new_duration: u64) -> anyhow::Result<()> {
+        // SAFETY: 同 `position_changed`，只转发到本类型的 `unsafe fn`。
         unsafe {
             self.new_duration(new_duration);
             Ok(())
@@ -249,12 +270,14 @@ impl PlaybackController for MacMediaPlayerController {
         Ok(())
     }
     async fn metadata_changed(&mut self, metadata: &Metadata) -> anyhow::Result<()> {
+        // SAFETY: 同 `position_changed`，只转发到本类型的 `unsafe fn`。
         unsafe {
             self.new_metadata(metadata);
             Ok(())
         }
     }
     async fn album_art_changed(&mut self, album_art: &[u8]) -> anyhow::Result<()> {
+        // SAFETY: 同 `position_changed`，只转发到本类型的 `unsafe fn`。
         unsafe {
             self.new_album_art(album_art);
             Ok(())
@@ -267,12 +290,14 @@ impl PlaybackController for MacMediaPlayerController {
         &mut self,
         playback_state: PlaybackState,
     ) -> anyhow::Result<()> {
+        // SAFETY: 同 `position_changed`，只转发到本类型的 `unsafe fn`。
         unsafe {
             self.new_playback_state(playback_state);
             Ok(())
         }
     }
     async fn new_file(&mut self, path: &Path) -> anyhow::Result<()> {
+        // SAFETY: 同 `position_changed`，只转发到本类型的 `unsafe fn`。
         unsafe {
             self.new_file(path);
             Ok(())
@@ -289,6 +314,8 @@ impl MacMediaPlayerController {
         _handle: Option<RawWindowHandle>,
     ) -> anyhow::Result<Box<dyn PlaybackController>> {
         let mmpc = MacMediaPlayerController { cmd_tx };
+        // SAFETY: `attach_command_handlers` 是本类型的 `unsafe fn`，其安全前提
+        // （ObjC 对象有效、handler 由 ObjC 持有）由被调函数自身保证。
         unsafe { mmpc.attach_command_handlers() };
         Ok(Box::new(mmpc))
     }

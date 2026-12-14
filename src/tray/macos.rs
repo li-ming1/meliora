@@ -55,6 +55,8 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     struct MelioraTrayTarget;
 
+    // SAFETY: `MelioraTrayTarget` 是 `define_class!` 生成的 `NSObject` 子类，
+    // `NSObjectProtocol` 的全部方法由 `NSObject` 超类提供；无自定义 ivar 需要维护。
     unsafe impl NSObjectProtocol for MelioraTrayTarget {}
 
     impl MelioraTrayTarget {
@@ -181,7 +183,11 @@ fn add_item(
     };
     // `setTarget` 收 `Option<&AnyObject>`；AnyObject 是 ZST 类型擦除引用，
     // 指针转换与 objc2 的 `ProtocolObject::from_ref` 内部同一手法。
+    // SAFETY: `target` 是有效的 `MelioraTrayTarget` 对象指针，`AnyObject` 只做静态
+    // 类型擦除、不解引用布局；引用在最近调用期间有效。
     let target_ref: &AnyObject = unsafe { &*(std::ptr::from_ref(target).cast::<AnyObject>()) };
+    // SAFETY: `item` 是刚初始化且存活的 `NSMenuItem`；`target_ref` 指向下方
+    // `init` 持有的 target；`setTarget` 不取得所有权。
     unsafe { item.setTarget(Some(target_ref)) };
     menu.addItem(&item);
 }
@@ -259,6 +265,8 @@ fn ns_window(window: &gpui::Window) -> Option<Retained<NSWindow>> {
     let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
         return None;
     };
+    // SAFETY: `appkit.ns_view` 是 raw-window-handle 提供的有效 `NSView` 指针
+    // （GPUI 窗口存活期间有效）；转换只加静态类型，不解引用布局；引用只在本函数内使用。
     let ns_view: &NSView = unsafe { &*appkit.ns_view.as_ptr().cast::<NSView>() };
     ns_view.window()
 }

@@ -181,6 +181,9 @@ impl WindowsController {
             ),
         };
 
+        // SAFETY: `pointer` 来自上方已验证的 `RawWindowHandle::Win32`（其它变体
+        // 已 `bail!`），是有效的 HWND；`GetForWindow` 是 WinRT interop API，接受
+        // 该窗口句柄，返回 `Result` 由 `?` 处理。
         let controls: SystemMediaTransportControls = unsafe {
             let pointer = hwnd.hwnd.get() as *mut c_void;
             interop.GetForWindow(HWND(pointer))?
