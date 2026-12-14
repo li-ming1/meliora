@@ -125,6 +125,23 @@ pub fn decode_image_limited(data: &[u8]) -> image::ImageResult<image::DynamicIma
     reader.decode()
 }
 
+/// 单个文件夹封面的读盘上限。解码器的分配上限作用在读盘之后：不先限制字节数，
+/// 一个畸形的巨型 `folder.jpg`（损坏文件/改名的原始图）会先吃满内存再被解码器
+/// 拒绝——启动扫描每次都会命中。与网络封面 `http_source::COVER_MAX_BYTES`
+/// 同一量级；正常封面远小于它。
+pub const FOLDER_ART_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// 有上限地读一个文件：最多读 `max_bytes + 1` 字节，超限返回 `Ok(None)`。
+/// 用 `take` 而不是先读再检查，避免文件在检查与读取之间变大时仍被整读。
+/// 读盘失败（不存在/无权限）以 `Err` 返回，由调用方决定是否当作封面缺失。
+pub fn read_file_capped(path: &Path, max_bytes: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    let mut reader = std::fs::File::open(path)?.take(max_bytes.saturating_add(1));
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= max_bytes).then_some(bytes))
+}
+
 /// `path` 承载的是 HTTP(S) URL 而非文件系统位置。
 /// 无条件可用：队列元数据与可用性检查都会查它，与编译进哪个在线音源
 /// feature 无关。
@@ -179,7 +196,7 @@ pub fn redact_media_path(path: &str) -> Cow<'_, str> {
 mod tests {
     use image::GenericImageView;
 
-    use super::{decode_image_limited, redact_media_path};
+    use super::{decode_image_limited, read_file_capped, redact_media_path};
 
     #[test]
     fn local_paths_pass_through_unchanged() {
@@ -312,5 +329,19 @@ mod tests {
 
         assert_eq!((decoded.width(), decoded.height()), (16, 16));
         assert_eq!(decoded.get_pixel(0, 0).0, [20, 120, 200, 255]);
+    }
+
+    /// 读盘上限必须真的拦住超限文件；缺失文件以 IO 错误区分于「超限」。
+    #[test]
+    fn read_file_capped_stops_at_limit() {
+        let dir = meliora_test_support::TestDir::new("read-file-capped");
+        let path = dir.join("cover.jpg");
+        std::fs::write(&path, b"1234").unwrap();
+        assert_eq!(
+            read_file_capped(&path, 4).unwrap().as_deref(),
+            Some(&b"1234"[..])
+        );
+        assert!(read_file_capped(&path, 3).unwrap().is_none());
+        assert!(read_file_capped(&dir.join("missing.jpg"), 4).is_err());
     }
 }

@@ -862,7 +862,15 @@ impl ManagedImageKey {
                         let decoded = if let Ok(Some(data)) = stream.read_image() {
                             Some(meliora_core::media::decode_image_limited(&data)?)
                         } else if let Some(cover_path) = find_art_file_for_path(&path) {
-                            let data = std::fs::read(&*cover_path)?;
+                            // 与扫描侧同源的上限读盘（meliora_core::media）：解码
+                            // 上限作用在读盘之后，畸形巨型文件会先在读盘里吃满内存。
+                            let Some(data) = meliora_core::media::read_file_capped(
+                                &*cover_path,
+                                meliora_core::media::FOLDER_ART_MAX_BYTES,
+                            )?
+                            else {
+                                return Ok(None);
+                            };
                             Some(meliora_core::media::decode_image_limited(&data)?)
                         } else {
                             None
