@@ -2150,7 +2150,10 @@ impl Render for ImmersiveView {
 
             // 动态音乐律动频谱声浪 (Dancing Audio Spectrum Waves - Expanded Stage)
             let spectrum_bars = if let Some(spectrum) = &self.spectrum_data {
-                let post = spectrum.read(cx).post.clone();
+                // 只借用频谱快照，不 clone：`post` 每帧（30Hz）被读一次，
+                // Vec<f32> 深拷贝是这里唯一剩余的稳定路径分配。循环内不碰
+                // `cx`，借用可以安全地跨整个柱构建段。
+                let post = &spectrum.read(cx).post;
                 let num_bars = 40;
                 // 复用上一帧的 Vec 容量：稳态每帧不再分配柱元素缓冲。
                 let mut bars = std::mem::take(&mut self.spectrum_bar_buffer);
