@@ -2102,6 +2102,7 @@ impl Render for ImmersiveView {
                                             .w_full()
                                             .h(px(4.0))
                                             .rounded_full()
+                                            .change_interval(DRAG_PUSH_INTERVAL)
                                             .value(volume as f32)
                                             .on_change(move |v, _, cx| {
                                                 cx.global::<PlaybackInterface>()
