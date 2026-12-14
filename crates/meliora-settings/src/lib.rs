@@ -7,6 +7,8 @@
 //! 保存管线契约（字节基线、代纪复查、flush 等待）见 `GOVERNANCE.local.md` §1/§3；
 //! 允许的依赖边由 `tools/check_architecture.py` 的 `layering` 规则强制。
 
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 pub mod equalizer;
 pub mod interface;
 pub mod playback;

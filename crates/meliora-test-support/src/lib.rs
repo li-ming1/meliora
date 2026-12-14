@@ -3,6 +3,8 @@
 //! 路径剥离。与库扫描/播放管线耦合的测试助手仍住在根 crate 的 `test_support`
 //! 模块，经 re-export 保持既有调用路径不变。
 
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -44,24 +46,30 @@ pub mod alloc_guard {
         result
     }
 
+    // SAFETY: 所有方法原样转交 `System`（标准库默认分配器），只额外读线程本地
+    // 计数器；`System` 满足 GlobalAlloc 契约，转发不改变指针/布局语义。
     unsafe impl GlobalAlloc for CountingAllocator {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             record();
+            // SAFETY: `layout` 的有效性由 GlobalAlloc 调用契约保证，原样转交 `System`。
             unsafe { System.alloc(layout) }
         }
 
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
             record();
+            // SAFETY: 同上，`layout` 由调用方按契约给出。
             unsafe { System.alloc_zeroed(layout) }
         }
 
         unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
             record();
+            // SAFETY: 契约保证 `ptr` 来自本分配器、`layout`/`new_size` 合法，原样转交。
             unsafe { System.realloc(ptr, layout, new_size) }
         }
 
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
             // 这些暂时不关心
+            // SAFETY: 契约保证 `ptr` 与 `layout` 来自同一分配器的分配，原样转交。
             unsafe { System.dealloc(ptr, layout) }
         }
     }

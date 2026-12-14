@@ -56,6 +56,8 @@ fn retrieve_default_paths() -> Vec<Utf8PathBuf> {
         // 目录直接为空。用 MTA 而不是 STA——`join()` 阻塞等异步完成，STA 没有
         // 消息泵会死锁。`S_FALSE`（已是 MTA）也算成功、同样需要配对反初始化；
         // `RPC_E_CHANGED_MODE`（线程已是 STA）初始化失败，此时不配对。
+        // SAFETY: WinRT 初始化无额外指针参数；本线程此前未初始化（见上注释），
+        // 返回码由 `is_ok` 判断，并在下方按 `initialized` 配对反初始化。
         let initialized = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
 
         let folders = StorageLibrary::GetLibraryAsync(KnownLibraryId::Music)
@@ -97,6 +99,8 @@ fn retrieve_default_paths() -> Vec<Utf8PathBuf> {
         };
 
         if initialized {
+            // SAFETY: 仅当本线程的 `RoInitialize` 成功（含 S_FALSE）时调用，
+            // 满足 WinRT 同线程配对反初始化的要求。
             unsafe { RoUninitialize() };
         }
 

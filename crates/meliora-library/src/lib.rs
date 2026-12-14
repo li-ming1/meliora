@@ -7,6 +7,8 @@
 //! 住 `testing` 模块（普通依赖 test-support，避免与 core 的 dev 依赖成环）。
 //! `migrations/` 与 `queries/` 是被宏引用的编译期红线，不随目录搬迁。
 
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 pub mod db;
 /// member 测试目标的分配计数器：paired-allocation 基准依赖它（根 bin 的
 /// 同名安装只作用于 bin 自己的测试目标）。非守卫路径 COUNTING 默认关闭，

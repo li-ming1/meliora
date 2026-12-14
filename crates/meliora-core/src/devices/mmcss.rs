@@ -53,6 +53,9 @@ impl Drop for MmcssRegistration {
         // 登记失败时 register 返回非法句柄哨兵，此时无物可释放。
         if !self.handle.is_invalid() {
             // 释放失败无补救路径：登记关联已随线程终止失效。
+            // SAFETY: `handle` 由同一线程的 `AvSetMmThreadCharacteristicsW` 返回且
+            // 非无效（上面已判 `is_invalid`）；MMCSS 要求在同一线程归还，Drop 绑定
+            // 在登记线程的闭包生命周期上（见模块文档）。
             unsafe {
                 let _ = AvRevertMmThreadCharacteristics(self.handle);
             }
@@ -64,6 +67,8 @@ impl Drop for MmcssRegistration {
 /// 媒体应用档位，CRITICAL 会与内核最关键线程争抢，无必要）。返回登记句柄；
 /// 失败时返回非法句柄（[`MmcssRegistration`] 对它不做系统调用）。
 fn register(task: PCWSTR) -> HANDLE {
+    // SAFETY: `task` 是调用方给出的 NUL 结尾宽字符串（`PCWSTR` 契约）；第二个
+    // 参数按文档接受任意 `*mut u32`，这里传临时零值指针、调用期间有效。
     unsafe {
         let Ok(handle) = AvSetMmThreadCharacteristicsW(task, &mut 0) else {
             return HANDLE::default();

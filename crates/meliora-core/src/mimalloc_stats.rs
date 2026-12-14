@@ -189,6 +189,8 @@ static READ_FAILURE_LOGGED: std::sync::atomic::AtomicBool =
 pub fn read() -> Option<MemStatsSnapshot> {
     // 用归零的堆缓冲区而不是栈上值：这个结构约 4 KiB，而调用方的栈里含音频线程的。
     let layout = Layout::new::<mi_stats_t>();
+    // SAFETY: `layout` 由 `Layout::new::<mi_stats_t>()` 构造，合法且非零；返回
+    // 指针在下一行判空，空指针不会进入后续解引用。
     let raw = unsafe { alloc_zeroed(layout) };
     if raw.is_null() {
         return None;
@@ -196,17 +198,24 @@ pub fn read() -> Option<MemStatsSnapshot> {
     let stats = raw as *mut mi_stats_t;
     // v3 API 约定：调用方先填好目标头部（size + version，即 C 侧 mi_stats_init 做的
     // 事）；mi_stats_copy 会拿它与链接进来的构建校验，不匹配就先拒绝再拷贝。
+    // SAFETY: `stats` 指向刚按 `mi_stats_t` 布局分配且未释放的内存，指针有效可写。
     unsafe {
         (*stats).size = std::mem::size_of::<mi_stats_t>();
         (*stats).version = MI_STAT_VERSION;
     }
+    // SAFETY: `stats` 指向按 `mi_stats_t` 布局分配、已填好头部的可写内存；
+    // `mi_stats_get` 的 C 契约要求目标缓冲区有效。
     let ok = unsafe { mi_stats_get(stats) };
+    // SAFETY: `mi_stats_get` 成功时已按 v3 契约填充整个结构；失败时头部仍是我们
+    // 写入的初始值（分配未释放、指针未变），读取两个 header 字段是安全的。
     let header_ok = ok
         && unsafe { (*stats).version } == MI_STAT_VERSION
         && unsafe { (*stats).size } == std::mem::size_of::<mi_stats_t>();
     let result = if !header_ok {
         None
     } else {
+        // SAFETY: 头部校验通过，`mi_stats_get` 已完整填充该 `mi_stats_t`；分配
+        // 在下方 `dealloc` 前保持存活，引用不逃逸出本函数。
         let stats = unsafe { &*stats };
         Some(MemStatsSnapshot {
             committed_bytes: current(&stats.committed),

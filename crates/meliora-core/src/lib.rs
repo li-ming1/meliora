@@ -5,6 +5,8 @@
 //! 边界契约（沿用 AGENTS.md 架构契约 1/3 的方向纪律）：本 member 对上层模块
 //! （bin 的 ui/library/playback/settings）零引用；上层单向依赖本层。
 
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 use std::sync::LazyLock;
 
 pub static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {

@@ -200,6 +200,9 @@ fn windows_physical_drive_id(letter: char) -> Option<String> {
 
     let volume = HSTRING::from(format!(r"\\.\{letter}:"));
     // access 0 允许元数据 IOCTL 而无需管理员权限
+    // SAFETY: `volume` 是有效的 NUL 结尾 HSTRING；其余参数按 CreateFileW 契约
+    // 给出（共享模式、无安全属性、OPEN_EXISTING）；失败句柄在 `.ok()?` 处提前返回，
+    // 成功句柄在函数末尾只关闭一次。
     let handle = unsafe {
         CreateFileW(
             &volume,
@@ -216,6 +219,8 @@ fn windows_physical_drive_id(letter: char) -> Option<String> {
     let mut number = STORAGE_DEVICE_NUMBER::default();
     let mut bytes_returned = 0u32;
 
+    // SAFETY: `handle` 来自成功的 `CreateFileW`；输出缓冲是栈上、大小正确的
+    // `STORAGE_DEVICE_NUMBER`，`bytes_returned` 为有效可写指针，输入缓冲为空。
     let result = unsafe {
         DeviceIoControl(
             handle,
@@ -228,6 +233,8 @@ fn windows_physical_drive_id(letter: char) -> Option<String> {
             None,
         )
     };
+    // SAFETY: `handle` 来自成功的 `CreateFileW`，且在此处只关闭一次（函数内
+    // 没有其它关闭/移交路径）。
     unsafe {
         let _ = CloseHandle(handle);
     }
