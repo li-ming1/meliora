@@ -1297,8 +1297,9 @@ impl Queue {
         self.views_model.update(cx, |m, _| {
             m.retain(|k, _| key_set.contains(k));
         });
-        // 对元数据旁表做 GC：条目已离开队列的槽位在这里释放其实体句柄
-        // （它们的行刚被上面的 retain 丢弃，并在 release 时清空了内容）。
+        // 对元数据旁表做 GC：条目已离开队列的槽位在这里释放其实体句柄。
+        // 载荷由本 GC 收回——行实体释放不清载荷（2026-12-06 契约：
+        // 滚动修剪与离开队列是两件事，载荷回收只由 gc_retaining 承担）。
         queue_metadata::gc_retaining(cx, key_set.into_iter());
         // 槽位键随条目一起移动：即使槽位窗口本身没变，也要让下一次窗口修剪
         // 强制重跑
