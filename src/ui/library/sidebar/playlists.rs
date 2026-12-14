@@ -15,7 +15,6 @@ use gpui::{
 use tracing::error;
 
 use crate::ui::{
-    app::Pool,
     components::{
         button::{ButtonIntent, button},
         context::context,
@@ -43,6 +42,7 @@ use crate::ui::{
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::toasts::{Toast, emit_toast};
 use meliora_library::{
+    Pool,
     db::{self},
     playlist::{announce_playlist_update, export_playlist},
     types::{Playlist, PlaylistType},

@@ -150,7 +150,7 @@ impl Lyrics {
                 || crate::ui::desktop_lyrics::is_open(cx);
             if startup_visible {
                 let initial_track_path = initial_track.as_ref().map(|t| t.get_path().clone());
-                let pool = cx.global::<crate::ui::app::Pool>().0.clone();
+                let pool = cx.global::<meliora_library::Pool>().0.clone();
                 cx.spawn(async move |this, cx| {
                     let loaded = Self::load_lyrics_via_runtime(pool, initial_track_path).await;
 
@@ -224,7 +224,7 @@ impl Lyrics {
                 // 重新显示时由下一次 render 的动画调度接管。
                 let visible = *cx.global::<Models>().show_lyrics.read(cx);
                 if let Some(parsed) = &this.parsed {
-                    let new_line = active_line(parsed, pos_ms);
+                    let new_line = lrc::active_line(parsed, pos_ms);
                     if new_line != this.last_active_line {
                         // 某行停用后一旦滚出过绘带，它在列表 SumTree 里会保留
                         // 最后一次测量到的高度；重新测量它，总高度（以及滚动条）
@@ -609,7 +609,7 @@ impl Lyrics {
             return;
         };
 
-        let pool = cx.global::<crate::ui::app::Pool>().0.clone();
+        let pool = cx.global::<meliora_library::Pool>().0.clone();
         let key_for_guard = key.clone();
         cx.spawn(async move |this, cx| {
             let accent = meliora_core::RUNTIME
@@ -719,7 +719,7 @@ impl Lyrics {
             return;
         }
 
-        let pool = cx.global::<crate::ui::app::Pool>().0.clone();
+        let pool = cx.global::<meliora_library::Pool>().0.clone();
         let track_path = track.as_ref().map(|t| t.get_path().clone());
         let cache_key = track_path.clone();
 
@@ -1297,11 +1297,6 @@ pub(crate) fn parse_lyrics(content: &str) -> Option<Vec<LrcLine>> {
     let mut lines = parse_lrc(content).or_else(|| krc::parse_krc(content))?;
     lrc::interpolate_missing_words(&mut lines);
     Some(lines)
-}
-
-/// 当前活动行（跳过 LRC 空行占位）。见 `lrc::active_line`。
-pub(crate) fn active_line(lines: &[LrcLine], pos_ms: u64) -> Option<usize> {
-    lrc::active_line(lines, pos_ms)
 }
 
 fn lerp(start: f32, end: f32, progress: f32) -> f32 {

@@ -40,6 +40,7 @@ use crate::{
 use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 use meliora_core::{paths, toasts};
 use meliora_library::{
+    Pool,
     db::create_pool,
     scan::{ScanInterface, start_scanner},
 };
@@ -236,10 +237,6 @@ pub fn find_fonts(cx: &mut App) -> gpui::Result<()> {
     debug!("loaded fonts: {:?}", cx.text_system().all_font_names());
     results
 }
-
-// Pool 本体下沉到 library 层（审计 A-3 第一批）：playback/stats/library 从
-// 此不再为拿连接池而依赖 crate::ui；此处再导出维持既有 `ui::app::Pool` 引用。
-pub use meliora_library::Pool;
 
 pub(crate) fn find_main_window(cx: &App) -> Option<WindowHandle<MainWindow>> {
     cx.windows()
@@ -689,8 +686,13 @@ pub fn run() -> anyhow::Result<()> {
     // 收敛；正常情况下收敛点只是 join，磁盘 IO 已并行做完。
     let preload_app_data = {
         let path = data_dir.join("app_data.json");
-        // `Storage::new` 只是包一个路径，读取逻辑原样跑在 blocking 池上
-        meliora_core::RUNTIME.spawn_blocking(move || Storage::new(path).load_or_default())
+        // `Storage::new` 只是包一个路径，读取逻辑原样跑在 blocking 池上。
+        // 旧版本地化表键的迁移在载入后执行：持久化层不反向依赖表格 UI。
+        meliora_core::RUNTIME.spawn_blocking(move || {
+            let mut data = Storage::new(path).load_or_default();
+            crate::ui::library_table::migrate_legacy_table_settings(&mut data.table_settings);
+            data
+        })
     };
     let preload_session = {
         let path = data_dir.join("playback_session.json");

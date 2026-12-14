@@ -14,7 +14,6 @@ use rustc_hash::FxHashMap;
 
 use crate::ui::library_table::AlbumColumn;
 use crate::ui::{
-    app::Pool,
     caching::meliora_cache,
     components::{
         button::{ButtonSize, button},
@@ -41,6 +40,7 @@ use crate::ui::{
     util::{create_or_retrieve_view, prune_views},
 };
 use meliora_library::{
+    Pool,
     db::{self, LikedTrackSortMethod},
     types::{Album, DBString, Track},
 };

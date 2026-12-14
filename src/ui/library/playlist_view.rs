@@ -23,7 +23,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::error;
 
 use crate::ui::{
-    app::Pool,
     caching::meliora_cache,
     command_palette::{CommandCategory, CommandManager, CommandSpec},
     components::{
@@ -53,6 +52,7 @@ use crate::ui::{
     util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
 use meliora_library::{
+    Pool,
     db::{self, PlaylistTrackRow, PlaylistTrackSortMethod},
     playlist::{announce_playlist_update, export_playlist},
     types::{DBString, Playlist, PlaylistType, Track},

@@ -442,7 +442,7 @@ pub fn restart_to_apply(cx: &mut App) {
         // 与硬上限阀门同一收口：先确定性关池再退出，子进程建池不会撞
         // SQLITE_IOERR_TRUNCATE(1546)（见 db.rs close_pool_for_exit）。
         let pool = cx
-            .try_global::<crate::ui::app::Pool>()
+            .try_global::<meliora_library::Pool>()
             .map(|pool| pool.0.clone());
         if let Some(pool) = pool {
             meliora_core::RUNTIME.block_on(meliora_library::db::close_pool_for_exit(&pool));

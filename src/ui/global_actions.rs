@@ -8,13 +8,12 @@ use tracing::error;
 use tracing::{debug, info, warn};
 
 use crate::ui::{
-    app::Pool,
     settings::{SettingsSectionKind, open_settings_window, open_settings_window_with_section},
     troubleshooting::{copy_troubleshooting_info, open_log},
 };
 #[cfg(debug_assertions)]
 use meliora_core::toasts::{Toast, emit_toast};
-use meliora_library::{db, scan::ScanInterface};
+use meliora_library::{Pool, db, scan::ScanInterface};
 use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState};
 
 use super::models::{Models, PlaybackInfo};

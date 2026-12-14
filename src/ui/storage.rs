@@ -78,17 +78,19 @@ impl Storage {
         }
     }
 
-    /// 从存储载入 `StorageData`；出现任何错误时使用 `StorageData::default`
+    /// 从存储载入 `StorageData`；出现任何错误时使用 `StorageData::default`。
+    ///
+    /// 旧版本地化表键的迁移**不在这里做**：那会把持久化层反向连到表格 UI
+    /// （模块环，2026-12-14 断开）。生产入口 `ui::app` 的启动预取在载入后
+    /// 调用 `migrate_legacy_table_settings`。
     pub fn load_or_default(&self) -> StorageData {
         fs::File::open(&self.path)
             .and_then(|file| {
                 serde_json::from_reader(file)
                     .map_err(|e| e.into())
-                    .map(|mut data: StorageData| {
-                        // 旧版以本地化显示名为表格设置键，先统一迁到稳定键
-                        crate::ui::library_table::migrate_legacy_table_settings(
-                            &mut data.table_settings,
-                        );
+                    .map(|data: StorageData| {
+                        // 旧版以本地化显示名为表格设置键的迁移由启动方（app 的
+                        // storage 预取）在载入后执行：持久化层不反向依赖表格 UI。
                         match &data.current_track {
                             // 校验路径是否仍然存在
                             Some(current_track) if !current_track.get_path().exists() => {

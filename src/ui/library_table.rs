@@ -1315,8 +1315,8 @@ mod legacy_table_settings_migration_tests {
     }
 
     #[test]
-    fn load_or_default_migrates_legacy_locale_dependent_table_settings() {
-        use super::{Album, AlbumColumn};
+    fn legacy_locale_dependent_table_settings_migrate_to_stable_keys() {
+        use super::{Album, AlbumColumn, migrate_legacy_table_settings};
         use crate::ui::components::table::table_data::{Column, TableData};
 
         let dir = meliora_test_support::TestDir::new("meliora-settings-mig-test");
@@ -1355,7 +1355,8 @@ mod legacy_table_settings_migration_tests {
         };
 
         storage.save(&stored);
-        let loaded = storage.load_or_default();
+        let mut loaded = storage.load_or_default();
+        migrate_legacy_table_settings(&mut loaded.table_settings);
 
         let migrated = loaded
             .table_settings

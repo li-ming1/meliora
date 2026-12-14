@@ -427,7 +427,7 @@ impl InfoSection {
         };
         self.library_resolve_generation += 1;
         let generation = self.library_resolve_generation;
-        let pool = cx.global::<crate::ui::app::Pool>().0.clone();
+        let pool = cx.global::<meliora_library::Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
             let resolved = meliora_core::RUNTIME

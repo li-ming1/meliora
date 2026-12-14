@@ -12,7 +12,6 @@ use rustc_hash::FxHashSet;
 use tracing::error;
 
 use crate::ui::{
-    app::Pool,
     components::{
         icons::PLAYLIST_ADD,
         modal::modal,
@@ -23,6 +22,7 @@ use crate::ui::{
 };
 use meliora_core::toasts::emit_toast;
 use meliora_library::{
+    Pool,
     db::{self},
     playlist::announce_playlist_update,
     types::Playlist,

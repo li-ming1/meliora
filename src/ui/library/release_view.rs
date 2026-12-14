@@ -13,7 +13,6 @@ use prelude::FluentBuilder;
 use rustc_hash::FxHashMap;
 
 use crate::ui::{
-    app::Pool,
     caching::meliora_cache,
     components::{
         button::{ButtonSize, button},
@@ -42,7 +41,7 @@ use crate::ui::{
     util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
 use meliora_library::{
-    db,
+    Pool, db,
     types::{
         Album, DATE_PRECISION_FULL_DATE, DATE_PRECISION_YEAR, DATE_PRECISION_YEAR_MONTH, DBString,
         Track,

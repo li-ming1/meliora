@@ -50,9 +50,10 @@ use gpui::{
     canvas, div, linear_color_stop, linear_gradient, point, px, relative,
 };
 
+use meliora_library::Pool;
+
 use crate::ui::design::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::{
-    app::Pool,
     components::{
         drag_push_gate::DRAG_PUSH_INTERVAL,
         icons::{GRID, HEART_FILLED, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon},
@@ -945,7 +946,7 @@ impl ImmersiveView {
         self.current_line = self
             .parsed
             .as_deref()
-            .and_then(|parsed| crate::ui::lyrics::active_line(parsed, pos_ms));
+            .and_then(|parsed| crate::ui::lyrics::lrc::active_line(parsed, pos_ms));
     }
 
     /// 返回活动行是否移动了（即歌词栏发生变化、需要重绘）。
@@ -953,7 +954,7 @@ impl ImmersiveView {
         let Some(parsed) = &self.parsed else {
             return false;
         };
-        let new_line = crate::ui::lyrics::active_line(parsed.as_slice(), pos_ms);
+        let new_line = crate::ui::lyrics::lrc::active_line(parsed.as_slice(), pos_ms);
         if new_line == self.current_line {
             return false;
         }

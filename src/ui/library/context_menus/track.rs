@@ -19,7 +19,7 @@ use super::{
     navigate_to_track_artist, open_add_to_playlist, play_track_next, play_track_now, queue_track,
     remove_from_playlist, rescan_track, track_show_in_file_manager_label,
 };
-use crate::ui::app::Pool;
+use meliora_library::Pool;
 
 #[derive(IntoElement)]
 pub struct TrackContextMenu {

@@ -1,7 +1,7 @@
 {
   "ABOUT": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:81",
+    "definedIn": "src/ui/global_actions.rs:80",
     "plural": false,
     "description": null
   },
@@ -643,19 +643,19 @@
   },
   "HIDE": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:97",
+    "definedIn": "src/ui/global_actions.rs:96",
     "plural": false,
     "description": null
   },
   "HIDE_OTHERS": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:102",
+    "definedIn": "src/ui/global_actions.rs:101",
     "plural": false,
     "description": null
   },
   "IMMERSIVE_BACK_TO_POSTER_WALL": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:2052",
+    "definedIn": "src/ui/immersive.rs:2053",
     "plural": false,
     "description": null
   },
@@ -667,13 +667,13 @@
   },
   "IMMERSIVE_EXIT": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1381",
+    "definedIn": "src/ui/immersive.rs:1382",
     "plural": false,
     "description": null
   },
   "IMMERSIVE_QUEUE_EMPTY": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1055",
+    "definedIn": "src/ui/immersive.rs:1056",
     "plural": false,
     "description": null
   },
@@ -1267,7 +1267,7 @@
   },
   "LIKE_ALBUM": {
     "context": "release_view.rs",
-    "definedIn": "src/ui/library/release_view.rs:648",
+    "definedIn": "src/ui/library/release_view.rs:647",
     "plural": false,
     "description": null
   },
@@ -1543,7 +1543,7 @@
   },
   "POSTER_NOW_PLAYING": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1194",
+    "definedIn": "src/ui/immersive.rs:1195",
     "plural": false,
     "description": null
   },
@@ -1573,7 +1573,7 @@
   },
   "QUIT": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:113",
+    "definedIn": "src/ui/global_actions.rs:112",
     "plural": false,
     "description": null
   },
@@ -1585,13 +1585,13 @@
   },
   "RELEASED_DATE": {
     "context": "release_view.rs",
-    "definedIn": "src/ui/library/release_view.rs:744",
+    "definedIn": "src/ui/library/release_view.rs:743",
     "plural": false,
     "description": null
   },
   "RELEASED_YEAR": {
     "context": "release_view.rs",
-    "definedIn": "src/ui/library/release_view.rs:768",
+    "definedIn": "src/ui/library/release_view.rs:767",
     "plural": false,
     "description": null
   },
@@ -1933,7 +1933,7 @@
   },
   "SHOW_ALL": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:107",
+    "definedIn": "src/ui/global_actions.rs:106",
     "plural": false,
     "description": null
   },
@@ -2215,37 +2215,37 @@
   },
   "TEST_TOAST_EMIT_ERROR": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:245",
+    "definedIn": "src/ui/global_actions.rs:244",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_ERROR": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:233",
+    "definedIn": "src/ui/global_actions.rs:232",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_INFO": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:217",
+    "definedIn": "src/ui/global_actions.rs:216",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_RETRY": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:237",
+    "definedIn": "src/ui/global_actions.rs:236",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_SUCCESS": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:222",
+    "definedIn": "src/ui/global_actions.rs:221",
     "plural": false,
     "description": null
   },
   "TEST_TOAST_WARNING": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:227",
+    "definedIn": "src/ui/global_actions.rs:226",
     "plural": false,
     "description": null
   },
@@ -2281,7 +2281,7 @@
   },
   "TRACK_NUMBER_FALLBACK": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1101",
+    "definedIn": "src/ui/immersive.rs:1102",
     "plural": false,
     "description": null
   },
@@ -2359,7 +2359,7 @@
   },
   "UNLIKE_ALBUM": {
     "context": "release_view.rs",
-    "definedIn": "src/ui/library/release_view.rs:646",
+    "definedIn": "src/ui/library/release_view.rs:645",
     "plural": false,
     "description": null
   },
@@ -2521,7 +2521,7 @@
   },
   "WINDOW": {
     "context": "global_actions.rs",
-    "definedIn": "src/ui/global_actions.rs:119",
+    "definedIn": "src/ui/global_actions.rs:118",
     "plural": false,
     "description": "The Window menu. Must *exactly* match the text required by macOS."
   },

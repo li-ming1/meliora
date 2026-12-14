@@ -19,11 +19,11 @@ use gpui::{
 use crate::{
     stats::queries,
     ui::{
-        app::Pool,
         components::{section_header::section_header, tooltip::build_tooltip},
         theme::Theme,
     },
 };
+use meliora_library::Pool;
 
 /// 热力图几何：周一至周日共 7 行，9 px 单元格配 2 px 间隙。列数取自然年的周数
 /// （52-53），于是网格约 580 px 宽，不用滚动就能放进设置窗口。

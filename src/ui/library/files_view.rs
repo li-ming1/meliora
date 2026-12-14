@@ -24,9 +24,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use cntp_i18n::tr;
+use meliora_library::Pool;
 
 use crate::ui::{
-    app::Pool,
     availability::{BATCH_ACTION_TICKET, available_paths},
     components::{
         icons::{MINIMIZE, REFRESH},

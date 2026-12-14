@@ -475,7 +475,7 @@ impl DesktopLyricsView {
 
     fn line_at(&self, pos_ms: u64) -> Option<usize> {
         let parsed = self.parsed.as_ref()?;
-        crate::ui::lyrics::active_line(parsed.as_slice(), pos_ms)
+        crate::ui::lyrics::lrc::active_line(parsed.as_slice(), pos_ms)
     }
 
     /// 行切换或当前行存在活跃飞行的逐字变色时才重绘；
