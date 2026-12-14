@@ -307,7 +307,7 @@
   },
   "CLEAR_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1439",
+    "definedIn": "src/ui/queue.rs:1440",
     "plural": false,
     "description": null
   },
@@ -1561,13 +1561,13 @@
   },
   "QUEUE_SUMMARY_TRACKS": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1360",
+    "definedIn": "src/ui/queue.rs:1361",
     "plural": true,
     "description": null
   },
   "QUEUE_TITLE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1424",
+    "definedIn": "src/ui/queue.rs:1425",
     "plural": false,
     "description": null
   },
