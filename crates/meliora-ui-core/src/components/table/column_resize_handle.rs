@@ -202,12 +202,22 @@ where
                 // 拖动时改宽度
                 let state_move = state.clone();
                 let columns_move = columns_entity.clone();
+                let persist_move = persist.clone();
                 cx.on_mouse_event(move |ev: &MouseMoveEvent, phase, _window, cx| {
                     if phase != gpui::DispatchPhase::Bubble {
                         return;
                     }
                     let state_ref = state_move.borrow();
                     if !state_ref.is_dragging {
+                        return;
+                    }
+                    // 防御粘滞拖拽：在窗口外松手收不到 MouseUp，此后不按键的
+                    // 移动仍会持续改列宽。`pressed_button` 如实报告当前键态，
+                    // 据此结束拖拽并补一次持久化（与 resizable / slider 同款）。
+                    if ev.pressed_button != Some(MouseButton::Left) {
+                        drop(state_ref);
+                        state_move.borrow_mut().is_dragging = false;
+                        persist_move(cx);
                         return;
                     }
 

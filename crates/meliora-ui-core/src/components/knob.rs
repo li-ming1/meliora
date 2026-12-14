@@ -647,6 +647,13 @@ impl Element for Knob {
                     let Some((start_y, start_position, start_shift)) = state.borrow().drag else {
                         return;
                     };
+                    // 防御粘滞拖拽：在窗口外松手收不到 MouseUp，此后不按左键
+                    // 的移动仍会改增益。OS 的 `pressed_button` 如实报告当前
+                    // 键态，据此提前结束拖拽（与 resizable / slider 同款）。
+                    if ev.pressed_button != Some(MouseButton::Left) {
+                        state.borrow_mut().drag = None;
+                        return;
+                    }
                     let shift = ev.modifiers.shift;
                     // 拖动途中切换了 shift：重设基准，让当前值保持不动，新倍率
                     // 只作用于此后产生的位移

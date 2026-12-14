@@ -380,6 +380,14 @@ impl TextInput {
         if !self.is_selecting {
             return;
         }
+        // 防御粘滞选择：在窗口外松手收不到 MouseUp，此后不按键的移动仍会
+        // 扩展选区（与 slider / scrollbar / resizable 同款守卫）。
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.is_selecting = false;
+            self.selection_drag_mode = SelectionDragMode::Char;
+            self.word_drag_anchor_range = 0..0;
+            return;
+        }
 
         let offset = self.index_for_mouse_position(event.position);
 

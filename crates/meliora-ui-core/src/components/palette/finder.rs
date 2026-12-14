@@ -967,7 +967,7 @@ fn render_header(header: &I18nString, cx: &mut App) -> AnyElement {
         .text_xs()
         .font_weight(FontWeight::BOLD)
         .text_color(theme.text_secondary)
-        .child(SharedString::from(header.to_string()))
+        .child(SharedString::from(header.clone()))
         .into_any_element()
 }
 
@@ -1088,13 +1088,14 @@ where
         })
         .rounded(px(theme.radius_md))
         .on_click(move |_, _, cx| {
-            weak.update(cx, |finder, cx| {
+            // 行可能比 finder 实体活得久（面板销毁后的末帧点击）：死弱引用
+            // 按 no-op 处理——release 是 panic=abort，任何 panic 都是全进程终止。
+            _ = weak.update(cx, |finder, cx| {
                 let display_idx = idx.saturating_sub(extras_len);
                 if let Some(DisplayEntry::ShowMore(cat, _)) = finder.display_list.get(display_idx) {
                     finder.expand_category(cat.clone(), cx);
                 }
-            })
-            .expect("finder was rendered without existing")
+            });
         })
         .child(trn!(
             "PALETTE_SHOW_MORE",

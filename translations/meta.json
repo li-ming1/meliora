@@ -2653,7 +2653,7 @@
   },
   "ADD_TO_SELECTED_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1624",
+    "definedIn": "src/components/palette/finder.rs:1625",
     "plural": false,
     "description": null
   },
@@ -2665,7 +2665,7 @@
   },
   "PALETTE_SHOW_MORE": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1100",
+    "definedIn": "src/components/palette/finder.rs:1101",
     "plural": true,
     "description": null
   },
@@ -2677,7 +2677,7 @@
   },
   "REMOVE_FROM_SELECTED_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1631",
+    "definedIn": "src/components/palette/finder.rs:1632",
     "plural": false,
     "description": null
   },
@@ -2707,7 +2707,7 @@
   },
   "UPDATE_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1654",
+    "definedIn": "src/components/palette/finder.rs:1655",
     "plural": false,
     "description": null
   }
