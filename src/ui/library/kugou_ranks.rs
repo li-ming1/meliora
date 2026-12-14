@@ -16,8 +16,9 @@ use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::ui::{
     components::{
         button::{ButtonIntent, ButtonStyle, button},
-        icons::{HEART, HEART_FILLED, PAUSE, PLAY, icon},
+        icons::{ARROW_LEFT, HEART, HEART_FILLED, PAUSE, PLAY, icon},
         managed_image::{ManagedImageKey, managed_image},
+        nav_button::nav_button,
         scrollbar::floating_scrollbar,
     },
     kugou::{KugouRank, KugouTrackInfo, parse_rank_tracks, parse_ranks, parse_recommend_tracks},
@@ -433,7 +434,16 @@ impl KugouRanksView {
 
         let mut header = view_header(title);
 
-        if self.selected.is_none() {
+        if let Some(rank) = &self.selected {
+            // 详情页必须留可点返回入口：侧栏“Rankings”重发同一导航是空操作（同页不记历史），
+            // 只留 Esc 会把只用鼠标的用户困在榜单详情里。
+            header = header
+                .left(
+                    nav_button("kugou-rank-back", ARROW_LEFT)
+                        .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                )
+                .subtitle(rank.name.clone());
+        } else {
             let is_stage = self.recommend_view_mode == RecommendViewMode::Stage;
             let is_recommend = self.tab == Tab::DailyRecommend;
             header = header.right(
