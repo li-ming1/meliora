@@ -277,21 +277,54 @@ impl ArtistDetailView {
         cx.spawn(async move |this, cx| {
             let loaded = meliora_core::RUNTIME
                 .spawn(async move {
-                    let artist = db::get_artist_by_id(&pool, artist_id).await.ok();
-                    let album_ids = db::list_albums_by_artist(&pool, artist_id)
-                        .await
-                        .unwrap_or_default();
-                    let all_tracks = db::list_all_tracks_by_artist(&pool, artist_id)
-                        .await
-                        .unwrap_or_else(|_| Arc::new(Vec::new()));
+                    // 每条查询各自降级：失败保留上一份可见数据，但不静默（照
+                    // sidebar/playlist_view 先例记 warn）。否则扫描完成触发的
+                    // reload 遇瞬时 DB 错误会把打开中的歌手页整页清空。
+                    let artist = match db::get_artist_by_id(&pool, artist_id).await {
+                        Ok(artist) => Some(artist),
+                        Err(err) => {
+                            tracing::warn!(error = %err, "artist header query failed");
+                            None
+                        }
+                    };
+                    let album_ids = match db::list_albums_by_artist(&pool, artist_id).await {
+                        Ok(ids) => Some(ids),
+                        Err(err) => {
+                            tracing::warn!(error = %err, "artist albums query failed");
+                            None
+                        }
+                    };
+                    let all_tracks = match db::list_all_tracks_by_artist(&pool, artist_id).await {
+                        Ok(tracks) => Some(tracks),
+                        Err(err) => {
+                            tracing::warn!(error = %err, "artist all-tracks query failed");
+                            None
+                        }
+                    };
                     let liked_tracks =
-                        db::list_liked_tracks_by_artist(&pool, artist_id, liked_sort)
-                            .await
-                            .unwrap_or_else(|_| Arc::new(Vec::new()));
-                    let standalone_tracks =
-                        db::list_standalone_tracks_by_artist(&pool, artist_id, standalone_sort)
-                            .await
-                            .unwrap_or_else(|_| Arc::new(Vec::new()));
+                        match db::list_liked_tracks_by_artist(&pool, artist_id, liked_sort).await {
+                            Ok(tracks) => Some(tracks),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "artist liked-tracks query failed");
+                                None
+                            }
+                        };
+                    let standalone_tracks = match db::list_standalone_tracks_by_artist(
+                        &pool,
+                        artist_id,
+                        standalone_sort,
+                    )
+                    .await
+                    {
+                        Ok(tracks) => Some(tracks),
+                        Err(err) => {
+                            tracing::warn!(
+                                error = %err,
+                                "artist standalone-tracks query failed"
+                            );
+                            None
+                        }
+                    };
                     (
                         artist,
                         album_ids,
@@ -301,13 +334,7 @@ impl ArtistDetailView {
                     )
                 })
                 .await
-                .unwrap_or((
-                    None,
-                    Vec::new(),
-                    Arc::new(Vec::new()),
-                    Arc::new(Vec::new()),
-                    Arc::new(Vec::new()),
-                ));
+                .unwrap_or((None, None, None, None, None));
 
             let _ = this.update(cx, |this, cx| {
                 // 更新的加载已取代这一轮：本结果陈旧。
@@ -316,27 +343,37 @@ impl ArtistDetailView {
                 }
 
                 let (artist, album_ids, all_tracks, liked_tracks, standalone_tracks) = loaded;
-                this.artist_name = artist.and_then(|a| a.name.clone());
-                // 网格瓦片实体按索引缓存、构造时绑死专辑 id：专辑集合变了还沿用
-                // 旧实体就会显示/导航到旧专辑。Table 在 reload 后 clear_row_views
-                // 是同一守卫。
-                let albums_changed = *this.album_ids != album_ids;
-                this.album_ids = Arc::new(album_ids);
-                if albums_changed {
-                    this.grid_views.update(cx, |views, _| views.clear());
-                    this.grid_render_counter
-                        .update(cx, |counter, _| *counter = 0);
+                if let Some(artist) = artist {
+                    this.artist_name = artist.name.clone();
                 }
-                this.all_tracks = all_tracks;
-                this.all_tracks_available = availability_map(cx, &this.all_tracks);
+                if let Some(album_ids) = album_ids {
+                    // 网格瓦片实体按索引缓存、构造时绑死专辑 id：专辑集合变了还沿用
+                    // 旧实体就会显示/导航到旧专辑。Table 在 reload 后 clear_row_views
+                    // 是同一守卫。
+                    let albums_changed = *this.album_ids != album_ids;
+                    this.album_ids = Arc::new(album_ids);
+                    if albums_changed {
+                        this.grid_views.update(cx, |views, _| views.clear());
+                        this.grid_render_counter
+                            .update(cx, |counter, _| *counter = 0);
+                    }
+                }
+                if let Some(all_tracks) = all_tracks {
+                    this.all_tracks = all_tracks;
+                    this.all_tracks_available = availability_map(cx, &this.all_tracks);
+                }
                 // 在本轮整视图加载在途期间启动的散曲目排序重载才拥有散曲目列表：
                 // 这里跳过陈旧快照，让它自己的世代守卫交付更新的那一份。
-                if this.standalone_load_generation == standalone_generation {
+                if this.standalone_load_generation == standalone_generation
+                    && let Some(standalone_tracks) = standalone_tracks
+                {
                     this.set_standalone_tracks(standalone_tracks, cx);
                 }
                 // 在本轮整视图加载在途期间启动的已点赞重载才拥有已点赞列表：这里跳过
                 // 陈旧快照，让它自己的世代守卫交付更新的那一份。
-                if this.liked_load_generation == liked_generation {
+                if this.liked_load_generation == liked_generation
+                    && let Some(liked_tracks) = liked_tracks
+                {
                     this.set_liked_tracks(liked_tracks, cx);
                 }
 
@@ -358,21 +395,30 @@ impl ArtistDetailView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let liked_tracks = meliora_core::RUNTIME
-                .spawn(async move {
-                    db::list_liked_tracks_by_artist(&pool, artist_id, sort)
-                        .await
-                        .unwrap_or_else(|_| Arc::new(Vec::new()))
-                })
+            let liked_tracks = match meliora_core::RUNTIME
+                .spawn(async move { db::list_liked_tracks_by_artist(&pool, artist_id, sort).await })
                 .await
-                .unwrap_or_else(|_| Arc::new(Vec::new()));
+            {
+                Ok(Ok(tracks)) => Some(tracks),
+                Ok(Err(err)) => {
+                    tracing::warn!(error = %err, "artist liked-tracks query failed");
+                    None
+                }
+                Err(err) => {
+                    tracing::warn!(error = ?err, "artist liked-tracks task failed");
+                    None
+                }
+            };
 
             let _ = this.update(cx, |this, cx| {
                 // 更新的一次重载已取代这一轮：本结果陈旧。
                 if this.liked_load_generation != generation {
                     return;
                 }
-                this.set_liked_tracks(liked_tracks, cx);
+                // 查询失败保留旧列表（与 reload 的降级口径一致）。
+                if let Some(liked_tracks) = liked_tracks {
+                    this.set_liked_tracks(liked_tracks, cx);
+                }
             });
         })
         .detach();
@@ -390,21 +436,33 @@ impl ArtistDetailView {
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
-            let standalone_tracks = meliora_core::RUNTIME
-                .spawn(async move {
-                    db::list_standalone_tracks_by_artist(&pool, artist_id, sort)
-                        .await
-                        .unwrap_or_else(|_| Arc::new(Vec::new()))
-                })
-                .await
-                .unwrap_or_else(|_| Arc::new(Vec::new()));
+            let standalone_tracks =
+                match meliora_core::RUNTIME
+                    .spawn(async move {
+                        db::list_standalone_tracks_by_artist(&pool, artist_id, sort).await
+                    })
+                    .await
+                {
+                    Ok(Ok(tracks)) => Some(tracks),
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, "artist standalone-tracks query failed");
+                        None
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = ?err, "artist standalone-tracks task failed");
+                        None
+                    }
+                };
 
             let _ = this.update(cx, |this, cx| {
                 // 更新的一次重载已取代这一轮：本结果陈旧。
                 if this.standalone_load_generation != generation {
                     return;
                 }
-                this.set_standalone_tracks(standalone_tracks, cx);
+                // 查询失败保留旧列表（与 reload 的降级口径一致）。
+                if let Some(standalone_tracks) = standalone_tracks {
+                    this.set_standalone_tracks(standalone_tracks, cx);
+                }
             });
         })
         .detach();

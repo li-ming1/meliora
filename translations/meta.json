@@ -289,13 +289,13 @@
   },
   "ARTIST_ALBUMS": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:917",
+    "definedIn": "src/ui/library/artist_detail_view.rs:975",
     "plural": false,
     "description": null
   },
   "ARTIST_LIKED_TRACKS": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:633",
+    "definedIn": "src/ui/library/artist_detail_view.rs:691",
     "plural": false,
     "description": null
   },
@@ -1993,7 +1993,7 @@
   },
   "SORT_ASCENDING": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:676",
+    "definedIn": "src/ui/library/artist_detail_view.rs:734",
     "plural": false,
     "description": null
   },
@@ -2005,7 +2005,7 @@
   },
   "SORT_DESCENDING": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:681",
+    "definedIn": "src/ui/library/artist_detail_view.rs:739",
     "plural": false,
     "description": null
   },
@@ -2017,19 +2017,19 @@
   },
   "SORT_RECENTLY_ADDED": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:692",
+    "definedIn": "src/ui/library/artist_detail_view.rs:750",
     "plural": false,
     "description": null
   },
   "SORT_RELEASE_ORDER": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:700",
+    "definedIn": "src/ui/library/artist_detail_view.rs:758",
     "plural": false,
     "description": null
   },
   "SORT_TITLE": {
     "context": "artist_detail_view.rs",
-    "definedIn": "src/ui/library/artist_detail_view.rs:696",
+    "definedIn": "src/ui/library/artist_detail_view.rs:754",
     "plural": false,
     "description": null
   },
