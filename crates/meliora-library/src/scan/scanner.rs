@@ -1,3 +1,14 @@
+//! 扫描器外壳：命令循环、扫描模式选择与两阶段准备（对账 → 发现）。
+//!
+//! 一次扫描的次序是固定的：`ScanPreparationContext::run` 先对账（根目录可用性、
+//! 缺失文件夹策略、清理缺失/被移除的曲目、合并崩溃检查点），再交给
+//! `ScanExecution` 做发现与写入。清理在发现之前，且非 force 扫描受批量删除熔断
+//! 保护（`discover::MassDeleteGuard`）；`ScanMode::Full { is_force: true }` 是用户
+//! 显式确认，绕过熔断并在清理后清空扫描记录。`SCAN_VERSION` 不匹配会强制一次全量
+//! 重扫；旧版本检查点在合并前被丢弃。
+//!
+//! 监视器（`watch::WatcherState`）随设置重建，根目录不可用时按 10s 重试；恢复的根
+//! 触发一次追赶全量扫描。所有命令都经同一条 `ScanCommand` 通道串行处理。
 use std::{path::PathBuf, time::Instant};
 
 use camino::Utf8PathBuf;
@@ -16,7 +27,7 @@ use super::{
         PendingRescan, ScanCommand, ScanEvent, ScanMode, queue_pending_rescan,
         resolve_missing_folder_action,
     },
-    discover::{cleanup_stale_tracks, reconcile_rescan_paths},
+    discover::{cleanup_stale_tracks, cleanup_stale_tracks_forced, reconcile_rescan_paths},
     execution::{ScanExecution, ScanExecutionContext},
     fs_case::fold_path,
     record::{SCAN_VERSION, ScanRecord, load_scan_record},
@@ -447,13 +458,23 @@ impl ScanPreparationContext<'_> {
                 let _ = event_tx.send(ScanEvent::Cleaning);
 
                 let records_before_cleanup = scan_record.records.len();
-                let updated_playlists = cleanup_stale_tracks(
-                    pool,
-                    scan_record,
-                    &scan_settings.paths,
-                    excluded_missing_roots,
-                )
-                .await;
+                let updated_playlists = if *is_force {
+                    cleanup_stale_tracks_forced(
+                        pool,
+                        scan_record,
+                        &scan_settings.paths,
+                        excluded_missing_roots,
+                    )
+                    .await
+                } else {
+                    cleanup_stale_tracks(
+                        pool,
+                        scan_record,
+                        &scan_settings.paths,
+                        excluded_missing_roots,
+                    )
+                    .await
+                };
                 let tracks_deleted = scan_record.records.len() < records_before_cleanup;
                 if !updated_playlists.is_empty() {
                     let _ = event_tx.send(ScanEvent::PlaylistsUpdated(

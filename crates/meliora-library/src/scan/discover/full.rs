@@ -22,7 +22,7 @@ use tokio::{
     sync::{Mutex, mpsc::Sender},
     task::spawn_blocking,
 };
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::scan::{
     discover::{
@@ -167,6 +167,42 @@ pub async fn discover(
 
 const CLEANUP_PAGE_SIZE: i64 = 1000;
 
+/// 单次扫描中，**确认缺失**（existence-based）的删除超过此绝对值即视为可疑
+/// 批量删除：典型场景是配置根是个「目录存在但为空」的挂载点（未挂载的 NAS），
+/// 或根内符号链接子目录指向已离线的外部存储——此时文件系统只会告诉库里
+/// 「文件都不见了」，无法区分「用户删光了」与「存储暂时不在」。
+const MASS_DELETE_ABS_CAP: usize = 1000;
+/// 相对比例的生效下限：小库不做比例熔断，避免正常删一张专辑就触发。
+const MASS_DELETE_MIN_FOR_FRACTION: usize = 200;
+/// 比例分母：existence-based 删除超过库总数的 1/4 即触发（与绝对上限取或）。
+const MASS_DELETE_FRACTION_DEN: usize = 4;
+
+/// 批量删除熔断的阈值组；抽成结构让测试能用很小的门槛验证行为。
+#[derive(Debug, Clone, Copy)]
+struct MassDeleteGuard {
+    abs_cap: usize,
+    min_for_fraction: usize,
+    fraction_den: usize,
+}
+
+const DEFAULT_MASS_DELETE_GUARD: MassDeleteGuard = MassDeleteGuard {
+    abs_cap: MASS_DELETE_ABS_CAP,
+    min_for_fraction: MASS_DELETE_MIN_FOR_FRACTION,
+    fraction_den: MASS_DELETE_FRACTION_DEN,
+};
+
+impl MassDeleteGuard {
+    /// `missing` 是确认缺失、将被删除的库内曲目数；`total_tracks` 是本次对账
+    /// 遍历到的库内曲目总数。两条独立阈值取或：绝对上限防「大库被整段离线
+    /// 段吞掉」，相对比例防「小库/中库被按比例删空」，小删除不受影响。
+    fn triggered(&self, missing: usize, total_tracks: usize) -> bool {
+        if missing > self.abs_cap {
+            return true;
+        }
+        missing >= self.min_for_fraction && missing.saturating_mul(self.fraction_den) > total_tracks
+    }
+}
+
 /// `path` 位于某个已不再配置的目录之下、且自身不在任何当前扫描根之下时为 true。
 /// 后半句不可省：库根从父目录改成其子目录时，旧父根仍是「已移除」，但子根下的
 /// 曲目仍在扫描范围内，按前缀直接删行会丢掉歌单条目。
@@ -195,6 +231,27 @@ pub async fn cleanup_stale_tracks(
         current_directories,
         excluded_roots,
         CLEANUP_PAGE_SIZE,
+        false,
+        DEFAULT_MASS_DELETE_GUARD,
+    )
+    .await
+}
+
+/// 强制扫描（用户显式请求）绕过批量删除熔断：确认缺失的行照常删除。
+pub async fn cleanup_stale_tracks_forced(
+    pool: &SqlitePool,
+    scan_record: &mut ScanRecord,
+    current_directories: &[Utf8PathBuf],
+    excluded_roots: &[Utf8PathBuf],
+) -> FxHashSet<i64> {
+    cleanup_stale_tracks_paged(
+        pool,
+        scan_record,
+        current_directories,
+        excluded_roots,
+        CLEANUP_PAGE_SIZE,
+        true,
+        DEFAULT_MASS_DELETE_GUARD,
     )
     .await
 }
@@ -206,6 +263,8 @@ async fn cleanup_stale_tracks_paged(
     current_directories: &[Utf8PathBuf],
     excluded_roots: &[Utf8PathBuf],
     page_size: i64,
+    allow_mass_delete: bool,
+    guard: MassDeleteGuard,
 ) -> FxHashSet<i64> {
     // 折叠后的前缀不受大小写或 \\?\ 差异影响，仍能匹配
     let current_set: FxHashSet<Utf8PathBuf> = current_directories
@@ -228,6 +287,10 @@ async fn cleanup_stale_tracks_paged(
     // 按拥有权收集，这样借用能在 `delete_tracks` 可变取用记录表之前结束
     let mut seen: FxHashSet<&Utf8PathBuf> = FxHashSet::default();
     let mut to_delete: Vec<Utf8PathBuf> = Vec::new();
+    // existence-based 删除单独暂存：只有它会过批量删除熔断；移除配置根与
+    // 记录表幽灵项（不对应 DB 行）不受限。
+    let mut existence_missing: Vec<Utf8PathBuf> = Vec::new();
+    let mut total_tracks: usize = 0;
 
     let mut last_id: i64 = 0;
 
@@ -251,6 +314,7 @@ async fn cleanup_stale_tracks_paged(
         if page.is_empty() {
             break;
         }
+        total_tracks += page.len();
 
         let mut existence_candidates: Vec<Utf8PathBuf> = Vec::with_capacity(page.len());
         for (id, location) in &page {
@@ -273,7 +337,7 @@ async fn cleanup_stale_tracks_paged(
         let missing = spawn_blocking(move || missing_paths(existence_candidates))
             .await
             .unwrap_or_default();
-        to_delete.extend(missing);
+        existence_missing.extend(missing);
 
         if page.len() < page_size as usize {
             break;
@@ -304,6 +368,18 @@ async fn cleanup_stale_tracks_paged(
         .await
         .unwrap_or_default();
     to_delete.extend(missing);
+
+    let missing_db_tracks = existence_missing.len();
+    if !allow_mass_delete && guard.triggered(missing_db_tracks, total_tracks) {
+        warn!(
+            missing = missing_db_tracks,
+            total_tracks,
+            "skipping existence-based mass deletion (likely unmounted/offline storage); \
+             run Force Scan or remove the folder to confirm"
+        );
+    } else {
+        to_delete.extend(existence_missing);
+    }
     delete_tracks(pool, scan_record, &to_delete).await
 }
 
@@ -1096,7 +1172,126 @@ mod tests {
         }
 
         let mut scan_record = ScanRecord::new_current();
-        let updated = cleanup_stale_tracks_paged(&pool, &mut scan_record, &[], &[], 2).await;
+        let updated = cleanup_stale_tracks_paged(
+            &pool,
+            &mut scan_record,
+            &[],
+            &[],
+            2,
+            false,
+            DEFAULT_MASS_DELETE_GUARD,
+        )
+        .await;
+        assert!(updated.is_empty());
+        assert_eq!(count_rows(&pool, "track").await, 0);
+    }
+
+    #[test]
+    fn mass_delete_guard_thresholds() {
+        let guard = DEFAULT_MASS_DELETE_GUARD;
+        // 绝对上限：超过 1000 即触发，与库大小无关
+        assert!(guard.triggered(1001, 10_000));
+        // 大库的 10% 小删除不触发（1000×4 < 10000）
+        assert!(!guard.triggered(1000, 10_000));
+        // 相对比例：超过库总数 1/4 且不少于 200
+        assert!(guard.triggered(300, 1_000));
+        assert!(!guard.triggered(250, 1_000));
+        // 小库不启用比例熔断（下限 200）
+        assert!(!guard.triggered(150, 150));
+        // 刚好到下限时按比例判定（200×4 > 199）
+        assert!(guard.triggered(200, 199));
+        assert!(!guard.triggered(0, 0));
+    }
+
+    async fn cleanup_with_guard(
+        pool: &SqlitePool,
+        scan_record: &mut ScanRecord,
+        allow_mass_delete: bool,
+        guard: MassDeleteGuard,
+    ) -> FxHashSet<i64> {
+        cleanup_stale_tracks_paged(pool, scan_record, &[], &[], 1000, allow_mass_delete, guard)
+            .await
+    }
+
+    #[tokio::test]
+    async fn mass_delete_guard_keeps_rows_when_existence_deletions_look_like_offline_storage() {
+        let (dir, pool) = create_test_pool("cleanup-mass-delete-guard").await;
+        let mut paths = Vec::new();
+        for i in 1..=5u64 {
+            paths.push(
+                insert_track_file(&pool, &dir.utf8_path(), &format!("track{i}.flac"), i).await,
+            );
+        }
+        // 删掉 3 个文件：超过 tiny guard 的绝对上限（2），模拟空挂载点/离线段
+        for path in &paths[..3] {
+            std::fs::remove_file(path).unwrap();
+        }
+        let guard = MassDeleteGuard {
+            abs_cap: 2,
+            min_for_fraction: 1,
+            fraction_den: 2,
+        };
+        let refs: Vec<&Utf8PathBuf> = paths.iter().collect();
+        let mut scan_record = record_of(&refs);
+        let updated = cleanup_with_guard(&pool, &mut scan_record, false, guard).await;
+
+        assert!(updated.is_empty());
+        assert_eq!(count_rows(&pool, "track").await, 5, "熔断必须保留行");
+        for path in &paths {
+            assert!(scan_record.records.contains_key(path));
+        }
+    }
+
+    #[tokio::test]
+    async fn mass_delete_guard_forced_scan_deletes_missing_rows() {
+        let (dir, pool) = create_test_pool("cleanup-mass-delete-forced").await;
+        let mut paths = Vec::new();
+        for i in 1..=5u64 {
+            paths.push(
+                insert_track_file(&pool, &dir.utf8_path(), &format!("track{i}.flac"), i).await,
+            );
+        }
+        for path in &paths[..3] {
+            std::fs::remove_file(path).unwrap();
+        }
+        let guard = MassDeleteGuard {
+            abs_cap: 2,
+            min_for_fraction: 1,
+            fraction_den: 2,
+        };
+        let refs: Vec<&Utf8PathBuf> = paths.iter().collect();
+        let mut scan_record = record_of(&refs);
+        let updated = cleanup_with_guard(&pool, &mut scan_record, true, guard).await;
+
+        assert!(updated.is_empty());
+        assert_eq!(count_rows(&pool, "track").await, 2);
+        for path in &paths[..3] {
+            assert!(!scan_record.records.contains_key(path));
+        }
+        for path in &paths[3..] {
+            assert!(scan_record.records.contains_key(path));
+        }
+    }
+
+    #[tokio::test]
+    async fn mass_delete_guard_does_not_block_removed_directories() {
+        let (dir, pool) = create_test_pool("cleanup-mass-delete-removed").await;
+        let dir_path = dir.utf8_path().canonicalize_utf8().unwrap();
+        let mut paths = Vec::new();
+        for i in 1..=4u64 {
+            paths.push(insert_track_file(&pool, &dir_path, &format!("track{i}.flac"), i).await);
+        }
+        let refs: Vec<&Utf8PathBuf> = paths.iter().collect();
+        let mut scan_record = record_of(&refs);
+        // 配置里已移除这个根：删除是明确的用户意图，不受熔断限制。
+        scan_record.directories = vec![dir_path];
+        let guard = MassDeleteGuard {
+            abs_cap: 1,
+            min_for_fraction: 1,
+            fraction_den: 2,
+        };
+        let updated = cleanup_with_guard(&pool, &mut scan_record, false, guard).await;
+
         assert!(updated.is_empty());
         assert_eq!(count_rows(&pool, "track").await, 0);
     }
