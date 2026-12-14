@@ -2001,6 +2001,55 @@ def check_drop_image_funnel() -> None:
         )
 
 
+# ---------------------------------------------------------------- 规则 29：回收年龄门
+
+RECLAIM_AGE_GATE_FILE = "crates/meliora-ui-core/src/components/managed_image.rs"
+BACKDROP_FADE_FILE = "src/ui/immersive.rs"
+
+
+def _duration_literal_ms(path: pathlib.Path, name: str) -> int | None:
+    """解析 `const <name>: Duration = Duration::from_secs/millis(<n>);` 的毫秒值。"""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    code = _strip_comments_and_strings(text)
+    match = re.search(
+        rf"const\s+{name}\s*:\s*Duration\s*=\s*Duration::from_(secs|millis)\((\d+)\)\s*;",
+        code,
+    )
+    if match is None:
+        return None
+    value = int(match.group(2))
+    return value * 1000 if match.group(1) == "secs" else value
+
+
+def check_reclaim_age_gate() -> None:
+    """封面回收年龄门必须大于沉浸页背景淡出时长（跨文件常量排序）。
+
+    缘由：`RECLAIM_DELAY_LARGE`（大图短门）必须始终严格大于 `BACKDROP_FADE`：
+    crossfade 期间旧背景元素仍在绘制，若瓦片在淡出结束前被回收，gpui 的场景
+    缓存回放旧精灵时 `texture()` 会对空图集槽位 unwrap（2026-09-08 崩溃类）。
+    ui-core 里的既有测试只能以 400ms 字面量镜像这个约束（依赖方向决定它看不到
+    bin 的常量），因此把背景淡出调大到超过年龄门时没有任何机器保护。两个常量
+    现在都是简单字面量；形态改变时本规则报红要求同步更新，而不是静默失明。
+    """
+    large = _duration_literal_ms(ROOT / RECLAIM_AGE_GATE_FILE, "RECLAIM_DELAY_LARGE")
+    fade = _duration_literal_ms(ROOT / BACKDROP_FADE_FILE, "BACKDROP_FADE")
+    if large is None or fade is None:
+        fail(
+            "reclaim-age-gate",
+            f"{RECLAIM_AGE_GATE_FILE} / {BACKDROP_FADE_FILE}",
+            "找不到或解析不了 RECLAIM_DELAY_LARGE / BACKDROP_FADE 的 Duration 字面量；"
+            "两个常量必须保持 `Duration::from_secs/millis(<n>)` 形态，否则先同步本规则",
+        )
+        return
+    if large <= fade:
+        fail(
+            "reclaim-age-gate",
+            RECLAIM_AGE_GATE_FILE,
+            f"RECLAIM_DELAY_LARGE={large}ms 不大于 BACKDROP_FADE={fade}ms；"
+            "淡出中的旧背景瓦片会被提前回收，重开 2026-09-08 的悬空场景崩溃类",
+        )
+
+
 RULES = (
     check_layering,
     check_feature_forwarding,
@@ -2030,6 +2079,7 @@ RULES = (
     check_no_inline_sql,
     check_no_duplicated_path_segment,
     check_drop_image_funnel,
+    check_reclaim_age_gate,
 )
 
 
