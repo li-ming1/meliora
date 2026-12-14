@@ -495,7 +495,10 @@ impl StatsSettings {
     fn apply_top(&mut self, rows: TopRows) {
         fn to_items(rows: Vec<(String, Option<String>, i64)>) -> Vec<TopItem> {
             let max = rows.iter().map(|r| r.2).max().unwrap_or(0);
+            // `RANKS` 同时是渲染端的标签表（`RANKS[i]` 直接下标）。SQL 的 LIMIT
+            // 只是取数上限，这里再按标签表长度截断，保证渲染行数永不超出数组。
             rows.into_iter()
+                .take(RANKS.len())
                 .enumerate()
                 .map(|(i, (label, sub, secs))| TopItem {
                     row_id: SharedString::from(format!("top-row-{i}")),

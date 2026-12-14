@@ -2035,55 +2035,55 @@
   },
   "STATS_EMPTY": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:1208",
+    "definedIn": "src/ui/settings/stats.rs:1211",
     "plural": false,
     "description": null
   },
   "STATS_HEATMAP_TITLE": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:841",
+    "definedIn": "src/ui/settings/stats.rs:844",
     "plural": false,
     "description": null
   },
   "STATS_HOURS_TITLE": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:1178",
+    "definedIn": "src/ui/settings/stats.rs:1181",
     "plural": false,
     "description": null
   },
   "STATS_LEGEND_LESS": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:806",
+    "definedIn": "src/ui/settings/stats.rs:809",
     "plural": false,
     "description": null
   },
   "STATS_LEGEND_MORE": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:823",
+    "definedIn": "src/ui/settings/stats.rs:826",
     "plural": false,
     "description": null
   },
   "STATS_OVERVIEW_STREAK": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:644",
+    "definedIn": "src/ui/settings/stats.rs:647",
     "plural": false,
     "description": null
   },
   "STATS_OVERVIEW_TODAY": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:636",
+    "definedIn": "src/ui/settings/stats.rs:639",
     "plural": false,
     "description": null
   },
   "STATS_OVERVIEW_TOTAL": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:632",
+    "definedIn": "src/ui/settings/stats.rs:635",
     "plural": false,
     "description": null
   },
   "STATS_OVERVIEW_WEEK": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:640",
+    "definedIn": "src/ui/settings/stats.rs:643",
     "plural": false,
     "description": null
   },
@@ -2131,7 +2131,7 @@
   },
   "STATS_TOP_TITLE": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:994",
+    "definedIn": "src/ui/settings/stats.rs:997",
     "plural": false,
     "description": null
   },
@@ -2161,19 +2161,19 @@
   },
   "STATS_WD_FRI": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:711",
+    "definedIn": "src/ui/settings/stats.rs:714",
     "plural": false,
     "description": null
   },
   "STATS_WD_MON": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:707",
+    "definedIn": "src/ui/settings/stats.rs:710",
     "plural": false,
     "description": null
   },
   "STATS_WD_WED": {
     "context": "stats.rs",
-    "definedIn": "src/ui/settings/stats.rs:709",
+    "definedIn": "src/ui/settings/stats.rs:712",
     "plural": false,
     "description": null
   },
