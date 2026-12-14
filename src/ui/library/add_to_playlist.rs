@@ -376,13 +376,22 @@ impl AddToPlaylist {
 
         let pool = cx.global::<Pool>().0.clone();
         cx.spawn(async move |this, cx| {
-            let tracks = meliora_core::RUNTIME
+            // 失败不静默（照 sidebar/playlist_view 先例）：空结果仍按空选集处理，
+            // 但 Err 与「专辑确实为空」必须在日志里可区分。
+            let tracks = match meliora_core::RUNTIME
                 .spawn(async move { db::list_tracks_in_album(&pool, album_id).await })
                 .await
-                .ok()
-                .and_then(|result| result.ok())
-                .map(|tracks| tracks.iter().map(|track| track.id).collect::<Vec<i64>>())
-                .unwrap_or_default();
+            {
+                Ok(Ok(tracks)) => tracks.iter().map(|track| track.id).collect::<Vec<i64>>(),
+                Ok(Err(err)) => {
+                    tracing::warn!(error = %err, "add-to-playlist: album tracks query failed");
+                    Vec::new()
+                }
+                Err(err) => {
+                    tracing::warn!(error = ?err, "add-to-playlist: album tracks task failed");
+                    Vec::new()
+                }
+            };
             let _ = this.update(cx, |this, cx| {
                 if this.album_load_generation == generation {
                     this.set_track_ids(tracks);
