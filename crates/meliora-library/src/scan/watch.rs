@@ -3,8 +3,7 @@
 //! `DEBOUNCE_WINDOW`（2s）合并同一批写入；`STORM_TARGET_CAP`（200）限制单次事件风暴展开的目标数，
 //! 超了就整体退化为全量扫描（`affected_targets` 越限即提前返回哨兵；哨兵不是“目标集合为空”）。音轨/`.lrc`/封面事件都归到
 //! **父目录**（`media_lyrics_and_art_events_map_to_parent_directory` 钉住），非媒体文件直接丢。
-//! 注册 watch 失败按 `WATCH_RETRY_INTERVAL`（10s）重试；`try_send_command` 在扫描器已退出
-//! （弱引用失效）时返回 false，让监视任务自行收尾。
+//! 注册 watch 失败按 `WATCH_RETRY_INTERVAL`（10s）重试；监视回调仅在发送时升级弱引用，扫描器退出后可自然收尾。
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -12,7 +11,7 @@ use std::{
 
 use camino::Utf8PathBuf;
 use notify_debouncer_full::{
-    DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer,
+    DebounceEventResult, Debouncer, RecommendedCache, new_debouncer,
     notify::{
         RecommendedWatcher, RecursiveMode,
         event::{AccessKind, AccessMode, EventKind},
@@ -175,82 +174,61 @@ pub(super) fn arm(
     LibraryWatcher::new(&settings.paths, cmd_tx.clone())
 }
 
-fn try_send_command(cmd_tx: &WeakSender<ScanCommand>, command: ScanCommand) -> bool {
-    cmd_tx
+fn handle_debounced(result: DebounceEventResult, cmd_tx: &WeakSender<ScanCommand>) {
+    let Some(mode) = watcher_scan(result) else {
+        return;
+    };
+    let targeted = matches!(mode, ScanMode::Targeted(_));
+    let sent = cmd_tx
         .upgrade()
-        .is_some_and(|cmd_tx| cmd_tx.blocking_send(command).is_ok())
+        .is_some_and(|sender| sender.blocking_send(ScanCommand::Start(mode)).is_ok());
+    if !sent && targeted {
+        warn!("Could not queue watcher rescan, scanner is gone");
+    }
 }
 
-fn handle_debounced(result: DebounceEventResult, cmd_tx: &WeakSender<ScanCommand>) {
+/// 每个防抖批次至多发一条命令。错误、后端丢事件和目录风暴都要求按扫描记录全扫。
+fn watcher_scan(result: DebounceEventResult) -> Option<ScanMode> {
+    let full = ScanMode::Full { is_force: false };
     let events = match result {
         Ok(events) => events,
         Err(errors) => {
-            // 错误批次可能已经丢了事件——用全量扫描补回来
-            for e in &errors {
-                warn!("Library watcher error: {:?}", e);
+            for error in errors {
+                warn!("Library watcher error: {:?}", error);
             }
-            let _ = try_send_command(
-                cmd_tx,
-                ScanCommand::Start(ScanMode::Full { is_force: false }),
-            );
-            return;
+            return Some(full);
         }
     };
-
-    // 忽略纯访问事件，但保留 close-write——某些后端用它代替 modify
-    let events: Vec<DebouncedEvent> = events
-        .into_iter()
-        .filter(|e| {
-            e.need_rescan()
-                || matches!(
-                    e.event.kind,
-                    EventKind::Create(_)
-                        | EventKind::Modify(_)
-                        | EventKind::Remove(_)
-                        | EventKind::Access(AccessKind::Close(AccessMode::Write))
-                )
-        })
-        .collect();
-
-    if events.is_empty() {
-        return;
+    // 先看整批的重扫标志，纯访问事件也可能携带这个标志。
+    if events.iter().any(|event| event.need_rescan()) {
+        return Some(full);
     }
 
-    if events.iter().any(|e| e.need_rescan()) {
-        let _ = try_send_command(
-            cmd_tx,
-            ScanCommand::Start(ScanMode::Full { is_force: false }),
-        );
-        return;
-    }
-
-    let paths: Vec<PathBuf> = events
+    // 忽略纯访问事件，但保留 close-write——某些后端用它代替 modify。
+    let paths = events
         .iter()
-        .flat_map(|e| e.event.paths.iter().cloned())
-        .collect();
-    let Some((targets, force_rescan)) = affected_targets(&paths) else {
-        // 风暴哨兵：目标数越过 STORM_TARGET_CAP，直接升级全量扫描。
-        // force_rescan 无需消费——全量扫描按记录判定是否需要重读。
-        let _ = try_send_command(
-            cmd_tx,
-            ScanCommand::Start(ScanMode::Full { is_force: false }),
-        );
-        return;
+        .filter(|event| {
+            matches!(
+                event.event.kind,
+                EventKind::Create(_)
+                    | EventKind::Modify(_)
+                    | EventKind::Remove(_)
+                    | EventKind::Access(AccessKind::Close(AccessMode::Write))
+            )
+        })
+        .flat_map(|event| &event.event.paths);
+    let Some((targets, force_rescan)) = affected_targets(paths) else {
+        return Some(full);
     };
     if targets.is_empty() {
-        return;
+        return None;
     }
-
-    let command = ScanCommand::Start(ScanMode::Targeted(TargetedScan {
+    Some(ScanMode::Targeted(TargetedScan {
         paths: targets.into_iter().collect(),
         respect_record: !force_rescan,
-        // 移入的文件夹不会为其内容发事件——要递归进去找
+        // 移入的文件夹不会为其内容发事件——要递归进去找。
         recursive: true,
-    }));
-
-    if !try_send_command(cmd_tx, command) {
-        warn!("Could not queue watcher rescan, scanner is gone");
-    }
+    }))
 }
 
 /// 把事件路径映射成重扫目标：媒体/封面/歌词用父文件夹，目录用自身。那个旗标报告
@@ -260,7 +238,9 @@ fn handle_debounced(result: DebounceEventResult, cmd_tx: &WeakSender<ScanCommand
 /// 剩余路径不再逐条分类探测（它们的结果反正会被全量扫描升级整体丢弃）。判定
 /// 口径与旧的「循环结束后统一比对 len」精确等价——集合只增不减，越限即不可能
 /// 回落，提前返回不改变升级判定结果。
-fn affected_targets(paths: &[PathBuf]) -> Option<(FxHashSet<Utf8PathBuf>, bool)> {
+fn affected_targets<'a>(
+    paths: impl IntoIterator<Item = &'a PathBuf>,
+) -> Option<(FxHashSet<Utf8PathBuf>, bool)> {
     let mut targets = FxHashSet::default();
     let mut force_rescan = false;
     let mut non_utf8: usize = 0;
