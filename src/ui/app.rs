@@ -700,22 +700,25 @@ pub fn run() -> anyhow::Result<()> {
     // "连接 + 迁移"互不依赖——在 create_pool 的 block_on 期间并行读，首帧前
     // 的串行磁盘读从四次降到一次（pool 自己）。句柄带进下面的 run() 闭包
     // 收敛；正常情况下收敛点只是 join，磁盘 IO 已并行做完。
+    // 预取与后续保存共用同一份存储定位，避免启动恢复与写回指向不同文件。
+    let storage = Storage::new(data_dir.join("app_data.json"));
+    let session_file = data_dir.join("playback_session.json");
+    let settings_path = data_dir.join(meliora_settings::SETTINGS_FILE_NAME);
     let preload_app_data = {
-        let path = data_dir.join("app_data.json");
-        // `Storage::new` 只是包一个路径，读取逻辑原样跑在 blocking 池上。
+        let storage = storage.clone();
         // 旧版本地化表键的迁移在载入后执行：持久化层不反向依赖表格 UI。
         meliora_core::RUNTIME.spawn_blocking(move || {
-            let mut data = Storage::new(path).load_or_default();
+            let mut data = storage.load_or_default();
             crate::ui::library_table::migrate_legacy_table_settings(&mut data.table_settings);
             data
         })
     };
     let preload_session = {
-        let path = data_dir.join("playback_session.json");
+        let path = session_file.clone();
         meliora_core::RUNTIME.spawn_blocking(move || PlaybackSessionStorageWorker::load(&path))
     };
     let preload_settings = {
-        let path = data_dir.join("settings.json");
+        let path = settings_path.clone();
         meliora_core::RUNTIME.spawn_blocking(move || meliora_settings::create_settings(&path))
     };
     let preload_theme_options = {
@@ -803,7 +806,6 @@ pub fn run() -> anyhow::Result<()> {
             };
         }
 
-        let storage = Storage::new(data_dir.join("app_data.json"));
         // 启动预取的收敛点（spawn 见 run() 外）：pool 建立期间这些任务已在
         // tokio blocking 池上并行跑完，正常情况这里只是 join。任务 panic 只
         // 可能是启动期缺陷，与原先同步调用 panic 等价，直接带上下文退出。
@@ -812,7 +814,6 @@ pub fn run() -> anyhow::Result<()> {
             .expect("startup preload: app data task failed");
         startup_step!("app data restored");
 
-        let session_file = data_dir.join("playback_session.json");
         let playback_session = meliora_core::RUNTIME
             .block_on(preload_session)
             .expect("startup preload: playback session task failed");
@@ -840,7 +841,7 @@ pub fn run() -> anyhow::Result<()> {
         });
         setup_settings_with_outcome(
             cx,
-            data_dir.join("settings.json"),
+            settings_path,
             meliora_core::RUNTIME
                 .block_on(preload_settings)
                 .expect("startup preload: settings task failed"),

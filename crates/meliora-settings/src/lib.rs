@@ -35,6 +35,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 use tracing::{info, warn};
 
+/// 启动读取、手工编辑监听和退出补写共用的设置文件名。
+pub const SETTINGS_FILE_NAME: &str = "settings.json";
+
 /// 数据目录根的旧版主题文件名，同时是迁移写入 `interface.theme` 的相对路径。
 pub const LEGACY_THEME_FILE_NAME: &str = "theme.json";
 
@@ -581,7 +584,7 @@ pub fn setup_settings_with_outcome(cx: &mut App, path: PathBuf, outcome: Setting
 
         let global = SettingsGlobal {
             model: settings,
-            path: path.clone(),
+            path,
             initial_corrupt_path,
             watcher: None,
         };
@@ -596,7 +599,6 @@ pub fn setup_settings_with_outcome(cx: &mut App, path: PathBuf, outcome: Setting
         warn!("failed to watch settings file: {:?}", e);
     }
 
-    let settings_path = path.clone();
     let path_for_watcher = path.clone();
 
     cx.spawn(async move |app: &mut AsyncApp| {
@@ -604,7 +606,7 @@ pub fn setup_settings_with_outcome(cx: &mut App, path: PathBuf, outcome: Setting
             while let Ok(event) = rx.try_recv() {
                 match event {
                     Ok(v) => {
-                        if !v.paths.iter().any(|t| t.ends_with("settings.json")) {
+                        if !v.paths.iter().any(|t| t.ends_with(SETTINGS_FILE_NAME)) {
                             continue;
                         }
                         match v.kind {
@@ -639,7 +641,7 @@ pub fn setup_settings_with_outcome(cx: &mut App, path: PathBuf, outcome: Setting
 
     let global = SettingsGlobal {
         model: settings,
-        path: settings_path,
+        path,
         initial_corrupt_path,
         watcher: Some(Box::new(watcher)),
     };
@@ -713,7 +715,7 @@ mod tests {
     }
 
     fn settings_path(dir: &TestDir) -> PathBuf {
-        dir.join("settings.json")
+        dir.join(super::SETTINGS_FILE_NAME)
     }
 
     #[test]
@@ -764,7 +766,9 @@ mod tests {
     #[test]
     fn create_settings_missing_file_reports_loaded() {
         let dir = create_test_dir();
-        let outcome = create_settings(&settings_path(&dir));
+        let path = settings_path(&dir);
+        assert_eq!(path, dir.join("settings.json"));
+        let outcome = create_settings(&path);
 
         assert!(matches!(outcome, SettingsLoadOutcome::Loaded(_)));
 

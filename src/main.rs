@@ -1056,7 +1056,7 @@ fn spawn_memory_probe() {
                     // settings::patch_desktop_lyrics_pos_on_exit），硬阀门
                     // 重启后桌面歌词不回退到旧位置。
                     if let Some(pos) = crate::ui::desktop_lyrics::last_known_position() {
-                        let settings_path = meliora_core::paths::data_dir().join("settings.json");
+                        let settings_path = meliora_core::paths::data_dir().join(meliora_settings::SETTINGS_FILE_NAME);
                         meliora_settings::patch_desktop_lyrics_pos_on_exit(&settings_path, pos);
                     }
                     // 收听统计同补：exit(70) 不走 gpui 退出路径，on_app_quit
