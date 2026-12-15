@@ -27,3 +27,4 @@ actions!(debug, [TestToast]);
 actions!(meliora, [HideSelf, HideOthers, ShowAll]);
 actions!(help, [Issues]);
 actions!(queue, [Undo]);
+actions!(library, [NavigateBack, NavigateForward, EscapeBack]);

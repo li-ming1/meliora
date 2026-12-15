@@ -30,8 +30,8 @@ use crate::ui::{
     },
     library::{
         context_menus::{AlbumContextMenuContext, queue_items_from_tracks},
-        detail_close_button,
         track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
+        view_header::detail_close_button,
     },
     models::{
         LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent, is_track_available_snapshot,

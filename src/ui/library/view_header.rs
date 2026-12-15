@@ -1,11 +1,28 @@
 //! 每个顶层视图共享的页面头部：最小 48px 的一行加底部细发丝线，左侧粗体标题（可带
 //! 副标题），右侧可选的操作条。专辑/曲目/艺术家、文件树与酷狗云歌单页都经它渲染，
 //! 于是各处头部读起来像同一套体系。
+use cntp_i18n::tr;
 use gpui::*;
 use prelude::FluentBuilder;
 
+use crate::ui::actions::EscapeBack;
 use crate::ui::design::{SPACE_MD, SPACE_SM};
 use crate::ui::theme::Theme;
+
+/// 钉在详情视图宿主（专辑/发行版）上的绝对定位关闭按钮。
+pub(super) fn detail_close_button(id: impl Into<ElementId>) -> impl IntoElement {
+    crate::ui::components::nav_button::nav_button(id, crate::ui::components::icons::CROSS)
+        .absolute()
+        .top(px(12.0))
+        .right(px(18.0))
+        .on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(EscapeBack), cx);
+        })
+        .tooltip(crate::ui::components::tooltip::build_tooltip(tr!(
+            "CLOSE_RELEASE_DETAIL",
+            "Close"
+        )))
+}
 
 #[derive(IntoElement)]
 pub struct ViewHeader {

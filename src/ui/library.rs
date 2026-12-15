@@ -34,7 +34,6 @@ use crate::ui::{
     library_access::LibraryAccess,
     util::two_column_enabled,
 };
-use meliora_library::scan::ScanEvent;
 
 #[derive(Clone, Default)]
 struct ScrollStateStorage {
@@ -108,24 +107,9 @@ mod track_view;
 mod update_playlist;
 pub mod view_header;
 
-actions!(library, [NavigateBack, NavigateForward, EscapeBack]);
+use crate::ui::actions::{EscapeBack, NavigateBack, NavigateForward};
 
 use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
-
-/// 钉在详情视图宿主（专辑/发行版）上的绝对定位关闭按钮。
-pub fn detail_close_button(id: impl Into<ElementId>) -> impl IntoElement {
-    crate::ui::components::nav_button::nav_button(id, crate::ui::components::icons::CROSS)
-        .absolute()
-        .top(px(12.0))
-        .right(px(18.0))
-        .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(EscapeBack), cx);
-        })
-        .tooltip(crate::ui::components::tooltip::build_tooltip(tr!(
-            "CLOSE_RELEASE_DETAIL",
-            "Close"
-        )))
-}
 
 /// 跟踪用户当前所处的顶层分区，好让依赖上下文的动作（比如「向上」）行为正确。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -813,63 +797,5 @@ impl Render for Library {
             .overflow_hidden()
             .child(content)
             .child(self.update_playlist.clone())
-    }
-}
-
-/// 三张顶层表在同一批扫描事件上刷新；三者共用一个观察者。
-pub(crate) fn observe_scan_for_table<
-    V: 'static,
-    T: crate::ui::components::table::table_data::TableData<C> + 'static,
-    C: crate::ui::components::table::table_data::Column + 'static,
->(
-    cx: &mut Context<V>,
-    state: &Entity<ScanEvent>,
-    table: Entity<crate::ui::components::table::Table<T, C>>,
-) {
-    let table_for_availability = table.clone();
-    cx.observe(state, move |_, e, cx| {
-        // 只在扫描完成时刷新：TableEvent::NewRows 走 `Table::reload_rows`，
-        // 它带代际守卫地在运行时上派生重查询（UI 线程只换行 Arc；见
-        // `table rows loaded` 的 elapsed_ms 日志）。*进度*上刷新仍然保持禁用：
-        // 扫描中途行集频繁变动，每次换 Arc 都会清空所有缓存的行视图。
-        // ScanProgress 仍通过它自己的订阅者喂进度 UI。
-        let should_refresh = e.read(cx).is_complete_with_changes();
-        if should_refresh {
-            table.update(cx, |_, cx| {
-                cx.emit(crate::ui::components::table::TableEvent::NewRows)
-            });
-        }
-    })
-    .detach();
-
-    // 在可用性快照落地（启动）之前构建的行会报「不可用」；等最后一份到达时
-    // 精确刷新一次。之后的落地都与上面那次扫描完成刷新重合。
-    let album_snapshot = cx
-        .global::<crate::ui::models::Models>()
-        .available_albums
-        .clone();
-    let artist_snapshot = cx
-        .global::<crate::ui::models::Models>()
-        .available_artists
-        .clone();
-    let announced = std::rc::Rc::new(std::cell::Cell::new(false));
-    for slot in [album_snapshot.clone(), artist_snapshot.clone()] {
-        let announced = announced.clone();
-        let album_snapshot = album_snapshot.clone();
-        let artist_snapshot = artist_snapshot.clone();
-        let table = table_for_availability.clone();
-        cx.observe(&slot, move |_, _, cx| {
-            if announced.get()
-                || album_snapshot.read(cx).is_none()
-                || artist_snapshot.read(cx).is_none()
-            {
-                return;
-            }
-            announced.set(true);
-            table.update(cx, |_, cx| {
-                cx.emit(crate::ui::components::table::TableEvent::NewRows)
-            });
-        })
-        .detach();
     }
 }

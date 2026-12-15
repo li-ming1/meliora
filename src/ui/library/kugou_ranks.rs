@@ -14,6 +14,7 @@ use gpui::{
 
 use crate::ui::design::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::ui::{
+    actions::EscapeBack,
     components::{
         button::{ButtonIntent, ButtonStyle, button},
         icons::{ARROW_LEFT, HEART, HEART_FILLED, PAUSE, PLAY, icon},
@@ -23,8 +24,8 @@ use crate::ui::{
     },
     kugou::{KugouRank, KugouTrackInfo, parse_rank_tracks, parse_ranks, parse_recommend_tracks},
     library::{
-        EscapeBack, kugou_view_common, kugou_view_common::HasLikeState,
-        kugou_view_common::TracksState, view_header::view_header,
+        kugou_view_common, kugou_view_common::HasLikeState, kugou_view_common::TracksState,
+        view_header::view_header,
     },
     models::PlaybackInfo,
     online_common::{

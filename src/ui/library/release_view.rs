@@ -31,8 +31,8 @@ use crate::ui::{
             AlbumContextMenuContext, album::AlbumContextMenu, navigate_to_album_artists,
             queue_items_from_tracks,
         },
-        detail_close_button,
         track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
+        view_header::detail_close_button,
     },
     models::{
         LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, is_track_available_snapshot,
