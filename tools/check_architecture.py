@@ -669,10 +669,6 @@ def check_profile_parity() -> None:
 # ---------------------------------------------------------------- 规则 13：模块循环
 
 
-# 测试助手模块（`#[doc(hidden)] pub mod testing`）天然被各模块引用，自己也要用被测
-# 模块的类型；把它算进生产依赖图会永久制造一个假环。它是测试域的入口，不是生产依赖。
-_CYCLE_EXEMPT_NODES = {"testing"}
-
 # 原始字符串的起始（`r"` / `r#"` / `br"` / `cr##"` …）；结束标记是同个数的 `#`。
 _RAW_STRING_HEAD = re.compile(r'(?:br|cr|r)(#*)"')
 _IDENT_CHAR = re.compile(r"[A-Za-z0-9_]")
@@ -1106,13 +1102,10 @@ def _module_graph(crate_dir: pathlib.Path, *, binary: bool = False) -> dict[str,
     """按完整声明路径建图，避免二级模块内的子模块互相依赖被折叠为自引用。"""
     modules = _module_sources(crate_dir / "src" / ("main.rs" if binary else "lib.rs"))
     nodes = {"::".join(prefix) for prefix in modules}
-    edges = {node: set() for node in nodes}
-    excluded = set() if binary else _CYCLE_EXEMPT_NODES
+    edges = {}
     for prefix, text in modules.items():
         me = "::".join(prefix)
-        if me in excluded:
-            continue
-        edges[me] = _module_targets(text, nodes, prefix) - excluded - {me}
+        edges[me] = _module_targets(text, nodes, prefix) - {me}
     return edges
 
 
@@ -1123,8 +1116,15 @@ def _module_graphs():
     yield "meliora (bin)", _module_graph(ROOT, binary=True)
 
 
-def print_module_graph() -> None:
-    """打印 member 与根应用的模块图规模，供治理记录复算。"""
+def print_module_graph(*, as_json: bool = False) -> None:
+    """打印模块图规模，或按包导出模块到直接依赖的有序邻接表。"""
+    if as_json:
+        graph = {
+            name: {node: sorted(targets) for node, targets in edges.items()}
+            for name, edges in _module_graphs()
+        }
+        print(json.dumps(graph, sort_keys=True, indent=2))
+        return
     for name, edges in _module_graphs():
         print(f"{name}\t{len(edges)} 节点\t{sum(len(v) for v in edges.values())} 边")
 
@@ -2057,8 +2057,8 @@ def main() -> int:
     # 固定 UTF-8 输出才能让 agent 与 CI 都直接看懂失败原因。
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8")
-    if sys.argv[1:] == ["--graph"]:
-        print_module_graph()
+    if sys.argv[1:] in (["--graph"], ["--graph-json"]):
+        print_module_graph(as_json=sys.argv[1] == "--graph-json")
         return 0
     for rule in RULES:
         rule()

@@ -1,5 +1,6 @@
 """用内存清单和临时模块树验证架构门禁，运行时无需修改工作树。"""
 
+import json
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -194,6 +195,23 @@ class ModuleGraphContracts(unittest.TestCase):
         with redirect_stdout(output):
             gate.print_module_graph()
         self.assertIn("meliora (bin)\t5 节点\t4 边", output.getvalue())
+
+    def test_graph_json_keeps_isolated_modules_and_real_edges(self):
+        (gate.ROOT / "crates").mkdir()
+        output = StringIO()
+        with redirect_stdout(output):
+            gate.print_module_graph(as_json=True)
+        graph = json.loads(output.getvalue())["meliora (bin)"]
+        self.assertEqual(graph["ui"], [])
+        self.assertEqual(graph["ui::player"], ["player", "ui::queue"])
+
+    def test_production_testing_module_name_cannot_hide_a_cycle(self):
+        src = gate.ROOT / "src"
+        (src / "lib.rs").write_text("mod testing; mod player;", encoding="utf-8")
+        (src / "testing.rs").write_text("use crate::player::Player;", encoding="utf-8")
+        (src / "player.rs").write_text("use crate::testing::Fixture;", encoding="utf-8")
+        graph = gate._module_graph(gate.ROOT)
+        self.assertEqual(graph, {"testing": {"player"}, "player": {"testing"}})
 
     def test_nested_imports_preserve_parent_and_ignore_aliases(self):
         paths = set(gate._import_paths("ui::{queue::{self as q, Entry as E}, player::*}"))
