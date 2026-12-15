@@ -18,8 +18,7 @@ use crate::ui::models::Queue;
 #[cfg(feature = "online_sources")]
 use meliora_core::online_sources::{OnlineIdentity, identify_path};
 
-pub use recorder::ListenRow;
-use recorder::StatsRecorder;
+use recorder::{ListenRow, StatsRecorder, TrackMeta};
 
 /// 收听统计开始的年份；热力图的年份翻页器到此为止。
 pub fn epoch_year() -> i32 {
@@ -35,15 +34,6 @@ pub fn epoch_ts() -> i64 {
         .earliest()
         .map(|t| t.timestamp())
         .unwrap_or(0)
-}
-
-/// 附在收听行上的展示元数据：切歌时从在线 provider 注册表抓取，本地曲目则在写入
-/// 时从音乐库解析。
-#[derive(Clone, Debug, Default)]
-pub struct TrackMeta {
-    pub title: String,
-    pub artist: String,
-    pub album: String,
 }
 
 /// 共享的记录器句柄：播放事件循环在 UI 线程喂它，应用退出钩子把它排空。

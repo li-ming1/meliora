@@ -2,7 +2,14 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use meliora_playback::events::PlaybackState;
 
-use super::TrackMeta;
+/// 附在收听行上的展示元数据：切歌时从在线 provider 注册表抓取，本地曲目则在写入
+/// 时从音乐库解析。
+#[derive(Clone, Debug, Default)]
+pub struct TrackMeta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
 
 /// 此刻的 Unix 秒。
 pub(crate) fn now_ts() -> i64 {

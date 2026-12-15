@@ -20,7 +20,7 @@ use windows::{
 use meliora_core::media::metadata::Metadata;
 use meliora_playback::events::{PlaybackCommand, PlaybackState, RepeatState};
 
-use super::PlaybackController;
+use super::protocol::PlaybackController;
 
 pub struct WindowsController {
     controls: SystemMediaTransportControls,

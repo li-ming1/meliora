@@ -49,7 +49,7 @@ use windows::{
     core::w,
 };
 
-use super::TrayCommand;
+use super::menu::{self, TrayCommand};
 use cntp_i18n::tr;
 
 /// 壳 → 应用命令的发送端（唯一托盘实例，进程级静态）。
@@ -147,7 +147,7 @@ fn tooltip_cache_text() -> String {
     LAST_TOOLTIP
         .lock_recovered()
         .clone()
-        .unwrap_or_else(super::app_name_label)
+        .unwrap_or_else(menu::app_name_label)
 }
 
 fn recovery_pending() -> bool {
@@ -354,7 +354,7 @@ pub(super) fn init(tx: Sender<TrayCommand>) -> Option<WindowsTray> {
             hwnd,
             NIM_ADD,
             NIF_ICON | NIF_MESSAGE | NIF_TIP,
-            Some(&super::app_name_label()),
+            Some(&menu::app_name_label()),
             icon,
         )
     };
@@ -689,9 +689,9 @@ unsafe fn open_menu(hwnd: HWND) {
     let Ok(menu) = (unsafe { CreatePopupMenu() }) else {
         return;
     };
-    append_item(menu, &super::play_pause_label(), IDM_PLAY_PAUSE);
-    append_item(menu, &super::previous_label(), IDM_PREVIOUS);
-    append_item(menu, &super::next_label(), IDM_NEXT);
+    append_item(menu, &menu::play_pause_label(), IDM_PLAY_PAUSE);
+    append_item(menu, &menu::previous_label(), IDM_PREVIOUS);
+    append_item(menu, &menu::next_label(), IDM_NEXT);
     // SAFETY: `menu` 来自成功的 `CreatePopupMenu`；分隔符无文本，null
     // `PCWSTR` 合法。
     let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
@@ -703,8 +703,8 @@ unsafe fn open_menu(hwnd: HWND) {
     append_item(menu, &toggle_label, IDM_TOGGLE);
     // SAFETY: 同上；分隔符无文本。
     let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
-    append_item(menu, &super::settings_label(), IDM_SETTINGS);
-    append_item(menu, &super::quit_label(), IDM_QUIT);
+    append_item(menu, &menu::settings_label(), IDM_SETTINGS);
+    append_item(menu, &menu::quit_label(), IDM_QUIT);
 
     let mut point = POINT::default();
     // SAFETY: `point` 是栈上可写 `POINT`，调用期间有效。

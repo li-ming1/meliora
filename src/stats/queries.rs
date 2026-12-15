@@ -1,6 +1,6 @@
 use sqlx::{Row, SqlitePool};
 
-use super::{ListenRow, TrackMeta};
+use super::recorder::{ListenRow, TrackMeta};
 
 /// 持久化已完成的收听行。在线曲目自带展示元数据；本地曲目在这里（写入时、UI 线程
 /// 之外）从音乐库解析，取不到时退回文件名主体。

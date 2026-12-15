@@ -19,7 +19,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSString;
 
-use super::TrayCommand;
+use super::menu::{self, TrayCommand};
 use cntp_i18n::tr;
 
 /// 壳 → 应用命令的发送端（与 windows 侧同模式的进程级静态）。
@@ -114,7 +114,7 @@ pub(super) fn init(tx: Sender<TrayCommand>) -> Option<MacOsTray> {
     let status_item = status_bar.statusItemWithLength(status_bar.thickness());
     if let Some(button) = status_item.button(mtm) {
         button.setImage(Some(&tray_icon()));
-        button.setToolTip(Some(&NSString::from_str(&super::app_name_label())));
+        button.setToolTip(Some(&NSString::from_str(&menu::app_name_label())));
     }
     status_item.setMenu(Some(&menu));
 
@@ -134,17 +134,17 @@ fn build_menu(mtm: MainThreadMarker, target: &MelioraTrayTarget) -> Retained<NSM
         &menu,
         mtm,
         target,
-        &super::play_pause_label(),
+        &menu::play_pause_label(),
         sel!(trayPlayPause:),
     );
     add_item(
         &menu,
         mtm,
         target,
-        &super::previous_label(),
+        &menu::previous_label(),
         sel!(trayPrevious:),
     );
-    add_item(&menu, mtm, target, &super::next_label(), sel!(trayNext:));
+    add_item(&menu, mtm, target, &menu::next_label(), sel!(trayNext:));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     add_item(
         &menu,
@@ -158,10 +158,10 @@ fn build_menu(mtm: MainThreadMarker, target: &MelioraTrayTarget) -> Retained<NSM
         &menu,
         mtm,
         target,
-        &super::settings_label(),
+        &menu::settings_label(),
         sel!(trayOpenSettings:),
     );
-    add_item(&menu, mtm, target, &super::quit_label(), sel!(trayQuit:));
+    add_item(&menu, mtm, target, &menu::quit_label(), sel!(trayQuit:));
     menu
 }
 

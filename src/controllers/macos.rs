@@ -20,7 +20,7 @@ use tracing::{debug, error};
 use meliora_core::media::metadata::Metadata;
 use meliora_playback::events::{PlaybackCommand, PlaybackState, RepeatState};
 
-use super::PlaybackController;
+use super::protocol::PlaybackController;
 
 /// 把 Meliora 的播放状态上报给 macOS 的 Now Playing 信息中心，并把系统远程命令事件
 /// 转发给播放线程。
