@@ -676,7 +676,6 @@ _CYCLE_EXEMPT_NODES = {"testing"}
 # 原始字符串的起始（`r"` / `r#"` / `br"` / `cr##"` …）；结束标记是同个数的 `#`。
 _RAW_STRING_HEAD = re.compile(r'(?:br|cr|r)(#*)"')
 _IDENT_CHAR = re.compile(r"[A-Za-z0-9_]")
-_CRATE_REF = re.compile(r"\bcrate::([A-Za-z_][A-Za-z0-9_]*)(?:::([A-Za-z_][A-Za-z0-9_]*))?")
 _MOD_HEAD = re.compile(
     r"^\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*(\{|;)"
 )
@@ -997,18 +996,60 @@ def _doc_hidden_module_files() -> set[str]:
     return declared
 
 
-def _module_node(path: pathlib.Path) -> str | None:
-    """crate/src 内的文件 → 粗粒度模块节点（`crate`/`lib`/`main` 不当节点）。"""
-    parts = path.parts
-    idx = parts.index("src")
-    segs = [p[: -len(".rs")] if p.endswith(".rs") else p for p in parts[idx + 1:]]
-    if segs[0] in ("lib", "main"):
+# 分组导入先吃完整棵 use 树，避免把中间路径或同名的顶层模块当作依赖。
+_PATH_IDENT = r"(?:r#)?[A-Za-z_]\w*"
+_CRATE_REF = re.compile(
+    r"\buse\s+crate\s*::(?P<tree>[^;]+);"
+    rf"|\bcrate\s*::\s*(?P<path>{_PATH_IDENT}(?:\s*::\s*{_PATH_IDENT})*)"
+)
+
+
+def _import_paths(tree: str):
+    """展开 use crate::a::{b::{self, X as Y}, c::*}，按花括号恢复父路径。"""
+    prefixes = [()]
+    parts = []
+    for token in re.findall(rf"\bas\s+{_PATH_IDENT}|{_PATH_IDENT}|[{{}},*]", tree):
+        if token == "{":
+            prefixes.append(prefixes[-1] + tuple(parts))
+            parts.clear()
+        elif token in (",", "}"):
+            if parts:
+                yield prefixes[-1] + tuple(parts)
+                parts.clear()
+            if token == "}" and len(prefixes) > 1:
+                prefixes.pop()
+        elif token in ("self", "*"):
+            yield prefixes[-1] + tuple(parts)
+            parts.clear()
+        elif not re.match(r"as\s", token):
+            parts.append(token.removeprefix("r#"))
+    if parts:
+        yield prefixes[-1] + tuple(parts)
+
+
+def _module_targets(text: str, nodes: set[str]) -> set[str]:
+    """按最长已知模块前缀解析生产代码的绝对路径，成员与根应用共用。"""
+    targets = set()
+    for match in _CRATE_REF.finditer(text):
+        tree, path = match.groups()
+        paths = _import_paths(tree) if tree else [re.split(r"\s*::\s*", path)]
+        for parts in paths:
+            for end in range(len(parts), 0, -1):
+                module = "::".join(part.removeprefix("r#") for part in parts[:end])
+                if module in nodes:
+                    targets.add(module)
+                    break
+    return targets
+
+
+def _module_node(relative: pathlib.Path) -> str | None:
+    """相对 crate/src 的文件路径映射到一、二级模块。"""
+    parts = relative.with_suffix("").parts
+    if parts[0] in ("lib", "main"):
         return None
-    if len(segs) >= 3:
-        return f"{segs[0]}::{segs[1]}"
-    if len(segs) == 2 and segs[1] not in ("mod", "lib", "main"):
-        return f"{segs[0]}::{segs[1]}"
-    return segs[0]
+    if len(parts) == 2 and parts[1] in ("mod", "lib", "main"):
+        return parts[0]
+    return "::".join(parts[:2])
 
 
 def _module_graph(crate_dir: pathlib.Path) -> tuple[set[str], dict[str, set[str]]]:
@@ -1025,41 +1066,36 @@ def _module_graph(crate_dir: pathlib.Path) -> tuple[set[str], dict[str, set[str]
         if "vendor" not in p.parts
         and not _is_test_file(p.relative_to(ROOT).as_posix())
     ]
-    nodes = {n for n in (_module_node(p) for p in files) if n}
+    nodes = {n for p in files if (n := _module_node(p.relative_to(src)))}
     edges: dict[str, set[str]] = {}
     for path in files:
-        me = _module_node(path)
+        me = _module_node(path.relative_to(src))
         if me is None or me in _CYCLE_EXEMPT_NODES:
             continue
         text = _drop_cfg_test_blocks(
             _strip_comments_and_strings(path.read_text(encoding="utf-8"))
         )
-        for m in _CRATE_REF.finditer(text):
-            first, second = m.group(1), m.group(2)
-            for candidate in (f"{first}::{second}" if second else None, first):
-                if candidate and candidate in nodes and candidate != me:
-                    if candidate in _CYCLE_EXEMPT_NODES:
-                        break
-                    edges.setdefault(me, set()).add(candidate)
-                    break
+        targets = _module_targets(text, nodes) - _CYCLE_EXEMPT_NODES - {me}
+        if targets:
+            edges.setdefault(me, set()).update(targets)
     return nodes, edges
 
 
 def print_module_graph() -> None:
-    """`--graph`：打印各 member 的模块图规模——GOVERNANCE §3「模块依赖图」表由这条命令刷新。"""
+    """打印 member 与根应用的模块图规模，供治理记录复算。"""
     for crate_dir in sorted((ROOT / "crates").iterdir()):
         if not (crate_dir / "src").is_dir():
             continue
         nodes, edges = _module_graph(crate_dir)
         print(f"{crate_dir.name}\t{len(nodes)} 节点\t{sum(len(v) for v in edges.values())} 边")
+    edges = _bin_module_graph()
+    print(f"meliora (bin)\t{len(edges)} 节点\t{sum(len(v) for v in edges.values())} 边")
 
 
 _BIN_MOD_RE = re.compile(
     r'(?:(?:#\[path\s*=\s*"([^"]+)"\])\s*)?'
     r'(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;'
 )
-_BIN_USE_RE = re.compile(r"\buse\s+crate::([^;]+);", re.DOTALL)
-_BIN_REF_RE = re.compile(r"\bcrate::([a-z0-9_]+(?:::[a-z0-9_]+)*)")
 
 
 def _bin_module_graph() -> dict[str, set[str]]:
@@ -1111,29 +1147,13 @@ def _bin_module_graph() -> dict[str, set[str]]:
 
     visit(ROOT / "src" / "main.rs", ())
 
-    def resolve(segments: tuple[str, ...]) -> tuple[str, ...] | None:
-        for end in range(len(segments), 0, -1):
-            if segments[:end] in modules:
-                return segments[:end]
-        return None
-
-    edges: dict[str, set[str]] = {"::".join(key): set() for key in modules}
+    nodes = {"::".join(key) for key in modules}
+    edges: dict[str, set[str]] = {}
     for prefix, path in modules.items():
         raw = path.read_text(encoding="utf-8", errors="replace")
         text = _drop_cfg_test_blocks(_strip_comments_and_strings(raw))
-        refs: list[tuple[str, ...]] = []
-        for match in _BIN_USE_RE.finditer(text):
-            for part in re.split(r"[,{}]", match.group(1)):
-                part = part.strip().split(" as ")[0].strip().rstrip(":")
-                if part:
-                    refs.append(tuple(part.split("::")))
-        for match in _BIN_REF_RE.finditer(text):
-            refs.append(tuple(match.group(1).split("::")))
         me = "::".join(prefix)
-        for ref in refs:
-            target = resolve(ref)
-            if target is not None and target != prefix:
-                edges[me].add("::".join(target))
+        edges[me] = _module_targets(text, nodes) - {me}
     return edges
 
 
@@ -1183,13 +1203,11 @@ def _find_sccs(edges: dict[str, set[str]]) -> list[list[str]]:
 
 
 def check_module_cycles() -> None:
-    """member 与 bin 的模块级依赖不得成环（`crate::a::b` 引用图）。
+    """检查 member 与 bin 生产代码的 crate:: 路径循环，包含分组导入。
 
-    缘由：Rust 模块允许任意互引，编译器管不到——同一子系统内相互回指的模块
-    既无法单独理解，也无法单独测试。2026-12 实测唯一一个真生产环是
-    `media::audio_cache ↔ media::http_source`（前者要共用 HTTP client，后者的
-    整曲缓存回调回去），把 client 提到 `media` 根后消失；其余报告项全是
-    `#[cfg(test)]` 块里的测试反向引用，已由剥离步骤排除。
+    共享 use 树展开器保持嵌套路径前缀，别名与通配符按所属模块计边。
+    注释、字符串和测试项由统一词法与 cfg 处理排除。self::、super:: 及
+    未限定名称的引用尚未解析，图中零环只表示当前扫描范围内没有循环。
     member 用一/二级粗节点（`_module_graph`）；bin 用完整模块路径
     （`_bin_module_graph`，`ui::app` 这类组装根的星形引用允许，双向环不允许）。
     两段共用 `_find_sccs`。
