@@ -1,7 +1,6 @@
 //! 测试支撑件（bin 与各 member 共用的 dev-dependency）：
-//! 临时目录、分配计数守卫、固定种子 LCG、内存合成音频夹具、Windows verbatim
-//! 路径剥离。与库扫描/播放管线耦合的测试助手仍住在根 crate 的 `test_support`
-//! 模块，经 re-export 保持既有调用路径不变。
+//! 临时目录、分配计数守卫、固定种子 LCG 和内存合成音频夹具。
+//! 库扫描相关夹具由 `meliora_library::testing` 提供。
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 
@@ -170,21 +169,6 @@ impl Lcg {
     pub fn bytes(&mut self, len: usize) -> Vec<u8> {
         (0..len).map(|_| self.next_u8()).collect()
     }
-}
-
-/// 剥掉 `std::fs::canonicalize` 在 Windows 上产生的 verbatim（`\\?\`）前缀，
-/// 好让结果与普通写法相等。在其他平台、以及本身无前缀的路径上是空操作。
-///
-/// 生产实现唯一来源是 `crates/meliora-core/src/paths.rs::strip_verbatim_prefix`；
-/// 本 crate 是分层底部的 dev-only 依赖，不能依赖 meliora-core，故保留这份副本。
-pub fn strip_verbatim_prefix(path: Utf8PathBuf) -> Utf8PathBuf {
-    #[cfg(windows)]
-    if let Some(rest) = path.as_str().strip_prefix(r"\\?\UNC\") {
-        return Utf8PathBuf::from(format!(r"\\{rest}"));
-    } else if let Some(rest) = path.as_str().strip_prefix(r"\\?\") {
-        return Utf8PathBuf::from(rest);
-    }
-    path
 }
 
 /// 原本放在已删除的 `assets/tests/audio-fixtures` 目录里的音频夹具，改为在内存中

@@ -451,7 +451,7 @@ mod tests {
 
     use super::*;
     use crate::testing::register_test_media_providers;
-    use meliora_test_support::{TestDir, strip_verbatim_prefix};
+    use meliora_test_support::TestDir;
 
     fn handle_for_test(result: DebounceEventResult, tx: &tokio::sync::mpsc::Sender<ScanCommand>) {
         let weak_tx = tx.downgrade();
@@ -474,13 +474,9 @@ mod tests {
             }
 
             let (targets, force_rescan) = affected_targets(std::slice::from_ref(&file)).unwrap();
-            let mut expected = FxHashSet::default();
-            // `affected_targets` 把事件映射到普通的父目录（不做规范化），所以在
-            // Windows 上要拿同一目录的非 verbatim 拼写来比对
-            expected.insert(strip_verbatim_prefix(
-                dir.utf8_path().canonicalize_utf8().unwrap(),
-            ));
-            assert_eq!(targets, expected);
+            // 事件按原始路径取父目录，临时目录可能经过符号链接或带有扩展长度前缀。
+            assert_eq!(targets.len(), 1);
+            assert!(targets.contains(&dir.utf8_path()));
             assert_eq!(force_rescan, name == "cover.JPG");
         }
     }
