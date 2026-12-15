@@ -11,7 +11,7 @@ use serde::Deserialize;
 use std::hash::Hash;
 use tracing::error;
 
-use crate::ui::components::modal::{ModalActive, modal};
+use crate::ui::components::modal::modal;
 use crate::ui::components::palette::{FinderItemLeft, Palette, PaletteItem};
 use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
 
@@ -314,7 +314,7 @@ pub struct CommandPalette {
 }
 
 impl CommandPalette {
-    pub fn new(cx: &mut App, _: &mut Window) -> Entity<Self> {
+    pub fn new(cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let show = cx.new(|_| false);
             let matcher: MatcherFunc = Box::new(|item, _| Utf32String::from(item.name.as_str()));
@@ -376,14 +376,9 @@ impl CommandPalette {
             let weak_self = cx.weak_entity();
             let show_clone = show.clone();
             App::on_action(cx, move |_: &OpenPalette, cx: &mut App| {
-                if super::app::find_main_window(cx)
-                    .is_some_and(|main| cx.global::<ModalActive>().active_in(main.window_id()))
-                {
+                if !super::main_window::prepare_modal(cx) {
                     return;
                 }
-
-                // 艺人选择浮层会敞开着留在面板下方
-                super::artist_picker::close(cx);
 
                 show_clone.update(cx, |show, cx| {
                     *show = true;

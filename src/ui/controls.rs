@@ -813,7 +813,7 @@ impl Render for SecondaryControls {
                     sidebar_toggle_button("immersive-button", MAXIMIZE, immersive_active)
                         .on_click(|_, _, cx| {
                             let entering = !*cx.global::<Models>().immersive.read(cx);
-                            crate::ui::immersive::set_immersive(entering, cx);
+                            crate::ui::main_window::set_immersive(entering, cx);
                         })
                         .tooltip(build_tooltip(tr!("IMMERSIVE_ENTER", "Immersive Mode"))),
                 ),

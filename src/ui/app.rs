@@ -6,11 +6,9 @@
 //! `main_window_bounds` 按主显示器**工作区**钳位（2026-12-03）：持久化的整屏尺寸会把
 //! 播放栏顶到任务栏下方、按钮点不到。
 use std::{
-    cell::OnceCell,
     ffi::OsString,
     fs,
     path::PathBuf,
-    rc::Rc,
     sync::{
         Arc, RwLock,
         atomic::{AtomicBool, Ordering},
@@ -66,10 +64,11 @@ use super::{
         add_to_playlist::{AddToPlaylist, AddToPlaylistHost},
         sidebar::Sidebar,
     },
+    main_window::MainWindowHost,
     models::{self, CurrentTrack, Models, PlaybackInfo, build_models},
     right_sidebar::RightSidebar,
     search::SearchView,
-    settings::close_orphaned_settings_windows,
+    settings::close_settings_windows,
     theme::setup_theme_with_options,
 };
 
@@ -238,29 +237,18 @@ pub fn find_fonts(cx: &mut App) -> gpui::Result<()> {
     results
 }
 
-pub(crate) fn find_main_window(cx: &App) -> Option<WindowHandle<MainWindow>> {
+fn find_main_window(cx: &App) -> Option<WindowHandle<MainWindow>> {
     cx.windows()
         .into_iter()
         .find_map(|window| window.downcast::<MainWindow>())
 }
 
-/// 主窗口宿主（toast 层实体）：托盘唤回时主窗口已销毁的极端路径经它重建。
-/// 正常托盘流程只显隐不销毁，此全局只为兜底。
-pub struct MainWindowHost(pub Entity<ToastLayer>);
-
-impl gpui::Global for MainWindowHost {}
-
-/// 托盘唤回入口：窗口在则激活，不在则经 [`MainWindowHost`] 重建。
-#[cfg(any(windows, target_os = "macos"))]
-pub(crate) fn restore_main_window(cx: &mut App) {
-    if let Some(window) = find_main_window(cx) {
-        focus_main_window(window, cx);
-        return;
+/// 系统重开与托盘唤回共用入口。启动尚未安装宿主时由正常开窗流程接手。
+fn restore_main_window(cx: &mut App) {
+    if let Some(host) = cx.try_global::<MainWindowHost>() {
+        let layer = host.toast_layer.clone();
+        let _ = ensure_main_window(cx, layer);
     }
-    let Some(layer) = cx.try_global::<MainWindowHost>().map(|host| host.0.clone()) else {
-        return;
-    };
-    let _ = ensure_main_window(cx, layer);
 }
 
 /// 托盘访问主窗口：在主窗口上执行一次操作（不存在返回 false）。
@@ -303,7 +291,7 @@ pub fn wait_for_exit_flush() {
     }
 }
 
-/// 进入/离开主窗口的 OS 全屏（由 `ui::immersive::set_immersive` 调用，
+/// 进入/离开主窗口的 OS 全屏（由 `ui::main_window::set_immersive` 调用，
 /// 那边只持有应用上下文）。
 ///
 /// Windows 拒绝给 zoomed 窗口套全屏矩形：剥掉标题栏样式会隐式把它还原，随后那次
@@ -311,7 +299,7 @@ pub fn wait_for_exit_flush() {
 /// 最大化前的小矩形，任务栏仍然可见）。所以进入前先取消最大化、离开后再重新
 /// 最大化。SW_RESTORE 是排队的 OS 消息，而 gpui 的样式切换跑在 executor 回调里
 /// ——实测它落在 restore 之前，所以进入路径会等到 `is_maximized` 真的清掉之后再切。
-pub(crate) fn set_main_window_fullscreen(fullscreen: bool, cx: &mut App) {
+fn set_main_window_fullscreen(fullscreen: bool, cx: &mut App) {
     // 硬上限阀门要知道「刚切过全屏」：切换的 +300MB 瞬态是已知有界的，不该
     // 被当成泄漏重启（见 main.rs 的 HARD_CAP_TRANSIENT_WINDOW）。
     crate::note_immersive_transition();
@@ -378,10 +366,6 @@ fn enter_fullscreen_when_restored(window: &mut Window, remaining: u8) {
     } else if !window.is_maximized() {
         window.toggle_fullscreen();
     }
-}
-
-pub(super) fn has_main_window(cx: &App) -> bool {
-    find_main_window(cx).is_some()
 }
 
 /// 拖入路径只收音频文件：目录与非音频（拖一个文件夹、一张截图）以前会被当成曲目
@@ -481,7 +465,7 @@ fn build_main_window(
     // ~303ms，惰性化改造之前先知道时间花在哪个子视图上（教义 §1/§39：先量
     // 后改）。这是测量脚手架：拿到分账数据、惰性化落地后一并清理。
     let palette_started = std::time::Instant::now();
-    let palette = CommandPalette::new(cx, window);
+    let palette = CommandPalette::new(cx);
     tracing::info!(
         elapsed_us = palette_started.elapsed().as_micros() as u64,
         "[startup] view command_palette"
@@ -758,13 +742,7 @@ pub fn run() -> anyhow::Result<()> {
         "[startup] database pool ready"
     );
     let application = application.with_assets(MelioraAssetSource::new(pool.clone()));
-    let toast_layer: Rc<OnceCell<Entity<ToastLayer>>> = Rc::new(OnceCell::new());
-    let toast_layer_for_reopen = toast_layer.clone();
-    application.on_reopen(move |cx| {
-        if let Some(toast_layer) = toast_layer_for_reopen.get() {
-            let _ = ensure_main_window(cx, toast_layer.clone());
-        }
-    });
+    application.on_reopen(restore_main_window);
     application.run(move |cx: &mut App| {
         // 目前并不读 Fontconfig，所以退到最「尚可」的字体渲染选项——
         // 肯定有人不同意这么选，但 Grayscale 字体渲染至少能保证文本在所有屏幕上
@@ -1004,11 +982,11 @@ pub fn run() -> anyhow::Result<()> {
         startup_step!("playback started");
 
         let toast_layer_entity = ToastLayer::new(cx, toast_receiver);
-        toast_layer
-            .set(toast_layer_entity.clone())
-            .expect("toast layer initialized once");
-        // 托盘唤回的兜底宿主（正常托盘流程只显隐不销毁，见 restore_main_window）。
-        cx.set_global(MainWindowHost(toast_layer_entity.clone()));
+        cx.set_global(MainWindowHost {
+            toast_layer: toast_layer_entity.clone(),
+            window_id: |cx| find_main_window(cx).map(|main| main.window_id()),
+            set_fullscreen: set_main_window_fullscreen,
+        });
 
         // 启动时发起每日免费 VIP 领取，让已登录的账号不必打开设置页也能拿到
         // 今天的奖励。领取本身由持久化的「今日已领」标记守卫，所以每个自然日
@@ -1080,7 +1058,9 @@ pub fn run() -> anyhow::Result<()> {
         .detach();
 
         cx.on_window_closed(|cx, _window_id| {
-            close_orphaned_settings_windows(cx);
+            if find_main_window(cx).is_none() {
+                close_settings_windows(cx);
+            }
         })
         .detach();
         startup_step!("shell wired");

@@ -149,7 +149,7 @@ fn previous(_: &Previous, cx: &mut App) {
 
 fn toggle_immersive(_: &ToggleImmersive, cx: &mut App) {
     let entering = !*cx.global::<Models>().immersive.read(cx);
-    super::immersive::set_immersive(entering, cx);
+    super::main_window::set_immersive(entering, cx);
 }
 
 fn hide_self(_: &HideSelf, cx: &mut App) {

@@ -570,7 +570,7 @@ impl Render for InfoSection {
                             // 双击进入沉浸视图；单击路径保持空闲（hover 显示大图预览）。
                             .on_click(|event: &ClickEvent, _, cx| {
                                 if event.click_count() == 2 {
-                                    crate::ui::immersive::set_immersive(true, cx);
+                                    crate::ui::main_window::set_immersive(true, cx);
                                 }
                             })
                             .when_some(image_key, |this: Stateful<Div>, key| {

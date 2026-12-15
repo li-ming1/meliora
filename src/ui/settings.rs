@@ -126,11 +126,7 @@ fn open_or_focus_settings_window(cx: &mut App, section: Option<SettingsSectionKi
     }
 }
 
-pub(super) fn close_orphaned_settings_windows(cx: &mut App) {
-    if super::app::has_main_window(cx) {
-        return;
-    }
-
+pub(super) fn close_settings_windows(cx: &mut App) {
     let settings_windows = cx
         .windows()
         .into_iter()

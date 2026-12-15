@@ -1,8 +1,6 @@
 pub mod model;
 pub mod search_item;
 
-use crate::ui::components::modal::ModalActive;
-
 use gpui::*;
 use model::SearchModel;
 
@@ -29,14 +27,9 @@ impl SearchView {
             let search = SearchModel::new(cx, &show);
 
             App::on_action(cx, move |_: &Search, cx| {
-                if super::app::find_main_window(cx)
-                    .is_some_and(|main| cx.global::<ModalActive>().active_in(main.window_id()))
-                {
+                if !super::main_window::prepare_modal(cx) {
                     return;
                 }
-
-                // 先关掉艺人选择浮层，否则它会敞开着留在搜索模态框下方。
-                super::artist_picker::close(cx);
 
                 show_clone.update(cx, |m, cx| {
                     *m = true;

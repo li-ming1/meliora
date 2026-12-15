@@ -22,6 +22,7 @@ pub mod library;
 pub use meliora_ui_core::library_access;
 pub mod library_table;
 mod lyrics;
+mod main_window;
 pub use meliora_ui_core::models;
 pub use meliora_ui_core::navigation;
 #[cfg(feature = "kugou")]

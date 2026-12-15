@@ -67,6 +67,7 @@ use crate::ui::{
     },
     equalizer::spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
     lyrics::{Lyrics, lerp_color, word_progress},
+    main_window::set_immersive,
     models::{CurrentTrack, Models, PlaybackInfo, Queue},
     queue_metadata,
     scroll_follow::ease_out_cubic,
@@ -96,20 +97,6 @@ const BACKDROP_PREFETCH_DELAY: Duration = Duration::from_secs(3);
 /// `[frame]` 的 draw_p50（见 `GPUI_HARDCORE_PERFORMANCE.md`）。
 const COMPASS_RIBBON_STEPS: usize = 24;
 const COMPASS_CIRCLE_STEPS: usize = 32;
-
-/// 进入或离开沉浸模式：翻转 [`Models::immersive`] 并同步切换主窗口的 OS 全屏
-/// 状态。所有入口（快捷键、侧栏开关、信息区双击、退出按钮）都汇入这里。
-pub fn set_immersive(entering: bool, cx: &mut App) {
-    let immersive = cx.global::<Models>().immersive.clone();
-    if *immersive.read(cx) == entering {
-        return;
-    }
-    immersive.write(cx, entering);
-    // 这里运行在点击/按键处理器的窗口更新上下文里，同步调 window.update 是
-    // 重入、会被静默吞掉（进入分支的日志从不出现）——推到本轮 effect 之后，
-    // 与 focus_main_window 的 defer 模式一致。
-    cx.defer(move |cx| crate::ui::app::set_main_window_fullscreen(entering, cx));
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImmersiveStageMode {
