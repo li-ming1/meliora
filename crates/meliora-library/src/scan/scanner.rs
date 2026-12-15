@@ -27,7 +27,10 @@ use tracing::{info, warn};
 use super::{
     active_scan::ActiveScan,
     control::{PendingScans, ScanCommand, ScanEvent, ScanMode, resolve_missing_folder_action},
-    discover::{cleanup_stale_tracks, cleanup_stale_tracks_forced, reconcile_rescan_paths},
+    discover::{
+        full::{cleanup_stale_tracks, cleanup_stale_tracks_forced},
+        targeted::reconcile_rescan_paths,
+    },
     execution::{ScanExecution, ScanExecutionContext},
     fs_case::fold_path,
     record::{SCAN_VERSION, ScanRecord, load_scan_record},

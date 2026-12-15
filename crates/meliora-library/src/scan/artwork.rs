@@ -9,35 +9,11 @@ use std::collections::hash_map::Entry;
 use super::decode::FileArt;
 use super::sidecar::FolderArtObservationMap;
 
-pub use finalize::finalize_scan_art;
+pub(crate) use finalize::consider_folder_art;
+pub use finalize::{FolderArtCandidates, finalize_scan_art};
 pub use processing::{ArtworkProcessor, FolderArtLoader};
 pub(crate) use repository::get_or_create_artwork;
-pub use repository::{ArtworkData, load_art_ids};
-
-/// 按内容哈希取 artwork 行 id。`None` 表示处理失败。
-pub type ArtIdCache = FxHashMap<u64, Option<i64>>;
-
-/// 本次扫描中为每个专辑找到的最优文件夹封面哈希与来源排名。
-pub type FolderArtCandidates = FxHashMap<i64, (u64, i64)>;
-
-pub(crate) fn consider_folder_art(
-    candidates: &mut FolderArtCandidates,
-    album_id: i64,
-    hash: u64,
-    source: i64,
-) {
-    match candidates.entry(album_id) {
-        Entry::Vacant(entry) => {
-            entry.insert((hash, source));
-        }
-        Entry::Occupied(mut entry) => {
-            let &(current_hash, current_source) = entry.get();
-            if (source, hash) < (current_source, current_hash) {
-                entry.insert((hash, source));
-            }
-        }
-    }
-}
+pub use repository::{ArtIdCache, ArtworkData, load_art_ids};
 
 /// 查找文件夹封面但不重读音频，并把文件夹已检查过的每个专辑都标记下来。
 pub async fn examine_folder_art(

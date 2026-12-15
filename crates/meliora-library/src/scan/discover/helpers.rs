@@ -80,7 +80,7 @@ pub fn run_rescan(
     recursive: bool,
 ) -> (u64, Receiver<DiscoveredPath>, Receiver<Relocation>) {
     let (path_tx, path_rx, relocate_tx, relocate_rx) = channels();
-    let count = meliora_core::RUNTIME.block_on(rescan_discover(
+    let count = meliora_core::RUNTIME.block_on(targeted::rescan_discover(
         paths,
         record,
         respect_record,
@@ -99,7 +99,7 @@ pub fn run_discover(
     record: ScanRecord,
 ) -> (u64, Receiver<DiscoveredPath>, Receiver<Relocation>) {
     let (path_tx, path_rx, relocate_tx, relocate_rx) = channels();
-    let count = meliora_core::RUNTIME.block_on(discover(
+    let count = meliora_core::RUNTIME.block_on(full::discover(
         settings,
         Arc::new(Mutex::new(record)),
         path_tx,

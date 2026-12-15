@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 use tokio::{sync::Semaphore, task::spawn_blocking};
 use tracing::warn;
 
-use super::ArtIdCache;
+use super::repository::ArtIdCache;
 use crate::scan::{
     decode::{FileArt, ProcessedArt, ScannedArt, process_owned_album_art},
     sidecar::FolderArtCandidate,

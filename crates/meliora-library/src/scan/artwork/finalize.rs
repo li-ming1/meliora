@@ -1,11 +1,32 @@
-use rustc_hash::FxHashSet;
+use std::collections::hash_map::Entry;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlx::{SqliteConnection, SqlitePool};
 use tracing::error;
 
-use super::{
-    FolderArtCandidates,
-    repository::{FinalizationArtCache, get_or_create_artwork},
-};
+use super::repository::{FinalizationArtCache, get_or_create_artwork};
+
+/// 本次扫描中为每个专辑找到的最优文件夹封面哈希与来源排名。
+pub type FolderArtCandidates = FxHashMap<i64, (u64, i64)>;
+
+pub(crate) fn consider_folder_art(
+    candidates: &mut FolderArtCandidates,
+    album_id: i64,
+    hash: u64,
+    source: i64,
+) {
+    match candidates.entry(album_id) {
+        Entry::Vacant(entry) => {
+            entry.insert((hash, source));
+        }
+        Entry::Occupied(mut entry) => {
+            let &(current_hash, current_source) = entry.get();
+            if (source, hash) < (current_source, current_hash) {
+                entry.insert((hash, source));
+            }
+        }
+    }
+}
 
 /// 把曲目封面设为专辑胜者——不同的曲目会得到自己的行。返回改写的行数
 /// （值守卫让"已经是这个封面"的行计 0）。

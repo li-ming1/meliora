@@ -9,7 +9,7 @@ use crate::scan::{
     control::ScanMode,
     database::{WriteCaches, update_metadata},
     decode::{ArtSource, FileArt, RawArt, ScanReadError, ScannedArt},
-    discover::{DirectoryReadPolicy, DiscoveredPath, FolderArtObservations, discover},
+    discover::{DirectoryReadPolicy, DiscoveredPath, FolderArtObservations, full::discover},
     execution::finalize_artwork,
     record::ScanRecord,
     sidecar::SidecarLyrics,

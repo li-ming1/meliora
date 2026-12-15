@@ -25,8 +25,8 @@ use super::{
     database::WriteCaches,
     decode::{FileInformation, ScanReadError, read_metadata_for_path},
     discover::{
-        DirectoryReadPolicy, DiscoveredPath, FolderArtObservations, Relocation, discover,
-        rescan_discover,
+        DirectoryReadPolicy, DiscoveredPath, FolderArtObservations, Relocation, full::discover,
+        targeted::rescan_discover,
     },
     disk,
     record::ScanRecord,

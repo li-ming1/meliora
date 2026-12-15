@@ -1,7 +1,7 @@
 mod cleanup;
 mod directory;
-mod full;
-mod targeted;
+pub(super) mod full;
+pub(super) mod targeted;
 
 #[cfg(test)]
 mod helpers;
@@ -28,8 +28,6 @@ use meliora_core::sync::RecoveredMutex;
 pub(crate) use directory::DirectoryReadPolicy;
 #[cfg(test)]
 pub(crate) use directory::read_scan_directory;
-pub use full::{cleanup_stale_tracks, cleanup_stale_tracks_forced, discover};
-pub use targeted::{reconcile_rescan_paths, rescan_discover};
 
 pub(super) use cleanup::{
     canonicalize_or_keep, delete_tracks, fold_excluded_roots, is_missing, is_under_excluded,

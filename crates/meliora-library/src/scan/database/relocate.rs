@@ -1,7 +1,7 @@
 use camino::Utf8Path;
 use sqlx::SqliteConnection;
 
-use super::recompute_album_artists;
+use super::artist_links::recompute_album_artists;
 use crate::scan::artist_match::ArtistMatcher;
 
 /// 纯大小写改名之后移动曲目行。若新路径已有行，则合并歌单与歌词。

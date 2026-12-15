@@ -2,8 +2,10 @@ use rustc_hash::FxHashMap;
 use sqlx::{SqliteConnection, SqlitePool};
 use tracing::warn;
 
-use super::ArtIdCache;
 use crate::scan::decode::ProcessedArt;
+
+/// 按内容哈希取 artwork 行 id。`None` 表示处理失败。
+pub type ArtIdCache = FxHashMap<u64, Option<i64>>;
 
 /// 把一次失败的数据库读取按 `context` 记日志，并映射成 `None`。
 fn logged<T>(result: sqlx::Result<T>, context: &str) -> Option<T> {
