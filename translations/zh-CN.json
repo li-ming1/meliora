@@ -119,6 +119,8 @@
   "INTERFACE_THEME_SUBTEXT": "选择内置主题或添加自定义主题。请将自定义主题文件放入 themes 文件夹，修改会立即生效。",
   "INTERFACE_TWO_COLUMN_LIBRARY": "双栏音乐库",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "并排显示导航页面（如艺术家）和内容页面（如专辑）。",
+  "INTERFACE_WINDOWED_IMMERSIVE": "窗口内沉浸模式",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "下次进入沉浸模式时最大化窗口，保留任务栏。",
   "LANGUAGE": "语言",
   "LANGUAGE_SUBTEXT": "选择应用的首选语言。语言更改会在应用重启后生效。",
   "LANGUAGE_SYSTEM_DEFAULT": "系统默认",

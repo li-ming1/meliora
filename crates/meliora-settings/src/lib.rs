@@ -716,6 +716,18 @@ mod tests {
         TestDir::new("meliora-settings-test")
     }
 
+    #[test]
+    fn windowed_immersive_is_opt_in_and_round_trips() {
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"interface":{"reduced_motion":true}}"#).unwrap();
+        assert!(!settings.interface.windowed_immersive);
+        settings.interface.windowed_immersive = true;
+        let stored = serde_json::to_string(&settings).unwrap();
+        let restored: Settings = serde_json::from_str(&stored).unwrap();
+        assert!(restored.interface.windowed_immersive);
+        assert!(restored.interface.reduced_motion);
+    }
+
     fn settings_path(dir: &TestDir) -> PathBuf {
         dir.join(super::SETTINGS_FILE_NAME)
     }

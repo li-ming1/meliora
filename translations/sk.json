@@ -80,6 +80,8 @@
   "INTERFACE_THEME_SUBTEXT": "Vyberte si predpripravenú tému alebo pridajte vlastnú. Vlastné súbory tém umiestnite do priečinka tém. Zmeny sa prejavia okamžite.",
   "INTERFACE_TWO_COLUMN_LIBRARY": "Dvojstĺpcová knižnica",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "Zobrazí navigačné stránky (napríklad Interpreti) a stránky s obsahom (napríklad album) vedľa seba.",
+  "INTERFACE_WINDOWED_IMMERSIVE": "Pohlcujúci režim v okne",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "Pri ďalšom zapnutí pohlcujúceho režimu sa okno maximalizuje a panel úloh zostane viditeľný.",
   "LANGUAGE": "Jazyk",
   "LANGUAGE_SUBTEXT": "Vyberte preferovaný jazyk aplikácie. Zmeny jazyka sa prejavia po reštarte aplikácie.",
   "LANGUAGE_SYSTEM_DEFAULT": "Predvolené podľa systému",

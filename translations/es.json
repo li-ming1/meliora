@@ -72,6 +72,8 @@
   "INTERFACE_THEME_SUBTEXT": "Elige un tema incluído o añade el tuyo. Puedes poner un tema personalizado en el folder de temas. Cambios son aplicados inmediatamente.",
   "INTERFACE_TWO_COLUMN_LIBRARY": "Biblioteca de dos columnas",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "Enseña páginas de navigación (como Artistas) y páginas de\ncontenido (como un álbum) lado a lado.",
+  "INTERFACE_WINDOWED_IMMERSIVE": "Modo inmersivo en ventana",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "Al volver al modo inmersivo, se maximizará la ventana y la barra de tareas seguirá visible.",
   "LANGUAGE": "Idioma",
   "LANGUAGE_SUBTEXT": "Selecciona tu idioma preferido para la aplicación. Cambios al lenguaje tomarán efecto después de reiniciar la aplicación.",
   "LANGUAGE_SYSTEM_DEFAULT": "Predeterminado de sistema",

@@ -351,6 +351,18 @@ impl Render for InterfaceSettings {
             )
             .child(toggle_row(
                 cx,
+                "interface-windowed-immersive",
+                "interface-windowed-immersive-check",
+                tr!("INTERFACE_WINDOWED_IMMERSIVE", "Windowed immersive mode"),
+                tr!(
+                    "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT",
+                    "Maximize the window and keep the taskbar visible next time you enter immersive mode."
+                ),
+                interface.windowed_immersive,
+                |interface| interface.windowed_immersive = !interface.windowed_immersive,
+            ))
+            .child(toggle_row(
+                cx,
                 "interface-reduced-motion",
                 "interface-reduced-motion-check",
                 tr!("INTERFACE_REDUCED_MOTION", "Reduced motion"),

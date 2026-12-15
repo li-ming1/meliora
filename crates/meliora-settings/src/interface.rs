@@ -55,6 +55,9 @@ pub struct InterfaceSettings {
     pub grid_min_item_width: f32,
     #[serde(default)]
     pub reduced_motion: bool,
+    /// 沉浸页在最大化窗口内显示，保留系统任务栏。旧设置继续进入系统全屏。
+    #[serde(default)]
+    pub windowed_immersive: bool,
     #[serde(default)]
     pub always_show_scrollbars: bool,
     #[serde(default = "default_slim_scrollbars")]
@@ -95,6 +98,7 @@ impl Default for InterfaceSettings {
             startup_library_view: StartupLibraryView::default(),
             grid_min_item_width: default_grid_min_item_width(),
             reduced_motion: false,
+            windowed_immersive: false,
             always_show_scrollbars: false,
             slim_scrollbars: true,
             queue_select_on_click: true,

@@ -84,6 +84,7 @@ pub(crate) struct MainWindow {
     pub show_lyrics: Entity<bool>,
     pub show_about: Entity<bool>,
     pub immersive: Entity<bool>,
+    immersive_change: Option<ImmersiveWindowChange>,
     pub immersive_view: Entity<ImmersiveView>,
     pub about_focus: FocusHandle,
     pub missing_folder_dialog: Entity<MissingFolderDialog>,
@@ -110,8 +111,7 @@ impl Render for MainWindow {
         let show_about = *self.show_about.read(cx);
         let immersive = *self.immersive.read(cx);
         if immersive {
-            // 沉浸模式取代整个库布局；toast 层保留，通知仍然可见。window_chrome
-            // 跳过——全屏下系统装饰本来就没有。
+            // 两种沉浸模式都隐藏应用标题栏，保留通知层。
             return div()
                 .image_cache(self.image_cache.clone())
                 .key_context("app")
@@ -267,9 +267,26 @@ fn is_main_window(cx: &App, handle: AnyWindowHandle) -> bool {
         .is_some_and(|main| AnyWindowHandle::from(main).window_id() == handle.window_id())
 }
 
-/// 进入沉浸模式时主窗口是否处于最大化；决定退出全屏时的还原动作。纯 OS 窗口状态
-/// 记忆——Models 里没有所属域可以容纳它。
-static IMMERSIVE_WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+/// 只撤销本次进入时做过的窗口操作。期间改变偏好，下次进入才生效。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImmersiveWindowChange {
+    Maximize,
+    Fullscreen { was_maximized: bool },
+}
+
+impl ImmersiveWindowChange {
+    fn on_entry(windowed: bool, maximized: bool, fullscreen: bool) -> Option<Self> {
+        if fullscreen {
+            return None;
+        }
+        if windowed {
+            return (!maximized).then_some(Self::Maximize);
+        }
+        Some(Self::Fullscreen {
+            was_maximized: maximized,
+        })
+    }
+}
 
 /// 退出尾笔（storage 落盘 + 统计写行 + 日志 flush）跑在 gpui 后台执行器上，
 /// `app::run()` 返回后进程随时退出——不等待就会丢掉最后一笔（音量与窗口尺寸
@@ -291,81 +308,92 @@ pub fn wait_for_exit_flush() {
     }
 }
 
-/// 进入/离开主窗口的 OS 全屏（由 `ui::main_window::set_immersive` 调用，
-/// 那边只持有应用上下文）。
-///
-/// Windows 拒绝给 zoomed 窗口套全屏矩形：剥掉标题栏样式会隐式把它还原，随后那次
-/// 按显示器尺寸的 SetWindowPos 会被整个吞掉（实测：从最大化窗口进入全屏会退回
-/// 最大化前的小矩形，任务栏仍然可见）。所以进入前先取消最大化、离开后再重新
-/// 最大化。SW_RESTORE 是排队的 OS 消息，而 gpui 的样式切换跑在 executor 回调里
-/// ——实测它落在 restore 之前，所以进入路径会等到 `is_maximized` 真的清掉之后再切。
-fn set_main_window_fullscreen(fullscreen: bool, cx: &mut App) {
-    // 硬上限阀门要知道「刚切过全屏」：切换的 +300MB 瞬态是已知有界的，不该
-    // 被当成泄漏重启（见 main.rs 的 HARD_CAP_TRANSIENT_WINDOW）。
-    crate::note_immersive_transition();
-    let Some(window) = find_main_window(cx) else {
-        error!(
-            fullscreen,
-            "immersive: main window not found for fullscreen toggle"
-        );
+/// 主窗口拥有这次沉浸会话的还原信息。窗口内模式只用系统工作区，
+/// 只有真实的 OS 全屏切换才会触发内存探针的瞬态窗口。
+fn update_immersive_window(entering: bool, cx: &mut App) {
+    let Some(handle) = find_main_window(cx) else {
+        error!(entering, "immersive: main window not found");
         return;
     };
-    if fullscreen {
-        let update = window.update(cx, |_, window, _| {
-            let maximized = window.is_maximized();
-            info!(maximized, "immersive: entering OS fullscreen");
-            if maximized {
-                IMMERSIVE_WAS_MAXIMIZED.store(true, Ordering::Relaxed);
-                window.zoom_window();
-                enter_fullscreen_when_restored(window, 16);
-            } else {
-                window.toggle_fullscreen();
+    let update = handle.update(cx, |main, window, cx| {
+        if *main.immersive.read(cx) != entering {
+            return;
+        }
+        let change = if entering {
+            let windowed = cx
+                .global::<SettingsGlobal>()
+                .model
+                .read(cx)
+                .interface
+                .windowed_immersive;
+            main.immersive_change = ImmersiveWindowChange::on_entry(
+                windowed,
+                window.is_maximized(),
+                window.is_fullscreen(),
+            );
+            main.immersive_change
+        } else {
+            main.immersive_change.take()
+        };
+        info!(entering, ?change, "immersive: window transition");
+        match change {
+            None => {}
+            Some(ImmersiveWindowChange::Maximize) => {
+                if !window.is_fullscreen() && window.is_maximized() != entering {
+                    window.zoom_window();
+                }
             }
-        });
-        if let Err(err) = update {
-            error!(fullscreen, %err, "immersive: entering fullscreen update failed");
-        }
-    } else {
-        let was_maximized = IMMERSIVE_WAS_MAXIMIZED.swap(false, Ordering::Relaxed);
-        info!(was_maximized, "immersive: leaving OS fullscreen");
-        let update = window.update(cx, |_, window, _| window.toggle_fullscreen());
-        if let Err(err) = update {
-            error!(fullscreen, %err, "immersive: leaving fullscreen update failed");
-        }
-        if was_maximized {
-            cx.spawn(async move |cx| {
-                // 与 gpui 内部 restore 派生任务同一个前台 executor FIFO：
-                // 这段跑起来时，样式与边界都已经恢复。
-                cx.update(|cx| {
-                    let _ = window.update(cx, |_, window, _| {
-                        if window.is_fullscreen() {
-                            // restore 还没落地（罕见）：再推迟一帧。
-                            window.on_next_frame(|window, _| {
-                                if !window.is_fullscreen() {
-                                    window.zoom_window();
-                                }
-                            });
-                        } else {
+            Some(ImmersiveWindowChange::Fullscreen { was_maximized }) => {
+                if entering && was_maximized {
+                    // Windows 必须先还原最大化窗口，等异步 SW_RESTORE 落地才能切全屏。
+                    window.zoom_window();
+                    enter_fullscreen_when_restored(window, cx, 16);
+                    return;
+                }
+                if window.is_fullscreen() != entering {
+                    crate::note_immersive_transition();
+                    window.toggle_fullscreen();
+                }
+                if !entering && was_maximized {
+                    // GPUI 异步还原样式和窗口矩形，之后才能重新最大化。
+                    cx.on_next_frame(window, |main, window, cx| {
+                        if !*main.immersive.read(cx)
+                            && !window.is_fullscreen()
+                            && !window.is_maximized()
+                        {
                             window.zoom_window();
                         }
                     });
-                });
-            })
-            .detach();
+                }
+            }
         }
+    });
+    if let Err(err) = update {
+        error!(entering, %err, "immersive: window update failed");
     }
 }
 
-/// 等排队的 SW_RESTORE 真的落地之后再切一次全屏，每帧重试一次（有上限：
-/// 约 16 帧之后仍未还原说明深处出了问题，我们跳过这次切换，绝不去切一个
-/// zoomed 窗口）。
-fn enter_fullscreen_when_restored(window: &mut Window, remaining: u8) {
-    if window.is_maximized() && remaining > 0 {
-        window
-            .on_next_frame(move |window, _| enter_fullscreen_when_restored(window, remaining - 1));
-    } else if !window.is_maximized() {
-        window.toggle_fullscreen();
+/// 退出沉浸页后，排队的还原回调也必须停止，避免把曲库页切到全屏。
+fn enter_fullscreen_when_restored(window: &mut Window, cx: &Context<MainWindow>, remaining: u8) {
+    if remaining == 0 {
+        return;
     }
+    cx.on_next_frame(window, move |main, window, cx| {
+        if !matches!(
+            main.immersive_change,
+            Some(ImmersiveWindowChange::Fullscreen { .. })
+        ) || !*main.immersive.read(cx)
+            || window.is_fullscreen()
+        {
+            return;
+        }
+        if window.is_maximized() {
+            enter_fullscreen_when_restored(window, cx, remaining - 1);
+        } else {
+            crate::note_immersive_transition();
+            window.toggle_fullscreen();
+        }
+    });
 }
 
 /// 拖入路径只收音频文件：目录与非音频（拖一个文件夹、一张截图）以前会被当成曲目
@@ -497,10 +525,10 @@ fn build_main_window(
         })
         .detach();
 
-        cx.observe_window_bounds(window, |_, window, cx| {
+        cx.observe_window_bounds(window, |this: &mut MainWindow, window, cx| {
             // 全屏（沉浸页）不是「窗口尺寸」：把屏幕尺寸当成窗口化尺寸存下来，
             // 下次启动就会还原出比工作区还高的窗口（见 main_window_bounds 的钳位）。
-            if window.is_fullscreen() {
+            if window.is_fullscreen() || *this.immersive.read(cx) {
                 return;
             }
             let window_information = cx.global::<Models>().window_information.clone();
@@ -612,6 +640,7 @@ fn build_main_window(
             show_lyrics,
             show_about,
             immersive,
+            immersive_change: None,
             immersive_view: timed_build("immersive_view", &mut view_build_us, || {
                 ImmersiveView::new(cx, lyrics_model)
             }),
@@ -985,7 +1014,7 @@ pub fn run() -> anyhow::Result<()> {
         cx.set_global(MainWindowHost {
             toast_layer: toast_layer_entity.clone(),
             window_id: |cx| find_main_window(cx).map(|main| main.window_id()),
-            set_fullscreen: set_main_window_fullscreen,
+            update_immersive_window,
         });
 
         // 启动时发起每日免费 VIP 领取，让已登录的账号不必打开设置页也能拿到
@@ -1406,6 +1435,25 @@ mod tests {
     };
 
     use super::{CliOutcome, EXIT_FLUSH_ARMED, EXIT_FLUSH_DONE, parse_cli, wait_for_exit_flush};
+
+    #[test]
+    fn immersive_restores_only_window_changes_it_owns() {
+        use super::ImmersiveWindowChange::{self, Fullscreen, Maximize};
+
+        let enter = ImmersiveWindowChange::on_entry;
+        assert_eq!(enter(true, false, false), Some(Maximize));
+        assert_eq!(enter(true, true, false), None);
+        for maximized in [false, true] {
+            assert_eq!(
+                enter(false, maximized, false),
+                Some(Fullscreen {
+                    was_maximized: maximized
+                })
+            );
+            assert_eq!(enter(false, maximized, true), None);
+            assert_eq!(enter(true, maximized, true), None);
+        }
+    }
 
     /// 拖入过滤只认扩展名，不 stat：目录/截图/文本文件以前会以曲目身份进队列，
     /// 停在停止态时还会被当成「首个可播项」去打开，报 `UnsupportedFormat` 再跳。

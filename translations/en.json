@@ -142,6 +142,8 @@
   "INTERFACE_THEME_SUBTEXT": "Choose a built-in theme or add your own. Place custom theme files in the themes folder. Changes apply immediately.",
   "INTERFACE_TWO_COLUMN_LIBRARY": "Two-column library",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "Show navigation pages (like Artists) and content pages (like an album) side by side.",
+  "INTERFACE_WINDOWED_IMMERSIVE": "Windowed immersive mode",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "Maximize the window and keep the taskbar visible next time you enter immersive mode.",
   "KUGOU_DAILY_RECOMMEND": "Daily Recommend",
   "KUGOU_DOWNLOAD": "Download",
   "KUGOU_DOWNLOADED": "Downloaded to {{path}}",

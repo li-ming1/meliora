@@ -79,6 +79,8 @@
   "INTERFACE_THEME_SUBTEXT": "Valitse sisäänrakennettu teema tai lisää omasi. Mukautetut teemat tulee tallentaa 'themes'-kansioon. Muutokset teemoihin astuvat voimaan välittömästi.",
   "INTERFACE_TWO_COLUMN_LIBRARY": "Kahden sarakkeen kirjastonäkymä",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "Näytä navigaatiosivut (esim. Esittäjät) ja sisältösivut (esim. Albumi) rinnakkain.",
+  "INTERFACE_WINDOWED_IMMERSIVE": "Uppoutumistila ikkunassa",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "Kun seuraavan kerran avaat uppoutumistilan, ikkuna suurennetaan ja tehtäväpalkki jää näkyviin.",
   "LANGUAGE": "Kieli",
   "LANGUAGE_SUBTEXT": "Valitse haluamasi kieli sovellukselle. Uusi kielivalinta astuu voimaan kun käynnistät sovelluksen uudelleen.",
   "LANGUAGE_SYSTEM_DEFAULT": "Järjestelmän oletuskieli",

@@ -101,6 +101,8 @@
   "INTERFACE_THEME_SUBTEXT": "Wähle ein integriertes Farbschema oder füge dein eigenes hinzu. Benutzerdefinierte Farbschemen müssen im Ordner 'themes' gespeichert werden. Änderungen werden sofort wirksam.",
   "INTERFACE_TWO_COLUMN_LIBRARY": "Zweispaltige Bibliotheksansicht",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "Navigationsseiten (z. B. Künstler:innen) und Inhaltsseiten (z. B. ein Album) werden nebeneinander angezeigt.",
+  "INTERFACE_WINDOWED_IMMERSIVE": "Immersiver Modus im Fenster",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "Beim nächsten Wechsel in den immersiven Modus wird das Fenster maximiert und die Taskleiste bleibt sichtbar.",
   "LANGUAGE": "Sprache",
   "LANGUAGE_SUBTEXT": "Wähle deine bevorzugte Sprache für die Anwendung. Sprachänderungen werden nach einem Neustart der Anwendung wirksam.",
   "LANGUAGE_SYSTEM_DEFAULT": "Standardeinstellung des Systems",

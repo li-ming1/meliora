@@ -78,6 +78,8 @@
   "INTERFACE_THEME_SUBTEXT": "組み込みか独自かのテーマから選んで。独自のテーマは「themes」保存してください。変更は直ぐに反映されています。",
   "INTERFACE_TWO_COLUMN_LIBRARY": "２段のライブラリー",
   "INTERFACE_TWO_COLUMN_LIBRARY_SUBTEXT": "ナビゲーションページ（例えアーティスト）と内容（例えアルバム）ページを並んで表示する。",
+  "INTERFACE_WINDOWED_IMMERSIVE": "ウィンドウで没入モードを使用",
+  "INTERFACE_WINDOWED_IMMERSIVE_SUBTEXT": "次回はウィンドウを最大化し、タスクバーを表示したまま没入モードに入ります。",
   "LANGUAGE": "言語",
   "LANGUAGE_SUBTEXT": "希望のアプリの言語を選択する。変更はアプリの再起動で反映されます。",
   "LANGUAGE_SYSTEM_DEFAULT": "システム・デフォルト",

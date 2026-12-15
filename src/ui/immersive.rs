@@ -108,7 +108,7 @@ pub enum ImmersiveStageMode {
 /// crossfade 槽位内容：`(封面键, 元素 id 代数, 该图解码时的设备像素目标尺寸)`。
 type BackdropLayer = (ManagedImageKey, u64, (u32, u32));
 
-/// 海报墙列数与卡片间距（逻辑像素）。
+/// 海报墙最大列数与卡片间距（逻辑像素）。
 const POSTER_COLUMNS: usize = 6;
 const POSTER_GAP: f32 = 14.0;
 /// 海报墙左右内边距合计（`px(16)` × 2）。
@@ -121,15 +121,20 @@ const POSTER_PADDING_V: f32 = 44.0;
 /// 调准至 320px 既能完全防范白边穿透，又能将首屏并发解码瞬态减少约一半。
 const POSTER_OVERSCAN: f32 = 320.0;
 
-/// 海报卡片的解码尺寸：按 6 列布局的实际设备像素宽度取整到 64 的倍数，
+/// 以逻辑像素排版，确保最小主窗也能看到队列的所有列。
+fn poster_columns(width: f32) -> usize {
+    let available = width - POSTER_PADDING + POSTER_GAP;
+    ((available / (180.0 + POSTER_GAP)) as usize).clamp(1, POSTER_COLUMNS)
+}
+
+/// 海报卡片的解码尺寸：按实际设备像素宽度取整到 64 的倍数，
 /// 夹在 [256, 512]。固定 512 在 1080p@125% 下把 ~300 设备像素的卡片解码成
 /// 512²（1MB/张，图集每页只放 4 张）；按显示尺寸解码后同样 1:1 上屏，
 /// 每张像素少 ~60%，50 首队列的堆与图集页各降一半。512 仍是质量上限
 /// （4K/高 DPR 与旧行为一致），256 是离线缩略图下限。
-fn poster_thumb_size(viewport_width_device: f32) -> u32 {
-    let card_width = ((viewport_width_device - POSTER_PADDING)
-        - POSTER_GAP * (POSTER_COLUMNS - 1) as f32)
-        / POSTER_COLUMNS as f32;
+fn poster_thumb_size(width: f32, scale: f32, columns: usize) -> u32 {
+    let card_width =
+        (width - POSTER_PADDING - POSTER_GAP * (columns - 1) as f32) * scale / columns as f32;
     (card_width.max(1.0).ceil() as u32)
         .next_multiple_of(64)
         .clamp(256, 512)
@@ -154,6 +159,7 @@ fn poster_card_height(idx: usize, col_idx: usize, is_playing: bool) -> f32 {
 /// 被 `ManagedImage` 解码；但高度照常累加，滚动范围与整队列渲染完全一致。
 fn poster_column_layout(
     queue_len: usize,
+    columns: usize,
     col_idx: usize,
     current_pos: usize,
     window_top: f32,
@@ -161,7 +167,7 @@ fn poster_column_layout(
 ) -> (Vec<(usize, f32, f32)>, f32) {
     let mut slots = Vec::new();
     let mut y = 0.0f32;
-    for idx in (col_idx..queue_len).step_by(POSTER_COLUMNS) {
+    for idx in (col_idx..queue_len).step_by(columns) {
         let h = poster_card_height(idx, col_idx, idx == current_pos);
         if y + h >= window_top && y <= window_bottom {
             slots.push((idx, y, h));
@@ -174,18 +180,23 @@ fn poster_column_layout(
 /// 某一列的总高度（含卡片间距、不含容器上下内边距）。与
 /// [`poster_column_layout`] 返回的第二元同值，但只做累加、不收集槽位，
 /// 供渲染时先算出滚动内容高。
-fn poster_column_height(queue_len: usize, col_idx: usize, current_pos: usize) -> f32 {
+fn poster_column_height(
+    queue_len: usize,
+    columns: usize,
+    col_idx: usize,
+    current_pos: usize,
+) -> f32 {
     let mut y = 0.0f32;
-    for idx in (col_idx..queue_len).step_by(POSTER_COLUMNS) {
+    for idx in (col_idx..queue_len).step_by(columns) {
         y += poster_card_height(idx, col_idx, idx == current_pos) + POSTER_GAP;
     }
     (y - POSTER_GAP).max(0.0)
 }
 
 /// 海报墙滚动内容高 = 最高列 + 上下内边距，即 gpui 用来算滚动范围的那个值。
-fn poster_content_height(queue_len: usize, current_pos: usize) -> f32 {
-    (0..POSTER_COLUMNS)
-        .map(|col| poster_column_height(queue_len, col, current_pos))
+fn poster_content_height(queue_len: usize, columns: usize, current_pos: usize) -> f32 {
+    (0..columns)
+        .map(|col| poster_column_height(queue_len, columns, col, current_pos))
         .fold(0.0f32, f32::max)
         + POSTER_PADDING_V
 }
@@ -1021,7 +1032,8 @@ impl ImmersiveView {
     fn render_poster_wall(
         &self,
         viewport_height: f32,
-        viewport_width_device: f32,
+        viewport_width: f32,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (current_pos, queue_len) = {
@@ -1055,13 +1067,13 @@ impl ImmersiveView {
             .map(|l| l.text.clone())
             .unwrap_or_default();
 
-        // 6 列全屏自适应流式瀑布流：宽度完全铺满屏幕，上下紧密咬合，绝无窟窿空隙
+        let columns = poster_columns(viewport_width);
         let raw_offset_y = self.poster_wall_scroll.offset().y.as_f32();
-        let content_height = poster_content_height(queue_len, current_pos);
+        let content_height = poster_content_height(queue_len, columns, current_pos);
         let scroll_top = poster_scroll_top(raw_offset_y, content_height, viewport_height);
         let window_top = scroll_top - POSTER_OVERSCAN;
         let window_bottom = scroll_top + viewport_height.max(1.0) + POSTER_OVERSCAN;
-        let poster_thumb = poster_thumb_size(viewport_width_device);
+        let poster_thumb = poster_thumb_size(viewport_width, scale, columns);
 
         let mut column_cards: [Vec<AnyElement>; POSTER_COLUMNS] = Default::default();
         let mut column_heights = [0.0f32; POSTER_COLUMNS];
@@ -1070,9 +1082,15 @@ impl ImmersiveView {
         // 各付一次锁与堆分配；这里克隆的只是外层 Arc。
         let queue_items = self.queue.read(cx).data.read_recovered().clone();
 
-        for (col_idx, column) in column_cards.iter_mut().enumerate() {
-            let (slots, column_height) =
-                poster_column_layout(queue_len, col_idx, current_pos, window_top, window_bottom);
+        for (col_idx, column) in column_cards[..columns].iter_mut().enumerate() {
+            let (slots, column_height) = poster_column_layout(
+                queue_len,
+                columns,
+                col_idx,
+                current_pos,
+                window_top,
+                window_bottom,
+            );
             column_heights[col_idx] = column_height;
             for (idx, y, h) in slots {
                 let is_playing_track = idx == current_pos;
@@ -1222,13 +1240,14 @@ impl ImmersiveView {
         let masonry_cols: Vec<AnyElement> = column_cards
             .into_iter()
             .zip(column_heights)
+            .take(columns)
             .enumerate()
             .map(|(c_idx, (col_items, col_height))| {
                 div()
                     .id(("masonry_col", c_idx))
                     .relative()
                     .flex_1()
-                    .min_w(px(180.0))
+                    .min_w(px(0.0))
                     .h(px(col_height))
                     .children(col_items)
                     .into_any_element()
@@ -1249,7 +1268,7 @@ impl ImmersiveView {
                     .flex()
                     .flex_row()
                     .justify_between()
-                    .gap(px(14.0))
+                    .gap(px(POSTER_GAP))
                     .children(masonry_cols),
             )
             .into_any_element()
@@ -2281,9 +2300,13 @@ impl Render for ImmersiveView {
             ImmersiveStageMode::PosterWall => {
                 let viewport = window.viewport_size();
                 let viewport_height = viewport.height.as_f32();
-                let viewport_width_device = viewport.width.as_f32() * window.scale_factor();
-                root =
-                    root.child(self.render_poster_wall(viewport_height, viewport_width_device, cx));
+                let viewport_width = viewport.width.as_f32();
+                root = root.child(self.render_poster_wall(
+                    viewport_height,
+                    viewport_width,
+                    window.scale_factor(),
+                    cx,
+                ));
             }
             _ => {
                 if let Some(stage_view) = stage_center_view {
@@ -2300,13 +2323,30 @@ impl Render for ImmersiveView {
 mod tests {
     use super::*;
 
+    #[test]
+    fn narrow_wall_keeps_every_track_within_the_window() {
+        for (width, expected) in [(800.0, 4), (1024.0, 5), (1536.0, 6)] {
+            let columns = poster_columns(width);
+            assert_eq!(columns, expected);
+            let mut slots = Vec::new();
+            for column in 0..columns {
+                let (cards, height) =
+                    poster_column_layout(61, columns, column, 27, 0.0, f32::INFINITY);
+                assert_eq!(height, poster_column_height(61, columns, column, 27));
+                slots.extend(cards.into_iter().map(|(index, _, _)| index));
+            }
+            slots.sort_unstable();
+            assert_eq!(slots, (0..61).collect::<Vec<_>>());
+        }
+    }
+
     /// 卡片解码尺寸跟随实际设备像素宽度：1080p 用 320（而不是旧的固定 512），
     /// 4K 仍封顶 512，低分辨率不低于缩略图下限 256。
     #[test]
     fn poster_thumb_tracks_card_device_width() {
-        assert_eq!(poster_thumb_size(1920.0), 320);
-        assert_eq!(poster_thumb_size(1280.0), 256);
-        assert_eq!(poster_thumb_size(3840.0), 512);
+        assert_eq!(poster_thumb_size(1536.0, 1.25, 6), 320);
+        assert_eq!(poster_thumb_size(1280.0, 1.0, 6), 256);
+        assert_eq!(poster_thumb_size(1920.0, 2.0, 6), 512);
     }
 
     /// 越界偏移必须被钳到内容底部，且钳位后视口内不出现"没被实体化的空白带"……
@@ -2316,7 +2356,7 @@ mod tests {
     fn poster_scroll_clamp_keeps_viewport_covered() {
         const LEN: usize = 60;
         const VIEWPORT: f32 = 1080.0;
-        let content = poster_content_height(LEN, 0);
+        let content = poster_content_height(LEN, POSTER_COLUMNS, 0);
         let max_scroll = content - VIEWPORT;
         assert!(max_scroll > 0.0);
 
@@ -2339,6 +2379,7 @@ mod tests {
                 .flat_map(|col| {
                     poster_column_layout(
                         LEN,
+                        POSTER_COLUMNS,
                         col,
                         0,
                         top - POSTER_OVERSCAN,
@@ -2354,7 +2395,15 @@ mod tests {
         let raw = covering(content + 5000.0);
         let mut missing = 0;
         for col in 0..POSTER_COLUMNS {
-            for (idx, y, h) in poster_column_layout(LEN, col, 0, f32::NEG_INFINITY, f32::INFINITY).0
+            for (idx, y, h) in poster_column_layout(
+                LEN,
+                POSTER_COLUMNS,
+                col,
+                0,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+            )
+            .0
             {
                 if y + h >= max_scroll && y <= max_scroll + VIEWPORT {
                     assert!(
@@ -2377,8 +2426,17 @@ mod tests {
     fn poster_wall_window_materializes_bounded_slots() {
         const LEN: usize = 600;
         const VIEWPORT: f32 = 1080.0;
-        let column_total =
-            |col: usize| poster_column_layout(LEN, col, 0, f32::NEG_INFINITY, f32::INFINITY).1;
+        let column_total = |col: usize| {
+            poster_column_layout(
+                LEN,
+                POSTER_COLUMNS,
+                col,
+                0,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+            )
+            .1
+        };
         let full_total = (0..POSTER_COLUMNS).map(column_total).fold(0.0f32, f32::max);
         assert!(full_total > 0.0);
 
@@ -2389,7 +2447,7 @@ mod tests {
             let bottom = scroll_top + VIEWPORT + POSTER_OVERSCAN;
             let mut materialized = 0usize;
             for col in 0..POSTER_COLUMNS {
-                let (slots, total) = poster_column_layout(LEN, col, 0, top, bottom);
+                let (slots, total) = poster_column_layout(LEN, POSTER_COLUMNS, col, 0, top, bottom);
                 assert!((total - column_total(col)).abs() < 0.01);
                 for (idx, y, h) in slots {
                     assert_eq!(idx % POSTER_COLUMNS, col);
@@ -2421,7 +2479,8 @@ mod tests {
         let legacy_bottom = scroll_top + VIEWPORT + legacy_overscan;
         let mut legacy_count = 0usize;
         for col in 0..POSTER_COLUMNS {
-            let (slots, _) = poster_column_layout(LEN, col, 0, legacy_top, legacy_bottom);
+            let (slots, _) =
+                poster_column_layout(LEN, POSTER_COLUMNS, col, 0, legacy_top, legacy_bottom);
             legacy_count += slots.len();
         }
 
@@ -2429,7 +2488,7 @@ mod tests {
         let new_bottom = scroll_top + VIEWPORT + POSTER_OVERSCAN;
         let mut new_count = 0usize;
         for col in 0..POSTER_COLUMNS {
-            let (slots, _) = poster_column_layout(LEN, col, 0, new_top, new_bottom);
+            let (slots, _) = poster_column_layout(LEN, POSTER_COLUMNS, col, 0, new_top, new_bottom);
             new_count += slots.len();
         }
 
