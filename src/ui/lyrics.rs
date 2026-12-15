@@ -78,6 +78,8 @@ enum LyricCacheEntry {
 }
 
 pub struct Lyrics {
+    /// 由装配方查询悬浮窗的真实句柄，开窗失败时设置中的偏好可能仍为开启。
+    desktop_open: fn(&App) -> bool,
     /// 纯文本回退分支的全文（无可解析时间行时）。SharedString（Arc<str>）
     /// 在 `apply_loaded_lyrics` 落地时一次转换，render 每帧克隆只是引用
     /// 计数 bump，滚动逐帧重绘零拷贝。
@@ -132,7 +134,7 @@ pub struct Lyrics {
 }
 
 impl Lyrics {
-    pub fn new(cx: &mut App) -> Entity<Self> {
+    pub fn new(cx: &mut App, desktop_open: fn(&App) -> bool) -> Entity<Self> {
         cx.new(|cx| {
             let playback_info = cx.global::<PlaybackInfo>().clone();
             let current_track = playback_info.current_track.clone();
@@ -145,9 +147,11 @@ impl Lyrics {
             // 结果经 notify 落地，并用同一个代际守卫让快速切歌丢弃迟到的
             // 过期启动加载。可见性门控：面板与沉浸页初始都关闭时整段
             // 加载白付——只置脏，打开时由可见性观察者补跑。
-            let startup_visible = *cx.global::<Models>().show_lyrics.read(cx)
-                || *cx.global::<Models>().immersive.read(cx)
-                || crate::ui::desktop_lyrics::is_open(cx);
+            let lyrics_visible = move |cx: &App| {
+                let models = cx.global::<Models>();
+                *models.show_lyrics.read(cx) || *models.immersive.read(cx) || desktop_open(cx)
+            };
+            let startup_visible = lyrics_visible(cx);
             if startup_visible {
                 let initial_track_path = initial_track.as_ref().map(|t| t.get_path().clone());
                 let pool = cx.global::<meliora_library::Pool>().0.clone();
@@ -165,7 +169,7 @@ impl Lyrics {
                 .detach();
             }
 
-            cx.observe(&current_track, |this: &mut Lyrics, ct, cx| {
+            cx.observe(&current_track, move |this: &mut Lyrics, ct, cx| {
                 let track = ct.read(cx).clone();
                 // 每首歌主题色跟随曲目切换；放在所有提前 return 的分支之前，
                 // 在线歌词路径同样生效。
@@ -176,10 +180,7 @@ impl Lyrics {
                 // DB 查询全是白付——与取色门（resolve_accent 内）同一取舍，
                 // 省的是网络往返与解析 CPU。只置脏，打开面板 / 进入沉浸页
                 // 的可见性观察者补跑完整加载路径。
-                let visible = *cx.global::<Models>().show_lyrics.read(cx)
-                    || *cx.global::<Models>().immersive.read(cx)
-                    || crate::ui::desktop_lyrics::is_open(cx);
-                if !visible {
+                if !lyrics_visible(cx) {
                     this.load_pending = true;
                     return;
                 }
@@ -291,6 +292,7 @@ impl Lyrics {
 
             // 内容以空状态起步（渲染同切歌已在途的状态）；歌词在上面于线程外落地。
             let mut this = Self {
+                desktop_open,
                 content: None,
                 parsed: None,
                 load_generation: 0,
@@ -567,7 +569,7 @@ impl Lyrics {
         // 的提取链）；两者都关闭时每次切歌的封面解码/提取是纯白付。与
         // 位置观察者"隐藏时状态照常更新"的取舍不同——这边省的是每曲
         // 一次的全图解码。打开任一消费者时由可见性观察者补一次解析。
-        if !*cx.global::<Models>().show_lyrics.read(cx) && !crate::ui::desktop_lyrics::is_open(cx) {
+        if !*cx.global::<Models>().show_lyrics.read(cx) && !(self.desktop_open)(cx) {
             return;
         }
         let queue = cx.global::<Models>().queue.clone();

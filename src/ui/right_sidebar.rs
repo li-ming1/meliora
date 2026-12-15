@@ -33,7 +33,7 @@ pub struct RightSidebar {
 impl RightSidebar {
     pub fn new(cx: &mut App) -> Self {
         let queue = Queue::new(cx, cx.global::<Models>().show_queue.clone());
-        let lyrics = Lyrics::new(cx);
+        let lyrics = Lyrics::new(cx, crate::ui::desktop_lyrics::is_open);
 
         Self { queue, lyrics }
     }
