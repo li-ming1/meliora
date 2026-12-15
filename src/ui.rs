@@ -1,4 +1,5 @@
 mod about;
+mod actions;
 pub mod app;
 mod artist_picker;
 pub use meliora_ui_core::assets;

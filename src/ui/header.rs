@@ -5,6 +5,7 @@ use super::{
 };
 use crate::ui::design::{ICON_SM, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::ui::{
+    actions::Search,
     components::{
         icons::{ARROW_LEFT, ARROW_RIGHT, FOLDER_BOLT, FOLDER_SEARCH, SEARCH, icon},
         nav_button::{NavButton, nav_button},
@@ -12,7 +13,6 @@ use crate::ui::{
         window_header::header,
     },
     constants::{TITLEBAR_LEFT_PAD_BOTTOM, TITLEBAR_LEFT_PAD_TOP, TITLEBAR_LEFT_PAD_X},
-    global_actions::Search,
 };
 use cntp_i18n::tr;
 use gpui::{prelude::FluentBuilder, *};

@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::{
+    ui::actions::OpenThemeFolder,
     ui::command_palette::OpenPalette,
     ui::components::{
         button::{ButtonIntent, ButtonStyle, button},
@@ -17,7 +18,6 @@ use crate::{
         section_header::section_header,
     },
     ui::design::{SPACE_LG, SPACE_SM},
-    ui::global_actions::OpenThemeFolder,
     ui::theme::{ThemeOption, ThemeOptionsGlobal},
 };
 use meliora_settings::{

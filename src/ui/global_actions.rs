@@ -2,12 +2,13 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cntp_i18n::tr;
-use gpui::{Action, App, AppContext, Menu, MenuItem, SharedString, actions};
+use gpui::{Action, App, AppContext, Menu, MenuItem, SharedString};
 #[cfg(debug_assertions)]
 use tracing::error;
 use tracing::{debug, info, warn};
 
 use crate::ui::{
+    actions::*,
     settings::{SettingsSectionKind, open_settings_window, open_settings_window_with_section},
     troubleshooting::{copy_troubleshooting_info, open_log},
 };
@@ -17,34 +18,6 @@ use meliora_library::{Pool, db, scan::ScanInterface};
 use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState};
 
 use super::models::{Models, PlaybackInfo};
-
-actions!(
-    meliora,
-    [Quit, About, CloseWindow, Search, Settings, OpenEqualizer]
-);
-actions!(meliora, [OpenThemeFolder]);
-
-// PlayPause 的类型声明迁 meliora-ui-core（B5，input.rs 的 space 处理器需要）。
-// 此 re-export 保持既有 crate::global_actions::PlayPause 路径全部可用。
-pub use meliora_ui_core::components::input::PlayPause;
-actions!(
-    player,
-    [
-        Next,
-        Previous,
-        ShuffleAll,
-        StopAfterCurrent,
-        ToggleImmersive
-    ]
-);
-actions!(scan, [ForceScan, Scan]);
-// 调试演示动作只在 debug 构建注册：keybinds.json 的 alt-shift-t 绑定在
-// release 下落到无处理器的动作名上（空操作），普通用户不再可能按出测试 toast
-#[cfg(debug_assertions)]
-actions!(debug, [TestToast]);
-actions!(meliora, [HideSelf, HideOthers, ShowAll]);
-actions!(help, [Issues]);
-actions!(queue, [Undo]);
 
 pub fn register_actions(cx: &mut App) {
     debug!("registering actions");

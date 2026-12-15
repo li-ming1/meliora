@@ -14,6 +14,7 @@ pub use info_section::InfoSection;
 
 use crate::ui::storage::{DEFAULT_CONTROLS_LEFT_WIDTH, DEFAULT_CONTROLS_RIGHT_WIDTH};
 use crate::ui::{
+    actions::{Next, PlayPause, Previous, StopAfterCurrent},
     components::{
         context::context,
         drag_push_gate::DRAG_PUSH_INTERVAL,
@@ -28,7 +29,6 @@ use crate::ui::{
         transition::{HoverTransition, TransitionExt},
     },
     design::{ICON_MD, ICON_SM},
-    global_actions::{Next, PlayPause, Previous, StopAfterCurrent},
     models::{Models, POSITION_DISPLAY_QUANTUM_MS, PlaybackInfo},
     theme::Theme,
     util::{CachedTimeText, format_duration, seek_to_fraction, volume_toggle_target},

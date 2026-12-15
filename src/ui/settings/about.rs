@@ -6,8 +6,8 @@ use gpui::{
 use super::action_row;
 
 use crate::ui::{
+    actions::{About, Issues},
     components::section_header::section_header,
-    global_actions::{About, Issues},
     troubleshooting::{CopyTroubleshootingInfo, OpenLog},
 };
 

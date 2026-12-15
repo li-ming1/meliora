@@ -7,8 +7,8 @@ use gpui::*;
 use model::SearchModel;
 
 use super::{
+    actions::Search,
     components::modal::modal,
-    global_actions::Search,
     library::{NavigationHistory, ViewSwitchMessage},
     models::Models,
 };

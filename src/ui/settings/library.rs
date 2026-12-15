@@ -9,6 +9,7 @@ use gpui::{
 use tracing::warn;
 
 use crate::ui::{
+    actions::{ForceScan, ShuffleAll},
     components::{
         button::{ButtonIntent, ButtonStyle, button},
         callout::callout,
@@ -17,7 +18,6 @@ use crate::ui::{
         label::label,
         section_header::section_header,
     },
-    global_actions::{ForceScan, ShuffleAll},
     library::playlist_view::Import,
     theme::Theme,
 };

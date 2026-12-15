@@ -24,6 +24,7 @@ use gpui::{
 };
 
 use crate::ui::{
+    actions::CloseWindow,
     components::{
         icons::{ALERT_CIRCLE, icon},
         tooltip::build_tooltip,
@@ -34,7 +35,6 @@ use crate::ui::{
         mapping::{nudge_frequency, nudge_gain},
         spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
     },
-    global_actions::CloseWindow,
     models::PlaybackInfo,
     theme::Theme,
 };
