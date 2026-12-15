@@ -6,11 +6,9 @@
 //! 队列 Vec 与 `PlaybackSessionData` 必须同一次可见；**恒等守卫**（REG-4）——多选移动
 //! 在改动前按「每个位置最后落的是哪一条」投影比对，与真的重建再逐位比对等价
 //! （`move_items_identity_check_matches_an_actual_rebuild`），恒等则不校准位置、不写
-//! 会话、不推 undo。undo 与 session 去抖在子模块（`undo.rs`/`session.rs`，
-//! `use super::*` 白盒拆分）。
+//! 会话、不推 undo。`history` 持有撤销记录和容量策略，`undo` 回放逆操作，`session` 负责会话去抖。
 
 use std::{
-    collections::VecDeque,
     mem::take,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
@@ -31,28 +29,12 @@ use meliora_settings::playback::PlaybackSettings;
 #[cfg(feature = "online_sources")]
 use crate::queue::{OnlineIdentity, PersistedDisplay};
 
+mod history;
 mod session;
 mod undo;
 
-pub use self::undo::{UndoAction, UndoResult};
-
-const UNDO_STACK_CAPACITY: usize = 30;
-
-/// 持全量队列快照的动作（`UndoAction::Replaced`）的独立驻留上限：快照经
-/// `Arc` 共享零拷贝，但每条仍驻留一整份旧队列（10 万项可达数十 MB），
-/// 30 层满栈会威胁 500MB 内存硬上限（见 AGENTS.md）。撤销整队替换的可用
-/// 深度随之变浅属有意取舍；单项操作（Inserted/Moved）维持
-/// UNDO_STACK_CAPACITY 不变，Removed 另受 UNDO_REMOVED_ITEM_CAP 约束。
-const UNDO_SNAPSHOT_CAPACITY: usize = 6;
-
-/// 单条 `UndoAction::Removed`（dequeue_many 批删）携带的项数上限：undo
-/// 记录全量 (index, item) 实件，UNDO_STACK_CAPACITY 只限条数不限大小，
-/// 一次 5 万项的批删即单条数十 MB 驻留——内存硬上限唯一无界的驻留口子。
-/// 超限时不记录该动作并清空整个 undo 栈（该批删不可撤销）：LIFO 纪律下
-/// 旧动作不能叠在不可撤销的大删除之后被单独 undo（其逆操作基于删除前的
-/// 队列状态），整栈清空是唯一一致做法。批删不可撤销、撤销深度随之变浅
-/// 同属有意取舍；恰好等于上限仍正常记录。
-const UNDO_REMOVED_ITEM_CAP: usize = 1000;
+use self::history::UndoHistory;
+pub use self::history::{UndoAction, UndoResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reshuffled {
@@ -174,7 +156,7 @@ pub struct QueueManager {
     queue_next: usize,
     repeat: RepeatState,
     storage_tx: tokio::sync::watch::Sender<PlaybackSessionData>,
-    undo_stack: VecDeque<UndoAction>,
+    undo_stack: UndoHistory,
     /// 自上次发出会话快照后，队列内容有变化。
     session_dirty: bool,
     /// 自上次发送后播放状态（position/shuffle/repeat）有变化，正等待防抖后的
@@ -349,7 +331,7 @@ impl QueueManager {
             shuffle,
             queue_next: queue_position.map_or(0, |position| position + 1),
             storage_tx,
-            undo_stack: VecDeque::with_capacity(UNDO_STACK_CAPACITY),
+            undo_stack: UndoHistory::new(),
             session_playing: false,
             session_dirty: false,
             state_dirty: false,
@@ -746,7 +728,7 @@ impl QueueManager {
         drop(queue);
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Inserted {
+        self.undo_stack.push(UndoAction::Inserted {
             queue_range: (index, 1),
             original_queue_range,
             previous_queue_next,
@@ -782,7 +764,7 @@ impl QueueManager {
         drop(queue);
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Inserted {
+        self.undo_stack.push(UndoAction::Inserted {
             queue_range: (first_index, items_len),
             original_queue_range,
             previous_queue_next,
@@ -809,7 +791,7 @@ impl QueueManager {
 
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Inserted {
+        self.undo_stack.push(UndoAction::Inserted {
             queue_range: (insert_pos, 1),
             original_queue_range,
             previous_queue_next,
@@ -841,7 +823,7 @@ impl QueueManager {
 
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Inserted {
+        self.undo_stack.push(UndoAction::Inserted {
             queue_range: (insert_pos, items_len),
             original_queue_range,
             previous_queue_next,
@@ -1015,7 +997,7 @@ impl QueueManager {
 
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Removed {
+        self.undo_stack.push(UndoAction::Removed {
             queue_items: smallvec![(index, removed)],
             original_queue_items,
             previous_queue_next,
@@ -1178,7 +1160,7 @@ impl QueueManager {
 
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Removed {
+        self.undo_stack.push(UndoAction::Removed {
             queue_items: removed_queue_items,
             original_queue_items: removed_original_items,
             previous_queue_next,
@@ -1248,7 +1230,7 @@ impl QueueManager {
         drop(queue);
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Moved {
+        self.undo_stack.push(UndoAction::Moved {
             original: from,
             new: to,
             previous_queue_next,
@@ -1387,7 +1369,7 @@ impl QueueManager {
         drop(queue);
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::MovedMany {
+        self.undo_stack.push(UndoAction::MovedMany {
             indices,
             destination: insert_at,
             previous_queue_next,
@@ -1431,7 +1413,7 @@ impl QueueManager {
 
         drop(queue);
 
-        self.push_undo_action(UndoAction::Replaced {
+        self.undo_stack.push(UndoAction::Replaced {
             old_queue,
             old_original_queue,
             previous_queue_next,
@@ -1485,7 +1467,7 @@ impl QueueManager {
         drop(queue);
         self.persist_session_with_queue();
 
-        self.push_undo_action(UndoAction::Replaced {
+        self.undo_stack.push(UndoAction::Replaced {
             old_queue: queue_clone,
             old_original_queue,
             previous_queue_next,
@@ -1528,7 +1510,7 @@ impl QueueManager {
                 *queue = Arc::new(queue_vec);
                 drop(queue);
 
-                self.push_undo_action(UndoAction::Shuffled);
+                self.undo_stack.push(UndoAction::Shuffled);
 
                 ShuffleResult::Shuffled
             } else {
@@ -1565,7 +1547,7 @@ impl QueueManager {
 
                 drop(queue);
 
-                self.push_undo_action(UndoAction::Unshuffled {
+                self.undo_stack.push(UndoAction::Unshuffled {
                     shuffled_queue,
                     previous_queue_next,
                 });
