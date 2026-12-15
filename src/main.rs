@@ -17,7 +17,6 @@ use gpui::set_trace_enabled;
 // --tests 配置下就是一条未使用告警。
 #[cfg(not(test))]
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
 use meliora_core::media::{
@@ -311,7 +310,7 @@ fn atlas_probe_snapshot() -> [u64; 15] {
 /// /proc/self/exe 解析运行中 inode 的当前 dentry，镜像被更新交换改名后会
 /// 返回 `.old` 路径——见 spawn_replacement 的文档注释（第四轮 B4-1）。
 #[cfg(any(feature = "online", not(test)))]
-static SPAWN_EXE_SNAPSHOT: OnceLock<PathBuf> = OnceLock::new();
+static SPAWN_EXE_SNAPSHOT: OnceLock<std::path::PathBuf> = OnceLock::new();
 
 /// 用原始 CLI 参数启动一份当前可执行文件的新副本。spawn 失败时返回 `false`
 /// （调用方降级继续跑）。由内存硬上限阀门（立即以哨兵退出码退出）和更新器的
@@ -1352,12 +1351,16 @@ mod tests {
     fn member_i18n_keys_resolve_through_shared_source() {
         use cntp_i18n::{I18N_MANAGER, tr_load};
         I18N_MANAGER.load_source(tr_load!());
-        let resolved = meliora_core::kugou::import::render_import_default_name_for_i18n_guard();
-        assert_ne!(
-            resolved, "KUGOU_IMPORT_DEFAULT_NAME",
-            "member 键被词条源挡掉（裸键名回退）：#crate 上下文丢失或过滤器回归"
-        );
-        assert!(!resolved.is_empty());
+        // 默认构建也要走一次真实的 member 翻译和插值，裸键名里不会有歌单名。
+        let toast = meliora_ui_core::library_access::playlist_name_taken_toast("i18n-probe");
+        assert!(toast.message.to_string().contains("i18n-probe"));
+
+        #[cfg(feature = "kugou")]
+        {
+            let resolved = meliora_core::kugou::import::render_import_default_name_for_i18n_guard();
+            assert_ne!(resolved, "KUGOU_IMPORT_DEFAULT_NAME");
+            assert!(!resolved.is_empty());
+        }
     }
 
     /// 阀门核心语义：单次越线不重启（突发峰值自回落），连续

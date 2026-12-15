@@ -141,6 +141,11 @@ jobs:
       - name: cargo check (default)
         run: cargo check --locked --target ${{ matrix.target }}
 
+      # 默认面也要编译 bin 的 #[cfg(test)]，防止测试引用只在 kugou 下存在的模块。
+      - name: cargo check (default tests)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo check --locked --target ${{ matrix.target }} --tests
+
       # online_sources 单开（不带 kugou）：`cfg(feature = "online_sources") && !kugou`
       # 分支只在这个面里存在（2026-12-03 实测它编不过，而 CI 当时全绿——
       # RefreshContext 的私有门控字段打穿了 meliora-playback 的 struct literal）。
