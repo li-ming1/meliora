@@ -12,7 +12,7 @@ use album_view::AlbumView;
 use artist_detail_view::ArtistDetailView;
 use artist_view::ArtistView;
 use cntp_i18n::tr;
-use files_view::FilesView;
+use files_view::list::FilesView;
 use gpui::{prelude::FluentBuilder, *};
 use release_view::ReleaseView;
 use tracing::debug;
@@ -286,11 +286,9 @@ impl Library {
                 Some(v.read(cx).get_scroll_offset(cx)),
             ),
             LibraryView::Files(v) => {
-                scroll_state.files_expanded = v.read(cx).expanded_paths();
-                (
-                    ViewSwitchMessage::Files,
-                    Some(v.read(cx).get_scroll_offset()),
-                )
+                let (expanded, offset) = v.read(cx).scroll_state(cx);
+                scroll_state.files_expanded = expanded;
+                (ViewSwitchMessage::Files, Some(offset))
             }
             // 详情页从视图自身取 id 组键——离开时拿到的就是它
             LibraryView::Release(v) => (

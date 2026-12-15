@@ -1,4 +1,4 @@
-//! 文件浏览的单行：行高固定（`ROW_HEIGHT` = 32）、选中态由 `FilesView` 拥有（行只读不写），
+//! 文件浏览的单行：行高固定（`ROW_HEIGHT` = 32）、选中态由 `FileBrowser` 拥有（行只读不写），
 //! 批量操作（入队/加入歌单等，`BatchAction`）只在行右键菜单里出现。
 //!
 //! 行本身也实现 `HasLikedState`（与表格行一致），点赞图标不另开一套状态。`path_hash` 只用来
@@ -36,7 +36,7 @@ use crate::ui::{
             play_items_now, queue_items,
         },
         files_view::{
-            BatchItems, FilesView, FlatRow, TrackRef, file_context_menu::FileContextMenu,
+            BatchItems, FileBrowser, FlatRow, TrackRef, file_context_menu::FileContextMenu,
         },
     },
     library_access::LibraryAccess,
@@ -54,11 +54,10 @@ pub const ROW_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 14.0;
 const ART_SIZE: f32 = 20.0;
 
-pub struct FileRowItem {
+pub(super) struct FileRowItem {
     flat_row: FlatRow,
-    /// 刻意用弱引用：FilesView 持有全部行实体，行再强持有 view 会成环，
-    /// 把整棵视图树钉在导航历史里无法释放。
-    files_view: WeakEntity<FilesView>,
+    /// 列表持有浏览会话，行缓存中的条目不延长它的生命周期。
+    files_view: WeakEntity<FileBrowser>,
     is_liked: Option<i64>,
     /// 行右键菜单的稳定元素 id 哈希；路径在一行视图的生命周期内永不变化。
     path_hash: usize,
@@ -73,7 +72,11 @@ fn path_hash(path: &Path) -> usize {
 }
 
 impl FileRowItem {
-    pub fn new(cx: &mut App, flat_row: FlatRow, files_view: Entity<FilesView>) -> Entity<Self> {
+    pub(super) fn new(
+        cx: &mut App,
+        flat_row: FlatRow,
+        files_view: Entity<FileBrowser>,
+    ) -> Entity<Self> {
         cx.new(|cx| {
             cx.observe(&files_view, |_, _, cx| cx.notify()).detach();
             let files_view = files_view.downgrade();
@@ -298,7 +301,7 @@ impl Render for FileRowItem {
             track: track_ref,
         } = self.flat_row.clone();
 
-        // 行只在 FilesView 存活期间被渲染；upgrade 失败 = 视图正在释放，
+        // 行只在 FileBrowser 存活期间被渲染；upgrade 失败 = 视图正在释放，
         // 渲染一个无选中态的朴素行即可。
         let Some(files_view) = self.files_view.upgrade() else {
             return div().into_any_element();

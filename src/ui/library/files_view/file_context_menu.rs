@@ -18,7 +18,7 @@ use crate::ui::{
 };
 use meliora_playback::queue::QueueItemData;
 
-use super::FilesView;
+use super::FileBrowser;
 
 /// 文件项的菜单动作：把文件作为一个无 id 的队列项入队（只有路径，背后没有 DB 行），
 /// 并对它执行 `op`——播放 / 下一首播放 / 加入队列这三项的共享主体。
@@ -32,33 +32,33 @@ fn file_menu_action(
     }
 }
 
-/// 文件夹项的菜单动作：对 `path` 执行一次 `FilesView` 的文件夹操作。
+/// 文件夹项的菜单动作：对 `path` 执行一次 `FileBrowser` 的文件夹操作。
 fn folder_menu_action(
     path: Arc<Path>,
-    files_view: Entity<FilesView>,
-    op: fn(&mut FilesView, PathBuf, &mut Context<FilesView>),
+    files_view: Entity<FileBrowser>,
+    op: fn(&mut FileBrowser, PathBuf, &mut Context<FileBrowser>),
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     move |_, _, cx| files_view.update(cx, |view, cx| op(view, path.to_path_buf(), cx))
 }
 
 #[derive(IntoElement)]
-pub struct FileContextMenu {
+pub(super) struct FileContextMenu {
     // 与催生本菜单的那一行 Arc 共享：clone 菜单构建自的那个 PathBuf，
     // 会让每一行的每次渲染都多一次分配。
     path: Arc<Path>,
     is_dir: bool,
     is_audio: bool,
     is_available: bool,
-    files_view: Entity<FilesView>,
+    files_view: Entity<FileBrowser>,
 }
 
 impl FileContextMenu {
-    pub fn new(
+    pub(super) fn new(
         path: Arc<Path>,
         is_dir: bool,
         is_audio: bool,
         is_available: bool,
-        files_view: Entity<FilesView>,
+        files_view: Entity<FileBrowser>,
     ) -> Self {
         Self {
             path,
@@ -119,7 +119,7 @@ impl RenderOnce for FileContextMenu {
                     folder_menu_action(
                         path.clone(),
                         files_view.clone(),
-                        FilesView::play_folder_recursive,
+                        FileBrowser::play_folder_recursive,
                     ),
                 ))
                 .item(menu_item(
@@ -129,7 +129,7 @@ impl RenderOnce for FileContextMenu {
                     folder_menu_action(
                         path.clone(),
                         files_view.clone(),
-                        FilesView::queue_folder_recursive,
+                        FileBrowser::queue_folder_recursive,
                     ),
                 ))
                 .item(menu_separator())
@@ -137,7 +137,7 @@ impl RenderOnce for FileContextMenu {
                     "folder_refresh",
                     Some(REFRESH),
                     tr!("REFRESH_FOLDER", "Refresh"),
-                    folder_menu_action(path.clone(), files_view.clone(), FilesView::refresh_dir),
+                    folder_menu_action(path.clone(), files_view.clone(), FileBrowser::refresh_dir),
                 ))
                 .item(menu_separator())
             })

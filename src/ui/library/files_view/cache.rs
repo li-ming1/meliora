@@ -5,7 +5,7 @@ use smallvec::SmallVec;
 
 const MAX_CACHED_NODES: usize = 1000;
 
-impl super::FilesView {
+impl super::FileBrowser {
     pub(super) fn touch_lru(&mut self, path: PathBuf) {
         self.loaded_dirs.retain(|p| p != &path);
         self.loaded_dirs.push_back(path);

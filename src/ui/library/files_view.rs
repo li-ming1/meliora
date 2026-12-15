@@ -1,13 +1,13 @@
-//! 文件浏览视图：按“扫描根目录 + 子目录”层级浏览磁盘上的媒体文件，选中后可播放/入队。
+//! 文件浏览状态：按“扫描根目录 + 子目录”层级浏览磁盘上的媒体文件，选中后可播放/入队。
 //!
-//! 列表走 `UniformListScrollHandle` 虚拟化（`set_scroll_top` 是唯一恢复滚动的入口）；选择模型
+//! `list` 负责虚拟化（`set_scroll_top` 是唯一恢复滚动的入口）；选择模型
 //! 在本实体（`toggle` / `toggle_selection` / `select_range` / `selection_contains`，多选批由
 //! `selected_batch_items` 统一导出）——不要在行组件里各自算选区。目录内容由 `loader` 异步拉，
 //! `cache` 按目录缓存条目；先改缓存失效语义再改渲染。
-use crate::ui::design::SPACE_XS;
 mod cache;
-pub mod file_context_menu;
-pub mod file_row;
+mod file_context_menu;
+mod file_row;
+pub(super) mod list;
 mod loader;
 mod model;
 mod tree;
@@ -23,31 +23,20 @@ use gpui::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use cntp_i18n::tr;
 use meliora_library::Pool;
 
-use crate::ui::{
-    availability::{BATCH_ACTION_TICKET, available_paths},
-    components::{
-        icons::{MINIMIZE, REFRESH},
-        nav_button::nav_button,
-        tooltip::build_tooltip,
-    },
-    library::view_header::view_header,
-    util::{create_or_retrieve_view, prune_views},
-};
+use crate::ui::availability::{BATCH_ACTION_TICKET, available_paths};
 use meliora_playback::interface::PlaybackInterface;
 use meliora_settings::SettingsGlobal;
 
-use file_row::{FileRowItem, ROW_HEIGHT};
 use loader::{collect_audio_recursive, load_dir_entries, queue_items_from_entries};
-pub use model::{FlatRow, RawEntry, TrackRef};
+use model::{FlatRow, RawEntry, TrackRef};
 use tree::{ChildState, FileNode, FileTree, collect_expanded_paths};
 
 /// 每个选中行的批量右键菜单都要消费的多元选载荷。用 Rc 共享，所以每个选中行的 render
 /// 只 clone 一个引用计数，而不是重建（或深拷贝）整批数据。
 type BatchItems = (Rc<Vec<(Arc<Path>, Option<TrackRef>)>>, Rc<Vec<i64>>);
-/// 同一选区的持有所有权的 `Vec` 形态，即 [`FilesView::selected_batch_items`]
+/// 同一选区的持有所有权的 `Vec` 形态，即 [`FileBrowser::selected_batch_items`]
 /// 为菜单快照返回的类型。
 type SelectedBatch = (Vec<(Arc<Path>, Option<TrackRef>)>, Vec<i64>);
 
@@ -72,34 +61,31 @@ fn set_scroll_top(handle: &UniformListScrollHandle, top: f32) {
     });
 }
 
-// 这一整套刻意别扭：它在内存占用与体验之间做权衡。可以简化，但那样离开这个标签页之后
-// 就要占用更多内存。
-pub struct FilesView {
+/// 当前浏览会话。行、菜单和列表都通过这个实体读写同一棵目录树和选区。
+struct FileBrowser {
     tree: FileTree,
     flat: Arc<Vec<FlatRow>>,
     /// 在途目录加载：路径 → 加载令牌。令牌让「刷新后旧任务迟到落地」被丢弃
     /// ——只用集合判断的话，刷新清空集合、新展开又把同路径插回，旧任务落地时
     /// 仍能通过 contains，装上刷新前的条目并清掉新任务的标记。
     pending: FxHashMap<PathBuf, u64>,
-    /// [`FilesView::pending`] 的单调令牌源。
+    /// [`FileBrowser::pending`] 的单调令牌源。
     load_token: u64,
     selected: FxHashSet<PathBuf>,
     anchor: Option<PathBuf>,
     scroll_handle: UniformListScrollHandle,
-    row_views: Entity<FxHashMap<usize, Entity<FileRowItem>>>,
-    render_counter: Entity<usize>,
     loaded_dirs: VecDeque<PathBuf>,
     dir_child_counts: FxHashMap<PathBuf, usize>,
     cached_node_count: usize,
     restore_expanded: FxHashSet<PathBuf>,
     pending_scroll: Option<f32>,
-    /// 每次 `FilesView::render` 只重算一次（不是每个选中行一次），
+    /// 每次准备列表只重算一次，行组件共享这份选区快照，
     /// 选中不足两行时为 `None`。
     selected_batch: Option<BatchItems>,
 }
 
-impl FilesView {
-    pub fn new(
+impl FileBrowser {
+    fn new(
         cx: &mut App,
         restore_expanded: Vec<PathBuf>,
         initial_scroll: Option<f32>,
@@ -122,7 +108,7 @@ impl FilesView {
                 initial_scroll
             };
 
-            FilesView {
+            FileBrowser {
                 tree,
                 flat,
                 pending: FxHashMap::default(),
@@ -130,8 +116,6 @@ impl FilesView {
                 selected: FxHashSet::default(),
                 anchor: None,
                 scroll_handle,
-                row_views: cx.new(|_| FxHashMap::default()),
-                render_counter: cx.new(|_| 0_usize),
                 loaded_dirs: VecDeque::new(),
                 dir_child_counts: FxHashMap::default(),
                 cached_node_count: 0,
@@ -142,7 +126,7 @@ impl FilesView {
         })
     }
 
-    pub fn toggle(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn toggle(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(node) = self.tree.find_node_mut(&path) else {
             return;
         };
@@ -162,7 +146,7 @@ impl FilesView {
         }
     }
 
-    pub fn select(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn select(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.selected.len() == 1 && self.selected.contains(&path) {
             return;
         }
@@ -172,7 +156,7 @@ impl FilesView {
         cx.notify();
     }
 
-    pub fn toggle_selection(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn toggle_selection(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.selected.remove(&path) {
             if self.anchor.as_ref() == Some(&path) {
                 // 锚点被移除时选“离它最近的仍在选中集里的行”；
@@ -198,7 +182,7 @@ impl FilesView {
         cx.notify();
     }
 
-    pub fn select_range(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn select_range(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(target_idx) = self
             .flat
             .iter()
@@ -224,17 +208,17 @@ impl FilesView {
         cx.notify();
     }
 
-    pub fn selection_contains(&self, path: &Path) -> bool {
+    fn selection_contains(&self, path: &Path) -> bool {
         self.selected.contains(path)
     }
 
-    pub fn is_multi(&self) -> bool {
+    fn is_multi(&self) -> bool {
         self.selected.len() > 1
     }
 
     /// 当前多元选的 `(含 track refs 的音频文件, 曲目 ids)` 快照，
     /// 供批量加入歌单菜单使用。
-    pub fn selected_batch_items(&self) -> SelectedBatch {
+    fn selected_batch_items(&self) -> SelectedBatch {
         let mut audio_items = Vec::with_capacity(self.selected.len());
         let mut track_ids = Vec::with_capacity(self.selected.len());
 
@@ -254,7 +238,7 @@ impl FilesView {
         (audio_items, track_ids)
     }
 
-    pub fn play_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn play_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(parent) = path.parent() else {
             return;
         };
@@ -317,11 +301,11 @@ impl FilesView {
         .detach();
     }
 
-    pub fn play_folder_recursive(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn play_folder_recursive(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         Self::collect_folder_then(path, true, cx);
     }
 
-    pub fn queue_folder_recursive(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn queue_folder_recursive(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         Self::collect_folder_then(path, false, cx);
     }
 
@@ -354,13 +338,13 @@ impl FilesView {
         .detach();
     }
 
-    pub fn collapse_all(&mut self, cx: &mut Context<Self>) {
+    fn collapse_all(&mut self, cx: &mut Context<Self>) {
         self.tree.collapse_all();
         self.evict_lru();
         self.rebuild_flat(cx);
     }
 
-    pub fn refresh_all(&mut self, cx: &mut Context<Self>) {
+    fn refresh_all(&mut self, cx: &mut Context<Self>) {
         let root_paths = configured_root_paths(cx);
 
         self.tree = FileTree::new(root_paths);
@@ -373,7 +357,7 @@ impl FilesView {
         self.rebuild_flat(cx);
     }
 
-    pub fn refresh_dir(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn refresh_dir(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if let Some(node) = self.tree.find_node(&path)
             && matches!(node.children, ChildState::Loading)
         {
@@ -383,12 +367,12 @@ impl FilesView {
         self.start_loading(path, cx);
     }
 
-    pub fn get_scroll_offset(&self) -> f32 {
+    fn get_scroll_offset(&self) -> f32 {
         let offset = self.scroll_handle.0.borrow().base_handle.offset();
         (-offset.y).into()
     }
 
-    pub fn expanded_paths(&self) -> Vec<PathBuf> {
+    fn expanded_paths(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         for root in &self.tree.roots {
             collect_expanded_paths(root, &mut out);
@@ -417,7 +401,7 @@ impl FilesView {
 
         cx.spawn(async move |this, cx| {
             let entries = handle.await.unwrap_or_default();
-            this.update(cx, |view: &mut FilesView, cx| {
+            this.update(cx, |view: &mut FileBrowser, cx| {
                 if view.pending.get(&path) == Some(&token) {
                     view.install_entries(path, entries, cx);
                 }
@@ -505,13 +489,7 @@ impl FilesView {
             }
         }
 
-        self.clear_view_cache(cx);
         cx.notify();
-    }
-
-    fn clear_view_cache(&mut self, cx: &mut Context<Self>) {
-        self.row_views.update(cx, |m, _| m.clear());
-        self.render_counter.update(cx, |c, _| *c = 0);
     }
 
     fn process_restore(&mut self, cx: &mut Context<Self>) {
@@ -533,10 +511,8 @@ impl FilesView {
         }
         self.finish_restore_if_done();
     }
-}
 
-impl Render for FilesView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn prepare_rows(&mut self, cx: &mut Context<Self>) -> Arc<Vec<FlatRow>> {
         self.process_restore(cx);
 
         // 多元选批量每帧只构造一次；之后每个选中行的右键菜单都读这份共享快照，
@@ -548,79 +524,6 @@ impl Render for FilesView {
             None
         };
 
-        let flat = self.flat.clone();
-        let row_views = self.row_views.clone();
-        let render_counter = self.render_counter.clone();
-        let scroll_handle = self.scroll_handle.clone();
-        let self_entity = cx.entity();
-
-        let collapse_entity = cx.entity();
-        let refresh_entity = cx.entity();
-
-        let header = view_header(tr!("FILES")).right(
-            div()
-                .flex()
-                .items_center()
-                .gap(SPACE_XS)
-                .child(
-                    nav_button("files-collapse-all", MINIMIZE)
-                        .tooltip(build_tooltip(tr!("FILES_COLLAPSE_ALL", "Collapse all")))
-                        .on_click(move |_, _, cx| {
-                            collapse_entity.update(cx, |view, cx| view.collapse_all(cx));
-                        }),
-                )
-                .child(
-                    nav_button("files-refresh", REFRESH)
-                        .tooltip(build_tooltip(tr!("FILES_REFRESH", "Refresh")))
-                        .on_click(move |_, _, cx| {
-                            refresh_entity.update(cx, |view, cx| view.refresh_all(cx));
-                        }),
-                ),
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .h_full()
-            .w_full()
-            .child(header)
-            .child(
-                uniform_list(
-                    "files-view",
-                    flat.len(),
-                    move |range: std::ops::Range<usize>, _window, cx| {
-                        // 每次窗口重建只做一次 prune（与 `ui/components/table.rs` 的
-                        // `render` 同一修法）：逐行
-                        // 调用是 O(可见行数×缓存键数) 的键迭代，且每次调用各自分配
-                        // `to_remove` Vec。`0..1` 是 uniform_list 的模板测量渲染，
-                        // 不是可见窗口；按它 prune 只会把 center 钉在 0。
-                        if range.start != 0 || range.end != 1 {
-                            let center = range.start + (range.end - range.start) / 2;
-                            prune_views(&row_views, &render_counter, center, cx);
-                        }
-
-                        range
-                            .map(|idx| {
-                                let row = flat[idx].clone();
-                                let fv = self_entity.clone();
-
-                                div()
-                                    .h(px(ROW_HEIGHT))
-                                    .w_full()
-                                    .child(create_or_retrieve_view(
-                                        &row_views,
-                                        idx,
-                                        move |cx| FileRowItem::new(cx, row, fv),
-                                        cx,
-                                    ))
-                                    .into_any_element()
-                            })
-                            .collect()
-                    },
-                )
-                .h_full()
-                .w_full()
-                .track_scroll(&scroll_handle),
-            )
+        self.flat.clone()
     }
 }
