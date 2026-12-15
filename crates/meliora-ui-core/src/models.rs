@@ -38,7 +38,10 @@ use meliora_library::{
     scan::ScanEvent,
     types::{Album, Track},
 };
-use meliora_playback::{events::RepeatState, queue::QueueItemData, thread::PlaybackState};
+use meliora_playback::{
+    events::{PlaybackState, RepeatState},
+    queue::QueueItemData,
+};
 use meliora_settings::{SettingsGlobal, interface::StartupLibraryView};
 
 // SettingsHealth 已搬到 settings 层（它描述的是 settings.json 的状态）；

@@ -44,7 +44,7 @@ use meliora_library::{
     db::{self, LikedTrackSortMethod},
     types::{Album, DBString, Track},
 };
-use meliora_playback::thread::PlaybackState;
+use meliora_playback::events::PlaybackState;
 
 use crate::ui::design::{ICON_MD, SPACE_MD, SPACE_SM};
 use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};

@@ -212,28 +212,22 @@ impl QueueManager {
         }
     }
 
-    fn item_is_playable(item: &QueueItemData) -> bool {
-        // 复用共享的 path_playable 助手，让远程 HTTP(S) 流（酷狗）也可播，
-        // 而不只认已存在的本地文件
-        super::path_playable(item.get_path())
-    }
-
     fn first_playable_index_in(queue: &[QueueItemData]) -> Option<usize> {
-        queue.iter().position(Self::item_is_playable)
+        queue.iter().position(QueueItemData::is_playable)
     }
 
     fn last_playable_index(queue: &[QueueItemData]) -> Option<usize> {
-        queue.iter().rposition(Self::item_is_playable)
+        queue.iter().rposition(QueueItemData::is_playable)
     }
 
     fn next_playable_from(queue: &[QueueItemData], start: usize) -> Option<usize> {
-        (start..queue.len()).find(|idx| Self::item_is_playable(&queue[*idx]))
+        (start..queue.len()).find(|idx| queue[*idx].is_playable())
     }
 
     fn prev_playable_before(queue: &[QueueItemData], end_exclusive: usize) -> Option<usize> {
         (0..end_exclusive)
             .rev()
-            .find(|idx| Self::item_is_playable(&queue[*idx]))
+            .find(|idx| queue[*idx].is_playable())
     }
 
     /// 单曲循环模式下光标所在曲目重播而不前进，返回光标槽位下标。非单曲循环、
@@ -248,7 +242,7 @@ impl QueueManager {
         }
         let index = queue_next.saturating_sub(1);
         let current = queue.get(index)?;
-        Self::item_is_playable(current).then_some(index)
+        current.is_playable().then_some(index)
     }
 
     /// 一次导航步进是否重排了队列（随机播放开启时的列表循环回绕）。
@@ -705,7 +699,7 @@ impl QueueManager {
     pub fn jump(&mut self, index: usize) -> JumpResult {
         let queue = self.queue.read_recovered();
 
-        if index < queue.len() && Self::item_is_playable(&queue[index]) {
+        if index < queue.len() && queue[index].is_playable() {
             let path = queue[index].get_path().clone();
             drop(queue);
             self.queue_next = index + 1;
@@ -1410,7 +1404,7 @@ impl QueueManager {
 
         // 洗牌与首个可播项扫描只依赖传入的 items，不读任何被锁保护的队列
         // 状态，全部挪到锁外：这把写锁被 UI 队列面板/歌词面板每帧读取，
-        // 整队 clone + Fisher-Yates（外加逐项 path_playable 的存在性扫描）
+        // 整队 clone + Fisher-Yates（外加逐项 is_playable 的存在性扫描）
         // 留在临界区会在大库上冻住渲染一帧以上。items 仍按值消费且只
         // clone 一次（洗牌件入队列、原件入 original_queue）。
         let (new_queue, new_original_queue) = if previous_shuffle {
@@ -1744,7 +1738,7 @@ mod tests {
         }
     }
 
-    /// 变形测试的条目。`path` 是否真实存在决定它可不可播（`path_playable` 对本地路径查
+    /// 变形测试的条目。`path` 是否真实存在决定它可不可播（`is_playable` 对本地路径查
     /// 存在性），好让「移除当前曲目后找下一可播项」的两个分支都被走到；条目之间靠
     /// `db_id` 区分，路径可以相同。
     fn prop_item(id: i64, path: &Path) -> QueueItemData {
@@ -2157,7 +2151,7 @@ mod tests {
         }
     }
 
-    /// 在线条目夹具：路径用 http 流 URL（path_playable 对 http(s) 免存在检查，
+    /// 在线条目夹具：路径用 http 流 URL（is_playable 对 http(s) 免存在检查，
     /// 本地路径夹具在 Windows 上不可播会让 jump 断言翻车），刷新后的 URL 也用
     /// http 形态贴近真实写回。
     #[cfg(feature = "online_sources")]
@@ -2577,7 +2571,7 @@ mod tests {
         assert!(!matches!(manager.undo_last_action(), UndoResult::None));
     }
 
-    /// 路径确实存在于磁盘上的队列项：`item_is_playable`（本地文件走
+    /// 路径确实存在于磁盘上的队列项：`is_playable`（本地文件走
     /// `path.exists()` 判定）因此认它们，`next_playable_from` 也能推进到它们上面。
     fn playable_items(dir: &TestDir, ids: &[i64]) -> Vec<QueueItemData> {
         ids.iter()

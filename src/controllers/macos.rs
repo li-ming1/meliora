@@ -18,10 +18,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tracing::{debug, error};
 
 use meliora_core::media::metadata::Metadata;
-use meliora_playback::{
-    events::{PlaybackCommand, RepeatState},
-    thread::PlaybackState,
-};
+use meliora_playback::events::{PlaybackCommand, PlaybackState, RepeatState};
 
 use super::PlaybackController;
 

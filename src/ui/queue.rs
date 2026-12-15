@@ -33,7 +33,7 @@ use cntp_i18n::{tr, trn};
 use gpui::*;
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::toasts::{Toast, emit_toast};
-use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, interface::PlaybackInterface, queue::QueueItemData};
 use meliora_settings::SettingsGlobal;
 use prelude::FluentBuilder;
 use rustc_hash::{FxHashMap, FxHashSet};

@@ -49,7 +49,7 @@ use meliora_library::{
         Track,
     },
 };
-use meliora_playback::thread::PlaybackState;
+use meliora_playback::events::PlaybackState;
 
 const RELEASE_SCROLL_ANIMATION_DURATION: Duration = Duration::from_millis(250);
 

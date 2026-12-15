@@ -3,8 +3,16 @@ use serde::{Deserialize, Serialize};
 use meliora_core::media::metadata::Metadata;
 use meliora_settings::{equalizer::EqualizerSettings, playback::PlaybackSettings};
 
-use super::{queue::QueueItemData, thread::PlaybackState};
+use crate::queue::QueueItemData;
 use std::{path::PathBuf, sync::Arc};
+
+/// 通过 PlaybackEvent::StateChanged 对外发布的播放状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaybackState {
+    Stopped,
+    Playing,
+    Paused,
+}
 
 #[derive(Debug, Clone, PartialEq, Copy, Serialize, Deserialize)]
 pub enum RepeatState {

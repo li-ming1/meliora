@@ -281,6 +281,15 @@ impl QueueItemData {
             .store(secs.unwrap_or(UNKNOWN_DURATION), Ordering::Relaxed);
     }
 
+    /// 在线流交给媒体层打开。本地条目每次按当前路径检查，跳过已经移走的文件。
+    pub(crate) fn is_playable(&self) -> bool {
+        #[cfg(feature = "online_sources")]
+        if meliora_core::media::is_http_path(&self.path) {
+            return true;
+        }
+        self.path.exists()
+    }
+
     /// 返回队列条目的文件路径。
     pub fn get_path(&self) -> &PathBuf {
         &self.path

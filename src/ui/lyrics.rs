@@ -25,7 +25,7 @@ use crate::ui::{
     util::{extract_accent, reduced_motion_enabled},
 };
 use meliora_core::sync::RecoveredRwLock;
-use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
 // 取色的在线分支（resolve_accent）读旁表 cover_url；offline 构建无该分支。
 #[cfg(feature = "online_sources")]
 use crate::ui::queue_metadata;

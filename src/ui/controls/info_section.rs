@@ -33,7 +33,7 @@ use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
 use meliora_core::sync::RecoveredRwLock;
 use meliora_library::types::Track;
-use meliora_playback::{queue::QueueItemUIData, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, queue::QueueItemUIData};
 use std::{path::PathBuf, rc::Rc};
 
 use super::observe_notify;

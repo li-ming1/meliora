@@ -75,7 +75,7 @@ use crate::ui::{
 };
 use meliora_core::duration::format as format_clock;
 use meliora_core::sync::RecoveredRwLock;
-use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
 
 /// 圆盘标签封面的解码尺寸——小图，走渲染缓存。
 const LABEL_THUMB_PX: u32 = 512;

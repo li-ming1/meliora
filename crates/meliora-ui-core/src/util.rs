@@ -9,7 +9,7 @@ use crate::{
     components::icons::{VOLUME, VOLUME_OFF},
     models::PlaybackInfo,
 };
-use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
 use meliora_settings::SettingsGlobal;
 
 /// 读取 `interface.reduced_motion`——动画降级的统一入口。

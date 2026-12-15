@@ -35,7 +35,7 @@ use crate::ui::{
 };
 use meliora_core::kugou;
 use meliora_core::online_sources::kugou::same_kugou_track;
-use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
 
 const TRACKS_PER_PAGE: i64 = 30;
 

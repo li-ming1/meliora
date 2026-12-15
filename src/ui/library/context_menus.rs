@@ -23,9 +23,9 @@ use meliora_library::{
     types::{Album, Track},
 };
 use meliora_playback::{
+    events::PlaybackState,
     interface::{PlaybackInterface, replace_queue},
     queue::QueueItemData,
-    thread::PlaybackState,
 };
 
 #[derive(Clone, Copy)]

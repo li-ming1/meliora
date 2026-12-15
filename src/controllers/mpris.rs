@@ -21,10 +21,7 @@ use zbus::fdo;
 
 use crate::controllers::PlaybackController;
 use meliora_core::media::metadata::Metadata;
-use meliora_playback::{
-    events::{PlaybackCommand, RepeatState},
-    thread::PlaybackState,
-};
+use meliora_playback::events::{PlaybackCommand, PlaybackState, RepeatState};
 
 pub struct MprisControllerData {
     last_mdata: Option<Metadata>,

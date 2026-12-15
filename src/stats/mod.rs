@@ -11,7 +11,7 @@ use std::{
 
 use gpui::{AsyncApp, Entity, Global};
 use meliora_core::sync::{RecoveredCondvar, RecoveredMutex};
-use meliora_playback::thread::PlaybackState;
+use meliora_playback::events::PlaybackState;
 use tracing::warn;
 
 use crate::ui::models::Queue;

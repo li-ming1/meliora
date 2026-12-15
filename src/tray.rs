@@ -40,7 +40,7 @@ use gpui::{AnyWindowHandle, App, Entity, Window};
 
 use crate::ui::models::{CurrentTrack, Models, PlaybackInfo};
 use meliora_core::media::metadata::Metadata;
-use meliora_playback::{interface::PlaybackInterface, thread::PlaybackState};
+use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
 use meliora_settings::SettingsGlobal;
 
 /// 平台壳（图标/菜单/tooltip）事件 → 应用侧命令。

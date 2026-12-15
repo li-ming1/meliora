@@ -35,7 +35,10 @@ use crate::ui::{
 };
 use cntp_i18n::tr;
 use gpui::{InteractiveElement, prelude::FluentBuilder, *};
-use meliora_playback::{events::RepeatState, interface::PlaybackInterface, thread::PlaybackState};
+use meliora_playback::{
+    events::{PlaybackState, RepeatState},
+    interface::PlaybackInterface,
+};
 use meliora_settings::SettingsGlobal;
 
 use self::replaygain::ReplayGainButton;

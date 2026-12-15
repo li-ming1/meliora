@@ -86,23 +86,8 @@ const PREPARE_LEAD_MS: u64 = 15_000;
 /// 兼顾防抖（快速连跳时不触发无谓预取）与任意时刻切歌的瞬时响应。
 const STABLE_PREPARE_DELAY_MS: u64 = 3_000;
 
-/// 队列条目的路径是否指向可播放的东西：仍存在的本地文件，或（启用酷狗 feature 时）
-/// 一个 HTTP(S) 流 URL。
-fn path_playable(path: &Path) -> bool {
-    #[cfg(feature = "online_sources")]
-    if meliora_core::media::is_http_path(path) {
-        return true;
-    }
-
-    path.exists()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaybackState {
-    Stopped,
-    Playing,
-    Paused,
-}
+// 保留已公开的 thread::PlaybackState 路径，事件契约只定义一次。
+pub use crate::events::PlaybackState;
 
 impl From<EngineState> for PlaybackState {
     fn from(state: EngineState) -> Self {
@@ -1050,7 +1035,7 @@ impl PlaybackThread {
     /// 若当前没在播任何东西，就打开并开始播放刚插入到 `first_index` 的那个条目。
     /// 不可播的路径会被跳过；无论如何调用方随后那条 QueueUpdated 仍会播报队列变更。
     fn start_playing_inserted_if_stopped(&mut self, item: &QueueItemData, first_index: usize) {
-        if self.state() != PlaybackState::Stopped || !path_playable(item.get_path()) {
+        if self.state() != PlaybackState::Stopped || !item.is_playable() {
             return;
         }
         let path = item.get_path();
@@ -1115,7 +1100,7 @@ impl PlaybackThread {
                 items
                     .iter()
                     .enumerate()
-                    .find(|(_, item)| path_playable(item.get_path()))
+                    .find(|(_, item)| item.is_playable())
                     .map(|(idx, item)| (idx, item.clone()))
             })
             .flatten();
@@ -1167,7 +1152,7 @@ impl PlaybackThread {
         let first = items
             .iter()
             .enumerate()
-            .find(|(_, item)| path_playable(item.get_path()))
+            .find(|(_, item)| item.is_playable())
             .map(|(idx, item)| (idx, item.clone()));
 
         let first_index = self.queue.queue_items(items);
@@ -1382,7 +1367,7 @@ impl PlaybackThread {
                 items
                     .iter()
                     .enumerate()
-                    .find(|(_, item)| path_playable(item.get_path()))
+                    .find(|(_, item)| item.is_playable())
                     .map(|(idx, item)| (idx, item.clone()))
             })
             .flatten();
@@ -1961,7 +1946,7 @@ mod tests {
     /// （实测常规节奏是 ≈2.4 s 静音 + 一整轮欠载）。成功打开必须把连续失败记账清零。
     ///
     /// 用坏字节覆盖而不是删除文件：`QueueManager::jump` 先过路径可播性门
-    /// （`path_playable` → `exists`），删掉的文件根本走不到 `open_or_log`；
+    /// （`QueueItemData::is_playable` → `exists`），删掉的文件根本走不到 `open_or_log`；
     /// 真实世界里的打开失败是「文件在但读不出媒体」或在线流。
     #[test]
     fn open_failure_primes_the_skip_watchdog() {
