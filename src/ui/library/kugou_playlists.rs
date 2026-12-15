@@ -2,7 +2,8 @@
 //! （共享行会忽略双击的第二次点击，故双击不会把「取链接 + 打开」跑两遍）。
 //! 受 `kugou` cargo feature 门控。
 
-use std::sync::{Arc, LazyLock, Mutex};
+use crate::ui::kugou::account::{CACHED_PLAYLISTS, KugouAccountEpoch};
+use std::sync::Arc;
 
 use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::online_track_row::{error_line, muted_line};
@@ -31,10 +32,7 @@ use crate::ui::{
         kugou_view_common::{HasLikeState, TracksState, load_failed_message},
         view_header::view_header,
     },
-    online_common::{
-        CachedRoot, LoadMoreSpec, cached_root, clear_root, discover_column, online_list_container,
-        page_scroll_container, store_root,
-    },
+    online_common::{LoadMoreSpec, discover_column, online_list_container, page_scroll_container},
     settings::{SettingsSectionKind, open_settings_window_with_section},
     theme::Theme,
 };
@@ -51,18 +49,6 @@ const PLAYLISTS_PER_PAGE: i64 = 100;
 
 /// 歌曲按这个块大小分批上传进新建的歌单。
 const PLAYLIST_ADD_CHUNK: usize = 100;
-
-/// 歌单总览的会话缓存（TTL 与辅助函数在 `online_common`）：视图实体每次切标签
-/// 都会重建，缓存新鲜时整轮重取直接跳过。本视图内的变更（导入、重试）都走
-/// `refresh_playlists`，它绕过缓存并重新回填，因此用户引起的变化不会被掩盖。
-static CACHED_PLAYLISTS: LazyLock<Mutex<Option<CachedRoot<Vec<KugouPlaylistInfo>>>>> =
-    LazyLock::new(|| Mutex::new(None));
-
-/// 账号身份变化（登录/登出，可能换到另一个账号）：丢弃缓存的总览，
-/// 使它绝不可能跨账号被命中。
-pub(crate) fn invalidate_cached_playlists() {
-    clear_root(&CACHED_PLAYLISTS);
-}
 
 /// 匹配导入歌单时的并发酷狗歌曲搜索数。刻意取小：只有一个共享客户端去打签名的
 /// web 搜索端点，被限流的搜索会静默丢掉这首歌（本地 M3U 查找可容忍 8）。
@@ -185,27 +171,7 @@ impl KugouPlaylistsView {
                 view.playlists = PlaylistsState::LoggedOut;
             }
 
-            // 账号代际观察：设置窗登录/登出/换号后，挂载中的本视图按新登录态
-            // 重建展示数据。构造时的初始代际不触发动作（try_global 兜底 0 与
-            // 首次递增的 1 区分开）。
-            let account_epoch = cx
-                .try_global::<crate::ui::library::KugouAccountEpoch>()
-                .map(|epoch| epoch.0)
-                .unwrap_or(0);
-            // 契约 5 的显式标注形态（同 kugou_ranks/sidebar/settings 三处先例）：
-            // 不标注时靠推断收敛，类型一旦漂移报错点远离声明处。
-            cx.observe_global::<crate::ui::library::KugouAccountEpoch>(
-                move |this: &mut Self, cx: &mut Context<Self>| {
-                    let current = cx
-                        .try_global::<crate::ui::library::KugouAccountEpoch>()
-                        .map(|epoch| epoch.0)
-                        .unwrap_or(0);
-                    if current != account_epoch {
-                        this.reset_for_account_switch(cx);
-                    }
-                },
-            )
-            .detach();
+            KugouAccountEpoch::observe_switch(cx, Self::reset_for_account_switch);
 
             view
         })
@@ -242,7 +208,7 @@ impl KugouPlaylistsView {
     /// 视图构造时的首次加载：缓存新鲜就直接命中会话缓存（实体每次切标签都会
     /// 重建），否则落到网络路径，顺带回填缓存。
     fn load_playlists_initial(&mut self, cx: &mut Context<Self>) {
-        if let Some(playlists) = cached_root(&CACHED_PLAYLISTS) {
+        if let Some(playlists) = CACHED_PLAYLISTS.get() {
             self.playlists = PlaylistsState::Ready(playlists);
             cx.notify();
             return;
@@ -291,7 +257,7 @@ impl KugouPlaylistsView {
                     }
                     this.playlists = match request {
                         Ok(Ok(playlists)) => {
-                            store_root(&CACHED_PLAYLISTS, playlists.clone());
+                            CACHED_PLAYLISTS.store(playlists.clone());
                             PlaylistsState::Ready(playlists)
                         }
                         Ok(Err(err)) => PlaylistsState::Failed(load_failed_message(&err)),

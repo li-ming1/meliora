@@ -178,7 +178,7 @@ impl Sidebar {
             // 2026-10-31 契约第 5 条挂载视图必须 observe（同 kugou_ranks/
             // kugou_playlists）。代纪只在账号事件递增，变更即 notify。
             #[cfg(feature = "kugou")]
-            cx.observe_global::<crate::ui::library::KugouAccountEpoch>(
+            cx.observe_global::<crate::ui::kugou::account::KugouAccountEpoch>(
                 |_: &mut Self, cx: &mut Context<Self>| cx.notify(),
             )
             .detach();

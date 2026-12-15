@@ -1,6 +1,7 @@
 //! 酷狗 UI 胶水层，供设置分区、搜索面板与歌单页共用：把 JSON 解析成朴素结构体、
 //! 渲染二维码图片，以及队列/播放辅助函数。整体受 `kugou` cargo feature 门控。
 
+pub mod account;
 pub mod download;
 
 /// 酷狗曲目行本地化后的「下载」标签。只定义一次，i18n 生成器因此绝不会看到

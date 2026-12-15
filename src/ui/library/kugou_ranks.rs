@@ -1,7 +1,8 @@
 //! 酷狗发现页：平台榜单列表（含每个榜单的曲目）与每日推荐歌单。在线曲目的串流
 //! 方式与云歌单页相同。受 `kugou` cargo feature 门控。
 
-use std::sync::{Arc, LazyLock, Mutex};
+use crate::ui::kugou::account::{CACHED_RECOMMEND, KugouAccountEpoch};
+use std::sync::Arc;
 
 use crate::ui::online_track_row::{error_line, muted_line};
 use cntp_i18n::tr;
@@ -29,8 +30,7 @@ use crate::ui::{
     },
     models::PlaybackInfo,
     online_common::{
-        CachedRoot, LoadMoreSpec, cached_root, clear_root, discover_column, online_list_container,
-        page_scroll_container, store_root,
+        LoadMoreSpec, RootCache, discover_column, online_list_container, page_scroll_container,
     },
     theme::Theme,
 };
@@ -40,20 +40,8 @@ use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
 
 const TRACKS_PER_PAGE: i64 = 30;
 
-/// 两个标签页根数据的会话缓存（TTL 与辅助函数在 `online_common`）：视图实体每次
-/// 切标签都会重建，缓存新鲜时整轮根列表重取直接跳过。
-type CachedTabRoot<T> = LazyLock<Mutex<Option<CachedRoot<Vec<T>>>>>;
-static CACHED_RANKS: CachedTabRoot<KugouRank> = LazyLock::new(|| Mutex::new(None));
-static CACHED_RECOMMEND: CachedTabRoot<Arc<KugouTrackInfo>> = LazyLock::new(|| Mutex::new(None));
-
-/// 每日推荐是按已登录 userid 抓取的；账号身份一变就丢弃，做法与歌单总览相同。
-///
-/// **榜单目录（`CACHED_RANKS`）刻意不在此列**：`kugou::api::rank_list` 是匿名端点
-/// （`plat`/`withsong`/`parentid`，不带 userid），换号后同一份目录依然有效。别
-/// “顺手补齐”一个 `invalidate_cached_ranks`——它只会白丢一次网络往返。
-pub(crate) fn invalidate_cached_recommend() {
-    clear_root(&CACHED_RECOMMEND);
-}
+/// 匿名榜单目录无需随账号切换失效。每日推荐由账号模块管理。
+static CACHED_RANKS: RootCache<Vec<KugouRank>> = RootCache::new();
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Tab {
@@ -153,24 +141,7 @@ impl KugouRanksView {
                 scroll_handle: ScrollHandle::new(),
                 tracks_scroll_handle: UniformListScrollHandle::new(),
             };
-            // 账号代际观察：同 kugou_playlists（推荐页按登录态取数，换号后
-            // 挂载中的视图不得滞留旧账号数据）
-            let account_epoch = cx
-                .try_global::<crate::ui::library::KugouAccountEpoch>()
-                .map(|epoch| epoch.0)
-                .unwrap_or(0);
-            cx.observe_global::<crate::ui::library::KugouAccountEpoch>(
-                move |this: &mut Self, cx: &mut Context<Self>| {
-                    let current = cx
-                        .try_global::<crate::ui::library::KugouAccountEpoch>()
-                        .map(|epoch| epoch.0)
-                        .unwrap_or(0);
-                    if current != account_epoch {
-                        this.reset_for_account_switch(cx);
-                    }
-                },
-            )
-            .detach();
+            KugouAccountEpoch::observe_switch(cx, Self::reset_for_account_switch);
 
             if cx.has_global::<PlaybackInfo>() {
                 let playback_state = cx.global::<PlaybackInfo>().playback_state.clone();
@@ -204,7 +175,7 @@ impl KugouRanksView {
 
     fn load_ranks(&mut self, cx: &mut Context<Self>) {
         // 会话缓存命中：视图每次切标签都会重建，所以新鲜的缓存榜单列表整段跳过网络。
-        if let Some(ranks) = cached_root(&CACHED_RANKS) {
+        if let Some(ranks) = CACHED_RANKS.get() {
             self.ranks = RanksState::Ready(ranks);
             cx.notify();
             return;
@@ -236,7 +207,7 @@ impl KugouRanksView {
                             if ranks.is_empty() {
                                 RanksState::Failed(tr!("KUGOU_NO_RANKS", "No ranks found").into())
                             } else {
-                                store_root(&CACHED_RANKS, ranks.clone());
+                                CACHED_RANKS.store(ranks.clone());
                                 RanksState::Ready(ranks)
                             }
                         }
@@ -269,7 +240,7 @@ impl KugouRanksView {
     }
 
     fn load_recommend(&mut self, cx: &mut Context<Self>) {
-        if let Some(tracks) = cached_root(&CACHED_RECOMMEND) {
+        if let Some(tracks) = CACHED_RECOMMEND.get() {
             self.recommend = RecommendState::Ready(tracks);
             self.stage_focus_index = 0;
             cx.notify();
@@ -307,7 +278,7 @@ impl KugouRanksView {
                                     tr!("KUGOU_NO_RECOMMEND", "No recommendations today").into(),
                                 )
                             } else {
-                                store_root(&CACHED_RECOMMEND, tracks.clone());
+                                CACHED_RECOMMEND.store(tracks.clone());
                                 this.stage_focus_index = 0;
                                 RecommendState::Ready(tracks)
                             }

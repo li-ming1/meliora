@@ -4,7 +4,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, LazyLock, Mutex, OnceLock, RwLock, RwLockWriteGuard},
+    sync::{Arc, Mutex, OnceLock, RwLock, RwLockWriteGuard},
     time::{Duration, Instant},
 };
 
@@ -159,7 +159,7 @@ pub(crate) fn parse_pointer_list<T>(
 // 只剩酷狗一个 provider 后，四处均退化回单调用点，注入参数只为虚构的第二个
 // 调用点存在——2026-10-15 按 §12/§27 内联回各调用点（kugou_ranks.rs /
 // ui/kugou.rs），共享层的"双 provider"框架自此只保留仍有多调用件的部分
-// （parse_pointer_list / claim_fetch / CachedRoot 等）。
+// （parse_pointer_list / claim_fetch / RootCache 等）。
 // ---------------------------------------------------------------------------
 
 /// 发现页根列表的会话级缓存 TTL。视图实体每次切标签都会重建，没有缓存的话重进
@@ -167,33 +167,33 @@ pub(crate) fn parse_pointer_list<T>(
 /// 用户歌单只在显式变更时改变），所以半小时的陈旧完全看不出来，而重进变成秒开。
 /// 只有成功的加载才入缓存；失败路径与显式刷新/变更的调用点绕过缓存，
 /// 并在成功时回填。
-pub(crate) const ROOTS_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+const ROOTS_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
-pub(crate) struct CachedRoot<T> {
-    at: Instant,
-    value: T,
-}
+/// 根列表只缓存成功的加载结果。每个页面选择何时绕过缓存和何时使其失效。
+pub(crate) struct RootCache<T>(Mutex<Option<(Instant, T)>>);
 
-/// 从根列表缓存里取一条新鲜条目；未命中或 TTL 到期返回 `None`。
-pub(crate) fn cached_root<T: Clone>(cache: &LazyLock<Mutex<Option<CachedRoot<T>>>>) -> Option<T> {
-    let guard = cache.lock_recovered();
-    let cached = guard.as_ref()?;
-    (cached.at.elapsed() < ROOTS_CACHE_TTL).then(|| cached.value.clone())
-}
+impl<T> RootCache<T> {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
 
-/// 把一次成功的加载存进根列表缓存，替换掉任何陈旧条目。
-pub(crate) fn store_root<T>(cache: &LazyLock<Mutex<Option<CachedRoot<T>>>>, value: T) {
-    let mut guard = cache.lock_recovered();
-    *guard = Some(CachedRoot {
-        at: Instant::now(),
-        value,
-    });
-}
+    pub(crate) fn get(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        let guard = self.0.lock_recovered();
+        let (at, value) = guard.as_ref()?;
+        (at.elapsed() < ROOTS_CACHE_TTL).then(|| value.clone())
+    }
 
-/// 整条丢弃一个根列表缓存条目——用于以账号为键的内容（用户歌单），这样会话内
-/// 换了账号之后，无论条目多新鲜都绝不可能把上一个账号的数据端出去。
-pub(crate) fn clear_root<T>(cache: &LazyLock<Mutex<Option<CachedRoot<T>>>>) {
-    *cache.lock_recovered() = None;
+    pub(crate) fn store(&self, value: T) {
+        let mut guard = self.0.lock_recovered();
+        *guard = Some((Instant::now(), value));
+    }
+
+    pub(crate) fn clear(&self) {
+        *self.0.lock_recovered() = None;
+    }
 }
 
 // ---------------------------------------------------------------------------
