@@ -131,6 +131,29 @@ class ModuleGraphContracts(unittest.TestCase):
         (src / "ui.rs").write_text('#[path = "crate::player.rs"] mod missing;', encoding="utf-8")
         self.assertEqual(gate._module_graph(gate.ROOT)["ui"], set())
 
+    def test_child_import_and_direct_call_resolve_within_current_module(self):
+        src = gate.ROOT / "src"
+        (src / "ui.rs").write_text(
+            "mod player; mod queue; pub use player::{Track as Song, info::*}; "
+            "fn play() { queue :: push(); }", encoding="utf-8"
+        )
+        (src / "ui/player.rs").write_text("use super::Helper;", encoding="utf-8")
+        (src / "ui/queue.rs").write_text("", encoding="utf-8")
+        for binary in (False, True):
+            graph = gate._module_graph(gate.ROOT, binary=binary)
+            self.assertEqual(graph["ui"], {"ui::player", "ui::queue"})
+            self.assertIn(["ui::player", "ui"], gate._find_sccs(graph))
+
+    def test_external_and_sibling_names_are_not_implicit_children(self):
+        nodes = {"queue", "ui", "ui::player", "ui::player::external"}
+        source = "use queue::Song; use ::external::Track; other::external::open(); ::external::play();"
+        self.assertEqual(gate._module_targets(source, nodes, ("ui", "player")), set())
+
+    def test_visibility_boundary_is_not_an_import(self):
+        nodes = {"ui", "ui::queue", "ui::player"}
+        source = "pub(in crate::ui) fn open() { super::queue::start(); }"
+        self.assertEqual(gate._module_targets(source, nodes, ("ui", "player")), {"ui::queue"})
+
     def test_declared_module_path_overrides_physical_location(self):
         src = gate.ROOT / "src"
         (src / "ui.rs").write_text(

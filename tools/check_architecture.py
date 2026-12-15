@@ -1003,7 +1003,7 @@ def _doc_hidden_module_files() -> set[str]:
 # 分组导入先吃完整棵 use 树，避免把中间路径或同名的顶层模块当作依赖。
 _MODULE_REF = re.compile(
     r"\buse\s+(?P<tree>[^;]+);"
-    rf"|\b(?P<path>(?:crate|self|super)(?:\s*::\s*{_PATH_IDENT})+)"
+    rf"|(?<![\w:#])(?P<path>{_PATH_IDENT}(?:\s*::\s*{_PATH_IDENT})+)"
 )
 _FILE_MOD = re.compile(
     r'(?:#\[\s*path\s*=\s*"([^"]+)"\s*\]\s*)?'
@@ -1035,19 +1035,30 @@ def _import_paths(tree: str):
 
 
 def _module_targets(text: str, nodes: set[str], current: tuple[str, ...] = ()) -> set[str]:
-    """按声明路径解析绝对与相对引用。先处理 super，再匹配最长已知模块前缀。"""
+    """按声明路径解析引用。无前缀名称只匹配当前模块已声明的子模块。"""
     targets = set()
+    # pub(in crate::ui) 只限定可见范围，路径本身不访问父模块的任何成员。
+    text = re.sub(r"\bpub\s*\(\s*in\s+[^)]*\)", "pub", text)
     for match in _MODULE_REF.finditer(text):
         tree, path = match.groups()
+        if tree and tree.lstrip().startswith("::"):
+            continue
         paths = _import_paths(tree) if tree else [tuple(re.split(r"\s*::\s*", path))]
         for parts in paths:
-            if not parts or parts[0] not in ("self", "super", "crate"):
+            if not parts:
                 continue
-            base = () if parts[0] == "crate" else current
-            rest = parts[1:] if parts[0] != "super" else parts
-            while rest and rest[0] == "super" and base:
-                base, rest = base[:-1], rest[1:]
-            full = base + tuple(part.removeprefix("r#") for part in rest)
+            rest = tuple(part.removeprefix("r#") for part in parts)
+            base = current
+            if rest[0] == "crate":
+                base, rest = (), rest[1:]
+            elif rest[0] == "self":
+                rest = rest[1:]
+            elif rest[0] == "super":
+                while rest and rest[0] == "super" and base:
+                    base, rest = base[:-1], rest[1:]
+            elif "::".join(current + rest[:1]) not in nodes:
+                continue
+            full = base + rest
             for end in range(len(full), 0, -1):
                 module = "::".join(full[:end])
                 if module in nodes:
@@ -1169,7 +1180,7 @@ def _find_sccs(edges: dict[str, set[str]]) -> list[list[str]]:
 
 
 def check_module_cycles() -> None:
-    """检查各包生产代码中 crate:: / self:: / super:: 引用构成的模块环。"""
+    """检查生产代码中 crate:: / self:: / super:: 和直接子模块引用构成的环。"""
     for name, edges in _module_graphs():
         binary = name == "meliora (bin)"
         location = "src" if binary else f"crates/{name}/src"
