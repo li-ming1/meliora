@@ -34,14 +34,13 @@ use super::{
         ArtIdCache, ArtworkProcessor, FolderArtCandidates, FolderArtLoader, examine_folder_art,
         finalize_scan_art,
     },
-    control::{PendingRescan, ScanCommand, ScanEvent, ScanMode},
+    control::{PendingScans, ScanCommand, ScanEvent, ScanMode},
     database::{
         AlbumCacheKey, TrackWriteOutcome, WriteCaches, flush_album_artists, flush_track_artists,
         relocate_track, sweep_orphan_artists, update_metadata,
     },
     discover::{FolderArtObservations, Relocation},
     record::{ScanRecord, write_checkpoint, write_scan_record},
-    scanner::{ActiveCommandContext, ActiveCommandOutcome},
     watch::WatcherState,
 };
 use crate::scan::database::artists::TrackArtistRow;
@@ -180,8 +179,7 @@ pub(super) struct ScanExecutionContext<'a> {
     pub(super) command_rx: &'a mut Receiver<ScanCommand>,
     pub(super) cmd_tx: &'a WeakSender<ScanCommand>,
     pub(super) event_tx: &'a UnboundedSender<ScanEvent>,
-    pub(super) pending_start: &'a mut Option<bool>,
-    pub(super) pending_rescan: &'a mut Option<PendingRescan>,
+    pub(super) pending: &'a mut PendingScans,
     pub(super) watcher: &'a mut WatcherState,
     pub(super) mode: ScanMode,
     pub(super) tracks_deleted: bool,
@@ -289,17 +287,16 @@ impl<'a> ScanExecution<'a> {
         loop {
             tokio::select! {
                 command = self.context.command_rx.recv() => {
-                    let outcome = ActiveCommandContext {
-                        scan_settings: self.context.scan_settings,
-                        cmd_tx: self.context.cmd_tx,
-                        pending_start: self.context.pending_start,
-                        pending_rescan: self.context.pending_rescan,
-                        watcher: self.context.watcher,
-                    }
-                    .handle(command)
-                    .await;
-                    match outcome {
-                        ActiveCommandOutcome::Cancel => {
+                    match command {
+                        Some(ScanCommand::Start(mode)) => self.context.pending.push(mode),
+                        Some(ScanCommand::UpdateSettings(settings)) => {
+                            let context = &mut self.context;
+                            *context.scan_settings = settings;
+                            if context.watcher.apply_settings(context.scan_settings, context.cmd_tx).await {
+                                context.pending.push(ScanMode::Full { is_force: false });
+                            }
+                        }
+                        Some(ScanCommand::Stop) => {
                             self.cancelled = true;
                             self.active.cancel_flag.store(true, Ordering::Relaxed);
                             self.active.meta_rx.close();
@@ -308,8 +305,8 @@ impl<'a> ScanExecution<'a> {
                             self.active.relocate_rx.close();
                             break;
                         }
-                        ActiveCommandOutcome::Shutdown => return false,
-                        ActiveCommandOutcome::Continue => {}
+                        Some(ScanCommand::ResolveMissingFolders(_)) => {}
+                        None => return false,
                     }
                 }
 
@@ -320,7 +317,7 @@ impl<'a> ScanExecution<'a> {
                         .refresh(self.context.scan_settings, self.context.cmd_tx)
                         .await;
                     if recovered {
-                        self.context.pending_start.get_or_insert(false);
+                        self.context.pending.push(ScanMode::Full { is_force: false });
                     }
                 }
 
@@ -843,7 +840,9 @@ impl<'a> ScanExecution<'a> {
             .refresh(self.context.scan_settings, self.context.cmd_tx)
             .await;
         if recovered {
-            self.context.pending_start.get_or_insert(false);
+            self.context
+                .pending
+                .push(ScanMode::Full { is_force: false });
         }
         // 完成扇出的变化门判据打点（字段含义见 `ScanExecution::mutations`）：
         // mutations=0 且未删轨的完成 = 零改动扫描，此时 models/library 侧的
@@ -856,7 +855,7 @@ impl<'a> ScanExecution<'a> {
             art_reads = self.art_reads,
             tracks_deleted = self.context.tracks_deleted,
             changed,
-            targeted = matches!(self.context.mode, ScanMode::Targeted { .. }),
+            targeted = matches!(self.context.mode, ScanMode::Targeted(_)),
             watching,
             "[scan] completion fanout input"
         );

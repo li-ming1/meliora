@@ -32,17 +32,7 @@ impl ScanEvent {
 
 #[derive(Debug, Clone)]
 pub(super) enum ScanCommand {
-    Scan,
-    /// 忽略扫描记录的全量重扫（schema 变更、SCAN_VERSION 变化）。
-    ForceScan,
-    /// 重扫指定路径；`respect_record=false`（record-blind）强制重读元数据，但
-    /// classify 与纯大小写改名搬迁和尊重记录时同款；`respect_record=true` 会跳过
-    /// 未变化的文件；`recursive` 会向下遍历子目录。
-    RescanPaths {
-        paths: Vec<Utf8PathBuf>,
-        respect_record: bool,
-        recursive: bool,
-    },
+    Start(ScanMode),
     ResolveMissingFolders(MissingFolderDecision),
     UpdateSettings(ScanSettings),
     Stop,
@@ -56,14 +46,19 @@ pub enum MissingFolderDecision {
 
 #[derive(Debug, Clone)]
 pub(super) enum ScanMode {
+    /// 强制扫描忽略已有扫描记录。
     Full {
         is_force: bool,
     },
-    Targeted {
-        paths: Vec<Utf8PathBuf>,
-        respect_record: bool,
-        recursive: bool,
-    },
+    Targeted(TargetedScan),
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct TargetedScan {
+    pub(super) paths: Vec<Utf8PathBuf>,
+    /// false 强制重读元数据，两种策略都保留纯大小写改名的搬迁判定。
+    pub(super) respect_record: bool,
+    pub(super) recursive: bool,
 }
 
 impl ScanMode {
@@ -75,7 +70,7 @@ impl ScanMode {
     pub(super) fn completion_event(&self, watching: bool, changed: bool) -> ScanEvent {
         if watching {
             ScanEvent::ScanCompleteWatching { changed }
-        } else if matches!(self, ScanMode::Targeted { .. }) {
+        } else if matches!(self, ScanMode::Targeted(_)) {
             ScanEvent::TargetedRescanComplete { changed }
         } else {
             ScanEvent::ScanCompleteIdle { changed }
@@ -102,11 +97,17 @@ impl ScanInterface {
     }
 
     pub fn scan(&self) {
-        self.try_send(ScanCommand::Scan, "scan start command");
+        self.try_send(
+            ScanCommand::Start(ScanMode::Full { is_force: false }),
+            "scan start command",
+        );
     }
 
     pub fn force_scan(&self) {
-        self.try_send(ScanCommand::ForceScan, "force re-scan start command");
+        self.try_send(
+            ScanCommand::Start(ScanMode::Full { is_force: true }),
+            "force re-scan start command",
+        );
     }
 
     /// record-blind 定向重扫（右键重扫 / watcher 封面批次）：强制重读元数据。
@@ -117,11 +118,11 @@ impl ScanInterface {
             return;
         }
         self.try_send(
-            ScanCommand::RescanPaths {
+            ScanCommand::Start(ScanMode::Targeted(TargetedScan {
                 paths,
                 respect_record: false,
                 recursive: false,
-            },
+            })),
             "rescan-paths command",
         );
     }
@@ -178,36 +179,40 @@ impl ScanInterface {
 
 impl Global for ScanInterface {}
 
-pub(super) struct PendingRescan {
-    pub(super) paths: Vec<Utf8PathBuf>,
-    pub(super) respect_record: bool,
-    pub(super) recursive: bool,
+/// 等待用户决定和扫描执行期间共用同一份请求队列。两类请求独立保留，
+/// 强制全量不能降级，定向重扫中任一请求要求重读或递归就对整批生效。
+#[derive(Default)]
+pub(super) struct PendingScans {
+    full: Option<bool>,
+    targeted: Option<TargetedScan>,
 }
 
-pub(super) fn queue_pending_rescan(
-    pending: &mut Option<PendingRescan>,
-    paths: Vec<Utf8PathBuf>,
-    respect_record: bool,
-    recursive: bool,
-) {
-    if paths.is_empty() {
-        return;
+impl PendingScans {
+    pub(super) fn push(&mut self, mode: ScanMode) {
+        match mode {
+            ScanMode::Full { is_force } => {
+                *self.full.get_or_insert(false) |= is_force;
+            }
+            ScanMode::Targeted(request) => {
+                if request.paths.is_empty() {
+                    return;
+                }
+                if let Some(merged) = &mut self.targeted {
+                    merged.paths.extend(request.paths);
+                    merged.respect_record &= request.respect_record;
+                    merged.recursive |= request.recursive;
+                } else {
+                    self.targeted = Some(request);
+                }
+            }
+        }
     }
 
-    match pending {
-        Some(merged) => {
-            merged.paths.extend(paths);
-            // 队列里只要有一次重扫忽略记录，整批都忽略
-            merged.respect_record &= respect_record;
-            merged.recursive |= recursive;
+    pub(super) fn take_next(&mut self) -> Option<ScanMode> {
+        if let Some(is_force) = self.full.take() {
+            return Some(ScanMode::Full { is_force });
         }
-        None => {
-            *pending = Some(PendingRescan {
-                paths,
-                respect_record,
-                recursive,
-            })
-        }
+        self.targeted.take().map(ScanMode::Targeted)
     }
 }
 
@@ -216,8 +221,7 @@ pub(super) async fn resolve_missing_folder_action(
     event_tx: &UnboundedSender<ScanEvent>,
     scan_settings: &mut ScanSettings,
     missing_paths: Vec<Utf8PathBuf>,
-    pending_start: &mut Option<bool>,
-    pending_rescan: &mut Option<PendingRescan>,
+    pending: &mut PendingScans,
 ) -> MissingFolderPolicy {
     match scan_settings.missing_folder_policy {
         MissingFolderPolicy::Ask => {}
@@ -246,19 +250,7 @@ pub(super) async fn resolve_missing_folder_action(
                 }
             }
             Some(ScanCommand::Stop) => break MissingFolderPolicy::KeepInLibrary,
-            Some(ScanCommand::Scan) => {
-                pending_start.get_or_insert(false);
-            }
-            Some(ScanCommand::ForceScan) => {
-                *pending_start = Some(true);
-            }
-            Some(ScanCommand::RescanPaths {
-                paths,
-                respect_record,
-                recursive,
-            }) => {
-                queue_pending_rescan(pending_rescan, paths, respect_record, recursive);
-            }
+            Some(ScanCommand::Start(mode)) => pending.push(mode),
             None => break MissingFolderPolicy::KeepInLibrary,
         }
     }
@@ -268,14 +260,105 @@ pub(super) async fn resolve_missing_folder_action(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn stopping_missing_folder_prompt_keeps_files_and_queued_scans() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(3);
+        let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let mut settings = ScanSettings {
+            paths: Vec::new(),
+            missing_folder_policy: MissingFolderPolicy::Ask,
+            slow_disk_mode: false,
+            watch_for_changes: false,
+        };
+        let mut pending = PendingScans::default();
+        let missing = vec![Utf8PathBuf::from("offline")];
+        tx.try_send(ScanCommand::Start(ScanMode::Full { is_force: true }))
+            .unwrap();
+        tx.try_send(ScanCommand::Start(ScanMode::Full { is_force: false }))
+            .unwrap();
+        tx.try_send(ScanCommand::Stop).unwrap();
+        drop(tx);
+
+        let action = resolve_missing_folder_action(
+            &mut rx,
+            &events,
+            &mut settings,
+            missing.clone(),
+            &mut pending,
+        )
+        .await;
+        assert_eq!(action, MissingFolderPolicy::KeepInLibrary);
+        assert_eq!(
+            received.try_recv().unwrap(),
+            ScanEvent::WaitingForMissingFolderDecision { paths: missing }
+        );
+        assert!(matches!(
+            pending.take_next(),
+            Some(ScanMode::Full { is_force: true })
+        ));
+        assert!(pending.take_next().is_none());
+    }
+
+    #[test]
+    fn pending_scans_keep_force_priority_and_targeted_work() {
+        let mut pending = PendingScans::default();
+        let targeted = |name: &str, respect_record, recursive| {
+            ScanMode::Targeted(TargetedScan {
+                paths: vec![Utf8PathBuf::from(name)],
+                respect_record,
+                recursive,
+            })
+        };
+        pending.push(targeted("album", false, false));
+        pending.push(ScanMode::Full { is_force: true });
+        pending.push(ScanMode::Full { is_force: false });
+        pending.push(targeted("folder", true, true));
+
+        assert!(matches!(
+            pending.take_next(),
+            Some(ScanMode::Full { is_force: true })
+        ));
+        let Some(ScanMode::Targeted(TargetedScan {
+            paths,
+            respect_record,
+            recursive,
+        })) = pending.take_next()
+        else {
+            panic!("全量扫描后仍应处理定向请求");
+        };
+        assert_eq!(
+            paths,
+            [Utf8PathBuf::from("album"), Utf8PathBuf::from("folder")]
+        );
+        assert!(!respect_record);
+        assert!(recursive);
+        assert!(pending.take_next().is_none());
+
+        // 空请求不能污染下一批的递归与时间戳策略。
+        pending.push(ScanMode::Targeted(TargetedScan {
+            paths: Vec::new(),
+            respect_record: false,
+            recursive: true,
+        }));
+        pending.push(targeted("next", true, false));
+        assert!(matches!(
+            pending.take_next(),
+            Some(ScanMode::Targeted(TargetedScan {
+                respect_record: true,
+                recursive: false,
+                ..
+            }))
+        ));
+    }
+
     #[test]
     fn completion_event_reports_changes_accurately() {
         let full = ScanMode::Full { is_force: false };
-        let targeted = ScanMode::Targeted {
+        let targeted = ScanMode::Targeted(TargetedScan {
             paths: Vec::new(),
             respect_record: true,
             recursive: false,
-        };
+        });
 
         assert!(
             !full

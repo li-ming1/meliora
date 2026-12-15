@@ -23,7 +23,7 @@ use tokio::{sync::mpsc::WeakSender, task::spawn_blocking};
 use tracing::{error, info, warn};
 
 use crate::scan::{
-    control::ScanCommand,
+    control::{ScanCommand, ScanMode, TargetedScan},
     sidecar::{is_folder_art_name, is_lyrics_sidecar_name},
 };
 use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
@@ -189,7 +189,10 @@ fn handle_debounced(result: DebounceEventResult, cmd_tx: &WeakSender<ScanCommand
             for e in &errors {
                 warn!("Library watcher error: {:?}", e);
             }
-            let _ = try_send_command(cmd_tx, ScanCommand::Scan);
+            let _ = try_send_command(
+                cmd_tx,
+                ScanCommand::Start(ScanMode::Full { is_force: false }),
+            );
             return;
         }
     };
@@ -214,7 +217,10 @@ fn handle_debounced(result: DebounceEventResult, cmd_tx: &WeakSender<ScanCommand
     }
 
     if events.iter().any(|e| e.need_rescan()) {
-        let _ = try_send_command(cmd_tx, ScanCommand::Scan);
+        let _ = try_send_command(
+            cmd_tx,
+            ScanCommand::Start(ScanMode::Full { is_force: false }),
+        );
         return;
     }
 
@@ -224,20 +230,23 @@ fn handle_debounced(result: DebounceEventResult, cmd_tx: &WeakSender<ScanCommand
         .collect();
     let Some((targets, force_rescan)) = affected_targets(&paths) else {
         // 风暴哨兵：目标数越过 STORM_TARGET_CAP，直接升级全量扫描。
-        // force_rescan 无需消费——ScanCommand::Scan 没有 respect_record 口径。
-        let _ = try_send_command(cmd_tx, ScanCommand::Scan);
+        // force_rescan 无需消费——全量扫描按记录判定是否需要重读。
+        let _ = try_send_command(
+            cmd_tx,
+            ScanCommand::Start(ScanMode::Full { is_force: false }),
+        );
         return;
     };
     if targets.is_empty() {
         return;
     }
 
-    let command = ScanCommand::RescanPaths {
+    let command = ScanCommand::Start(ScanMode::Targeted(TargetedScan {
         paths: targets.into_iter().collect(),
         respect_record: !force_rescan,
         // 移入的文件夹不会为其内容发事件——要递归进去找
         recursive: true,
-    };
+    }));
 
     if !try_send_command(cmd_tx, command) {
         warn!("Could not queue watcher rescan, scanner is gone");
@@ -330,6 +339,21 @@ pub(super) struct WatcherState {
 type WatchProbe = tokio::task::JoinHandle<(LibraryWatcher, bool)>;
 
 impl WatcherState {
+    /// 空闲与扫描中应用设置的步骤相同，是否立即补扫由当前阶段决定。
+    pub(super) async fn apply_settings(
+        &mut self,
+        settings: &ScanSettings,
+        cmd_tx: &WeakSender<ScanCommand>,
+    ) -> bool {
+        let rearmed = self.rearm(settings, cmd_tx).await;
+        self.set_retry(settings.watch_for_changes);
+        if !settings.watch_for_changes {
+            // 摘下句柄不会取消正在执行的阻塞探测。
+            self.probe = None;
+        }
+        rearmed
+    }
+
     /// 设置变更后重建监视器。返回 true 表示监视已激活。
     pub(super) async fn rearm(
         &mut self,
@@ -428,12 +452,6 @@ impl WatcherState {
         } else if !watch_for_changes {
             self.retry = None;
         }
-    }
-
-    /// 摘下一个已在途的探测：派生出去的任务不会被取消，它的监视器会一直发事件
-    /// 直到探测自然结束，而这期间重新装配可能让同一批根被监听两次。
-    pub(super) fn stop_probe(&mut self) {
-        self.probe = None;
     }
 }
 
@@ -546,11 +564,11 @@ mod tests {
 
             handle_for_test(Ok(vec![event]), &tx);
             match rx.blocking_recv() {
-                Some(ScanCommand::RescanPaths {
+                Some(ScanCommand::Start(ScanMode::Targeted(TargetedScan {
                     paths,
                     respect_record,
                     recursive,
-                }) => {
+                }))) => {
                     assert!(respect_record);
                     assert!(recursive);
                     assert_eq!(paths.len(), 1);
@@ -569,7 +587,10 @@ mod tests {
         );
 
         handle_for_test(Ok(vec![event]), &tx);
-        assert!(matches!(rx.blocking_recv(), Some(ScanCommand::Scan)));
+        assert!(matches!(
+            rx.blocking_recv(),
+            Some(ScanCommand::Start(ScanMode::Full { is_force: false }))
+        ));
     }
 
     #[test]
@@ -587,7 +608,10 @@ mod tests {
             .collect();
 
         handle_for_test(Ok(events), &tx);
-        assert!(matches!(rx.blocking_recv(), Some(ScanCommand::Scan)));
+        assert!(matches!(
+            rx.blocking_recv(),
+            Some(ScanCommand::Start(ScanMode::Full { is_force: false }))
+        ));
     }
 
     /// 哨兵等价性回归：提前返回的判定口径仍是「去重后 target 数 > cap」。
@@ -609,7 +633,7 @@ mod tests {
 
         handle_for_test(Ok(events), &tx);
         match rx.blocking_recv() {
-            Some(ScanCommand::RescanPaths { paths, .. }) => {
+            Some(ScanCommand::Start(ScanMode::Targeted(TargetedScan { paths, .. }))) => {
                 assert_eq!(paths.len(), STORM_TARGET_CAP)
             }
             other => panic!(
@@ -630,7 +654,10 @@ mod tests {
             .collect();
 
         handle_for_test(Ok(events), &tx);
-        assert!(matches!(rx.blocking_recv(), Some(ScanCommand::Scan)));
+        assert!(matches!(
+            rx.blocking_recv(),
+            Some(ScanCommand::Start(ScanMode::Full { is_force: false }))
+        ));
     }
 
     #[test]
@@ -648,11 +675,11 @@ mod tests {
 
         handle_for_test(Ok(vec![event]), &tx);
         match rx.blocking_recv() {
-            Some(ScanCommand::RescanPaths {
+            Some(ScanCommand::Start(ScanMode::Targeted(TargetedScan {
                 respect_record,
                 recursive,
                 ..
-            }) => {
+            }))) => {
                 assert!(!respect_record);
                 assert!(recursive);
             }
@@ -669,7 +696,10 @@ mod tests {
             )]),
             &tx,
         );
-        assert!(matches!(rx.blocking_recv(), Some(ScanCommand::Scan)));
+        assert!(matches!(
+            rx.blocking_recv(),
+            Some(ScanCommand::Start(ScanMode::Full { is_force: false }))
+        ));
     }
 
     #[test]
