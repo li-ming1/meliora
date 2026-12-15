@@ -75,7 +75,8 @@ class ModuleGraphContracts(unittest.TestCase):
         self.enterContext(patch.object(gate, "_CFG_TEST_MODULE_FILES", set()))
         src = root / "src"
         (src / "ui").mkdir(parents=True)
-        (src / "main.rs").write_text("mod ui; mod queue; mod player;", encoding="utf-8")
+        for name in ("main.rs", "lib.rs"):
+            (src / name).write_text("mod ui; mod queue; mod player;", encoding="utf-8")
         (src / "ui.rs").write_text("mod queue; mod player;", encoding="utf-8")
         (src / "ui/queue.rs").write_text("use crate::ui::player::Track;", encoding="utf-8")
         (src / "ui/player.rs").write_text(
@@ -95,15 +96,73 @@ class ModuleGraphContracts(unittest.TestCase):
     def assert_grouped_edges(self, edges):
         self.assertEqual(edges["ui::player"], {"ui::queue", "player"})
         self.assertEqual(edges["player"], {"queue"})
+        self.assert_group_cycle(edges)
+
+    def assert_group_cycle(self, edges):
         cycles = [set(group) for group in gate._find_sccs(edges) if len(group) > 1]
         self.assertEqual(cycles, [{"ui::queue", "ui::player"}])
 
     def test_member_grouped_imports(self):
-        _, edges = gate._module_graph(gate.ROOT)
+        edges = gate._module_graph(gate.ROOT)
         self.assert_grouped_edges(edges)
 
     def test_bin_grouped_imports(self):
-        self.assert_grouped_edges(gate._bin_module_graph())
+        self.assert_grouped_edges(gate._module_graph(gate.ROOT, binary=True))
+
+    def test_relative_imports_resolve_from_the_declaring_module(self):
+        src = gate.ROOT / "src"
+        (src / "ui.rs").write_text("mod queue; mod player; use self::queue::Entry;", encoding="utf-8")
+        (src / "ui/player.rs").write_text(
+            "use super::{queue::{self as q, Entry}, super::player::*}; "
+            "fn f() { super :: super :: queue :: run(); Self::other(); }",
+            encoding="utf-8",
+        )
+        for edges in (gate._module_graph(gate.ROOT), gate._module_graph(gate.ROOT, binary=True)):
+            self.assertEqual(edges["ui"], {"ui::queue"})
+            self.assertEqual(edges["ui::player"], {"ui::queue", "player", "queue"})
+            self.assert_group_cycle(edges)
+
+    def test_grouped_self_path_and_parent_alias_are_distinct(self):
+        paths = set(gate._import_paths("{self::queue::Entry, super::{self as parent, player::*}}"))
+        self.assertEqual(paths, {("self", "queue", "Entry"), ("super",), ("super", "player")})
+
+    def test_path_literal_does_not_create_a_reference(self):
+        src = gate.ROOT / "src"
+        (src / "ui.rs").write_text('#[path = "crate::player.rs"] mod missing;', encoding="utf-8")
+        self.assertEqual(gate._module_graph(gate.ROOT)["ui"], set())
+
+    def test_declared_module_path_overrides_physical_location(self):
+        src = gate.ROOT / "src"
+        (src / "ui.rs").write_text(
+            'mod queue; #[path = "other.rs"] mod r#type; use self::r#type::Entry;',
+            encoding="utf-8",
+        )
+        (src / "other.rs").write_text("use super::queue::*;", encoding="utf-8")
+        (src / "ui/queue.rs").write_text("use super::r#type::Entry;", encoding="utf-8")
+        for edges in (gate._module_graph(gate.ROOT), gate._module_graph(gate.ROOT, binary=True)):
+            self.assertEqual(edges["ui"], {"ui::type"})
+            self.assertEqual(edges["ui::type"], {"ui::queue"})
+            self.assertEqual(edges["ui::queue"], {"ui::type"})
+            self.assertNotIn("other", edges)
+
+    def test_relative_reference_in_nested_module_uses_full_depth(self):
+        src = gate.ROOT / "src"
+        (src / "ui/player.rs").write_text("mod detail;", encoding="utf-8")
+        (src / "ui/player").mkdir()
+        (src / "ui/player/detail.rs").write_text(
+            "use super::super::queue::Entry; use super::Helper;", encoding="utf-8"
+        )
+        self.assertEqual(gate._module_graph(gate.ROOT)["ui::player"], {"ui::queue"})
+        self.assertEqual(gate._module_graph(gate.ROOT, binary=True)["ui::player::detail"], {"ui::queue", "ui::player"})
+
+    def test_path_attribute_in_excluded_source_is_not_a_module(self):
+        src = gate.ROOT / "src"
+        (src / "main.rs").write_text(
+            '// #[path = "ui.rs"] mod comment;\n'
+            '#[cfg(test)]\n#[path = "ui.rs"]\nmod fixture;\nmod player;',
+            encoding="utf-8",
+        )
+        self.assertEqual(set(gate._module_graph(gate.ROOT, binary=True)), {"player"})
 
     def test_graph_report_includes_root_application(self):
         (gate.ROOT / "crates").mkdir()
@@ -140,9 +199,15 @@ class ModuleGraphContracts(unittest.TestCase):
         self.assertEqual(gate._module_targets(text, {"queue", "player"}), {"player"})
 
     def test_member_path_is_relative_to_its_source_root(self):
-        self.assertEqual(gate._module_node(Path("scan/artwork/processing.rs")), "scan::artwork")
-        self.assertEqual(gate._module_node(Path("scan/mod.rs")), "scan")
-        self.assertIsNone(gate._module_node(Path("lib.rs")))
+        member = gate.ROOT / "src/project"
+        src = member / "src"
+        (src / "scan/artwork").mkdir(parents=True)
+        (src / "lib.rs").write_text("mod scan; mod store;", encoding="utf-8")
+        (src / "store.rs").write_text("", encoding="utf-8")
+        (src / "scan/mod.rs").write_text("mod artwork;", encoding="utf-8")
+        (src / "scan/artwork/mod.rs").write_text("mod processing;", encoding="utf-8")
+        (src / "scan/artwork/processing.rs").write_text("use crate::store::*;", encoding="utf-8")
+        self.assertEqual(gate._module_graph(member), {"scan": set(), "scan::artwork": {"store"}, "store": set()})
 
     def test_standalone_grouped_glob_keeps_its_parent(self):
         self.assertEqual(gate._module_targets("use crate::ui::{*};", {"ui"}), {"ui"})
