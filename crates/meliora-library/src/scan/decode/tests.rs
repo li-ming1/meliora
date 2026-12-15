@@ -250,7 +250,7 @@ fn read_metadata_for_unreadable_file_is_transient() {
 /// 封面缩放基准，手工运行方式：
 /// `cargo test --release --features kugou -- bench_album_art --ignored --nocapture`
 ///
-/// `decode.rs::process_source_image` 处「选哪个 `FilterType`？」这一决策的证据：
+/// `decode.rs::process_owned_album_art` 处「选哪个 `FilterType`？」这一决策的证据：
 /// 生产用 `Lanczos3` 缩放 >1024px 的主图，70x70 缩略图则用 `imageops::thumbnail`
 /// （整数面积平均，不是 `FilterType`）。只有 CatmullRom/Triangle 比 Lanczos3 快
 /// >=30% 才换滤镜（GPUI HARDCORE 教条 §1/§39：没有测量就没有优化）。

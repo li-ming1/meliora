@@ -131,7 +131,7 @@ fn report_scan_decode_hot_loops() {
     }
 
     // ---- 段 1：PNG 解码 + 封面尺寸重缩放 ----
-    // 镜像 decode.rs process_source_image 的解码与缩放两步（with_guessed_format
+    // 镜像 decode.rs process_owned_album_art 的解码与缩放两步（with_guessed_format
     // → decode → into_rgb8 → imageops::resize Lanczos3，长边封顶
     // MAX_ART_DIMENSION）。70px 缩略图 BMP 与 JPEG 重编码刻意不在段内——它
     // 们是独立成本；本段的裁决对象只有 png/fdeflate/simd-adler32。black_box
@@ -147,7 +147,7 @@ fn report_scan_decode_hot_loops() {
                 .decode()
                 .unwrap()
                 .into_rgb8();
-            // decode.rs process_source_image 的同一缩放式与同一滤波器
+            // decode.rs process_owned_album_art 的同一缩放式与同一滤波器
             let (w, h) = decoded.dimensions();
             let scale = MAX_ART_DIMENSION as f32 / (w.max(h) as f32);
             let new_w = (w as f32 * scale).round().max(1.0) as u32;

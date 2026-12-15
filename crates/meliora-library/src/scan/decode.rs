@@ -204,25 +204,6 @@ fn resolve_lyrics(
     sidecar_lyrics.or(embedded_lyrics)
 }
 
-enum SourceImage {
-    Owned(RawArt),
-}
-
-impl SourceImage {
-    fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Owned(raw) => raw.as_ref(),
-        }
-    }
-
-    fn into_processed(self) -> ProcessedImage {
-        match self {
-            Self::Owned(RawArt::Owned(bytes)) => ProcessedImage::Owned(bytes.into_vec()),
-            Self::Owned(RawArt::Shared(bytes)) => ProcessedImage::Shared(bytes),
-        }
-    }
-}
-
 /// 超过这个边长的全尺寸封面会被重缩放，更小的原样保留。`pub(crate)` 供
 /// decode_bench 镜像同一缩放目标（纯可见性放宽，对生产二进制零影响）。
 pub(crate) const MAX_ART_DIMENSION: u32 = 1024;
@@ -231,8 +212,9 @@ const THUMBNAIL_SIZE: u32 = 70;
 /// 重缩放后全尺寸图的 JPEG 质量（仅在图被缩小时用到）。
 const RESIZED_JPEG_QUALITY: u8 = 70;
 
-fn process_source_image(image: SourceImage) -> anyhow::Result<(ProcessedImage, Vec<u8>)> {
-    let mut reader = image::ImageReader::new(Cursor::new(image.bytes())).with_guessed_format()?;
+/// 处理封面，生成缩略图并在全尺寸图无需缩放时复用原始缓冲区。
+pub fn process_owned_album_art(image: RawArt) -> anyhow::Result<(ProcessedImage, Vec<u8>)> {
+    let mut reader = image::ImageReader::new(Cursor::new(image.as_ref())).with_guessed_format()?;
     reader.limits(meliora_core::media::image_decode_limits());
     let decoded = reader.decode()?.into_rgb8();
 
@@ -245,7 +227,10 @@ fn process_source_image(image: SourceImage) -> anyhow::Result<(ProcessedImage, V
     // 小图原样放过，大图缩到能装进 1024x1024
     let (w, h) = decoded.dimensions();
     let resized = if w <= MAX_ART_DIMENSION && h <= MAX_ART_DIMENSION {
-        image.into_processed()
+        match image {
+            RawArt::Owned(bytes) => ProcessedImage::Owned(bytes.into_vec()),
+            RawArt::Shared(bytes) => ProcessedImage::Shared(bytes),
+        }
     } else {
         let scale = MAX_ART_DIMENSION as f32 / (w.max(h) as f32);
         let new_w = (w as f32 * scale).round().max(1.0) as u32;
@@ -269,11 +254,6 @@ fn process_source_image(image: SourceImage) -> anyhow::Result<(ProcessedImage, V
     };
 
     Ok((resized, thumb_buf))
-}
-
-/// 处理封面；不需要缩放时复用它的原始分配。
-pub fn process_owned_album_art(image: RawArt) -> anyhow::Result<(ProcessedImage, Vec<u8>)> {
-    process_source_image(SourceImage::Owned(image))
 }
 
 /// 读取元数据与内嵌封面，并标出适合被指派文件夹封面的曲目。
