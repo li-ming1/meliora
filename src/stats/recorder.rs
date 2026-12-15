@@ -30,7 +30,7 @@ const MAX_TRUST_MS: i64 = 2_000;
 
 /// 纯累加逻辑：在播放期间对广播的位置事件做差分，用墙钟时间钳掉异常值，并产出
 /// 已完成的行。
-pub struct StatsRecorder {
+pub(crate) struct StatsRecorder {
     state: PlaybackState,
     current: Option<ActiveTrack>,
     last_pos_ms: Option<u64>,

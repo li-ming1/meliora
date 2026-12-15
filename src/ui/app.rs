@@ -1058,7 +1058,9 @@ pub fn run() -> anyhow::Result<()> {
                 let data = capture_storage_data(cx);
                 let storage = storage.clone();
 
-                // 先等在途写入，尾段交给退出后台任务，避免在主线程执行 SQLite 写入。
+                // 退出路径的收听统计收口经 StatsHandle 处理：先等在途 flush 清零，
+                // 再停止记录器并取半行，避免早先 spawn 的批次随进程退出无声丢失。
+                // SQLite 写入仍交给后台任务，主线程只负责登记退出尾笔。
                 crate::stats::drain_inflight_flushes_for_exit();
                 let pending_rows = cx.global::<crate::stats::StatsHandle>().finish_for_exit();
                 let stats_pool = cx.global::<Pool>().0.clone();

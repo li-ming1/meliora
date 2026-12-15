@@ -10,7 +10,7 @@ use std::{
 };
 
 use gpui::{AsyncApp, Entity, Global};
-use meliora_core::sync::RecoveredMutex;
+use meliora_core::sync::{RecoveredCondvar, RecoveredMutex};
 use meliora_playback::thread::PlaybackState;
 use tracing::warn;
 
@@ -53,7 +53,7 @@ pub struct StatsHandle(Arc<Mutex<StatsRecorder>>);
 impl Global for StatsHandle {}
 
 impl StatsHandle {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(Arc::new(Mutex::new(StatsRecorder::new())))
     }
 
@@ -64,7 +64,7 @@ impl StatsHandle {
         recorder.take_pending()
     }
 
-    pub fn record_and_flush(
+    pub(crate) fn record_and_flush(
         &self,
         pool: &sqlx::SqlitePool,
         update: impl FnOnce(&mut StatsRecorder),
@@ -77,7 +77,7 @@ impl StatsHandle {
 
     /// 三条退出路径各自安排在途等待与写盘。停止事件先结清当前曲目，
     /// 更新重启随后再触发正常退出时，已经取走的行不会重复写入。
-    pub fn finish_for_exit(&self) -> Vec<ListenRow> {
+    pub(crate) fn finish_for_exit(&self) -> Vec<ListenRow> {
         self.record(|recorder| recorder.on_state(PlaybackState::Stopped))
     }
 }
@@ -124,10 +124,7 @@ fn wait_inflight_flushes(timeout: Duration) {
             );
             return;
         }
-        let (next, _) = FLUSH_DONE
-            .1
-            .wait_timeout(guard, deadline - now)
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (next, _) = FLUSH_DONE.1.wait_timeout_recovered(guard, deadline - now);
         guard = next;
     }
 }

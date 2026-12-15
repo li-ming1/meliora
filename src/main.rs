@@ -1059,7 +1059,8 @@ fn spawn_memory_probe() {
                         let settings_path = meliora_core::paths::data_dir().join(meliora_settings::SETTINGS_FILE_NAME);
                         meliora_settings::patch_desktop_lyrics_pos_on_exit(&settings_path, pos);
                     }
-                    // exit(70) 跳过 gpui 退出钩子。探针已在 RUNTIME 内，直接 await 尾段写入。
+                    // exit(70) 跳过 gpui 退出钩子。探针已在 RUNTIME 内，尾段直接 await
+                    // 写入，不能再 block_on 当前运行时。
                     if let Some((stats, pool)) = EXIT_STATS_FLUSH.get() {
                         let pending_rows = stats.finish_for_exit();
                         if !pending_rows.is_empty() {
