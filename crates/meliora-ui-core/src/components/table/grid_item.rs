@@ -3,12 +3,9 @@ use std::sync::Arc;
 use crate::design::SPACE_SM;
 use gpui::{prelude::FluentBuilder, *};
 
-use super::{
-    OnSelectHandler,
-    table_data::{
-        Column, GridContext, TableData, TableDragData, apply_row_selection, with_drag_handlers,
-        wrap_with_context_menu,
-    },
+use super::table_data::{
+    Column, GridContext, OnSelectHandler, TableData, TableDragData, apply_row_selection,
+    with_drag_handlers, wrap_with_context_menu,
 };
 use crate::{
     components::{

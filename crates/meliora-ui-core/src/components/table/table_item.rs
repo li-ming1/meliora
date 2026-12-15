@@ -4,12 +4,9 @@ use gpui::{prelude::FluentBuilder, *};
 use indexmap::IndexMap;
 use rustc_hash::FxBuildHasher;
 
-use super::{
-    OnSelectHandler,
-    table_data::{
-        Column, GridContext, MIN_COLUMN_WIDTH, TABLE_IMAGE_COLUMN_WIDTH, TableData, TableDragData,
-        apply_row_selection, with_drag_handlers, wrap_with_context_menu,
-    },
+use super::table_data::{
+    Column, GridContext, MIN_COLUMN_WIDTH, OnSelectHandler, TABLE_IMAGE_COLUMN_WIDTH, TableData,
+    TableDragData, apply_row_selection, with_drag_handlers, wrap_with_context_menu,
 };
 use crate::design::SPACE_MD;
 use crate::theme::Theme;

@@ -1,4 +1,4 @@
-use std::{fmt::Debug, hash::Hash, sync::Arc};
+use std::{fmt::Debug, hash::Hash, rc::Rc, sync::Arc};
 
 use futures::future::BoxFuture;
 use gpui::{
@@ -10,13 +10,19 @@ use rustc_hash::FxBuildHasher;
 
 pub use crate::components::context::ContextMenuBuilder;
 
-use super::OnSelectHandler;
 use crate::components::{
     context::context,
     drag_drop::{AlbumDragData, DragPreview, TrackDragData},
     managed_image::ManagedImageKey,
 };
 use crate::theme::Theme;
+
+#[allow(type_alias_bounds)]
+pub type OnSelectHandler<T, C>
+where
+    C: Column,
+    T: TableData<C>,
+= Rc<dyn Fn(&mut App, &T::Identifier) + 'static>;
 
 #[derive(Clone, Debug)]
 pub enum TableDragData {

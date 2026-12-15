@@ -46,12 +46,7 @@ use table_item::{ROW_HEIGHT, TableItem};
 
 type RowMap<T, C> = FxHashMap<usize, Entity<TableItem<T, C>>>;
 
-#[allow(type_alias_bounds)]
-pub type OnSelectHandler<T, C>
-where
-    C: Column,
-    T: TableData<C>,
-= Rc<dyn Fn(&mut App, &T::Identifier) + 'static>;
+pub use table_data::OnSelectHandler;
 
 /// 预取带宽：可视行中心移动超过这条宽的一半时，表格在异步 runtime 上批量预取
 /// center ± `ROW_PREFETCH_PAD` 的完整行进 `TableData` 行缓存，于是新建的行命中缓存，
