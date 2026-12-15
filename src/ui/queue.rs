@@ -692,7 +692,7 @@ impl Render for QueueItem {
                                     div()
                                         .w_full()
                                         .text_ellipsis()
-                                        .font_weight(FontWeight::EXTRA_BOLD)
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         // 复用上面算好的每帧 `track_name`，
                                         // 不再每帧调一次 tr!
                                         .child(track_name),
@@ -700,6 +700,8 @@ impl Render for QueueItem {
                                 .child(
                                     div()
                                         .overflow_x_hidden()
+                                        .text_size(px(13.0))
+                                        .text_color(theme.text_secondary)
                                         .flex()
                                         .w_full()
                                         .max_w_full()
@@ -718,8 +720,7 @@ impl Render for QueueItem {
                                                 div()
                                                     .flex_shrink_0()
                                                     .ml(px(6.0))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(theme.text_secondary)
+                                                    .font_weight(FontWeight::MEDIUM)
                                                     .child(text),
                                             )
                                         }),

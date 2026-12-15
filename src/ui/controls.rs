@@ -55,13 +55,13 @@ fn swallow_press(_: &MouseDownEvent, window: &mut Window, cx: &mut App) {
 
 /// 上/下一曲按钮各自派发哪种走带动作。
 #[derive(Clone, Copy)]
-enum TransportAction {
+pub(super) enum TransportAction {
     Previous,
     Next,
 }
 
 impl TransportAction {
-    fn dispatch(self, window: &mut Window, cx: &mut App) {
+    pub(super) fn dispatch(self, window: &mut Window, cx: &mut App) {
         match self {
             TransportAction::Previous => window.dispatch_action(Box::new(Previous), cx),
             TransportAction::Next => window.dispatch_action(Box::new(Next), cx),
@@ -536,7 +536,7 @@ impl Render for Scrubber {
                             .text_color(theme.text)
                             .child(position_text),
                     )
-                    .when(window_width > px(900.0), |this| {
+                    .when(duration_ms > 0 && window_width > px(900.0), |this| {
                         this.child(
                             div()
                                 .line_height(rems(1.0))
@@ -549,12 +549,15 @@ impl Render for Scrubber {
                     })
                     .child(self.playback_section.clone())
                     .child(div().h(px(30.0)))
-                    .child(
-                        div()
-                            .ml(auto())
-                            .line_height(rems(1.0))
-                            .child(remaining_text),
-                    ),
+                    .when(duration_ms > 0, |row| {
+                        row.child(
+                            div()
+                                .ml(auto())
+                                .line_height(rems(1.0))
+                                .text_color(theme.text_secondary)
+                                .child(remaining_text),
+                        )
+                    }),
             )
             .child(
                 slider()

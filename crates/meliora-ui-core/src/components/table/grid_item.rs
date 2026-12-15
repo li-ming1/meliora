@@ -118,53 +118,55 @@ where
 
         container = with_drag_handlers(container, drag_data);
 
-        let mut img_container = div()
+        // 有专辑键也可能查不到图片。占位图与封面共用一个槽位，异步取图完成后由封面覆盖。
+        let img_container = div()
+            .relative()
             .w_full()
             .flex_1()
             .rounded(px(theme.radius_md))
             .shadow_md()
             .border_1()
             .border_color(theme.border_color)
-            .bg(theme.album_art_background)
-            .overflow_hidden();
-
-        if let Some(image) = self.image_key.clone() {
-            img_container = img_container.child(
-                managed_image((self.id.clone(), "grid_image"), image)
-                    .thumb_max(256)
-                    .w_full()
-                    .h_full()
-                    .aspect_square()
-                    .rounded(px(theme.radius_md))
-                    .object_fit(ObjectFit::Fill),
-            );
-        } else {
-            // 无封面或占位态：优雅的黑胶唱片浮雕与同心环光晕
-            img_container = img_container.child(
+            .bg(linear_gradient(
+                135.0,
+                linear_color_stop(theme.album_art_background, 0.0),
+                linear_color_stop(theme.background_secondary, 1.0),
+            ))
+            .overflow_hidden()
+            .child(
                 div()
-                    .size_full()
+                    .absolute()
+                    .inset_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(Rgba::new(0.08, 0.09, 0.12, 1.0))
                     .child(
                         div()
-                            .size(px(72.0))
+                            .size(px(76.0))
                             .rounded_full()
                             .border_1()
-                            .border_color(Rgba::new(1.0, 1.0, 1.0, 0.08))
-                            .bg(Rgba::new(1.0, 1.0, 1.0, 0.03))
+                            .border_color(theme.border_color)
+                            .bg(theme.album_art_background)
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(
                                 icon(DISC)
-                                    .size(px(32.0))
-                                    .text_color(Rgba::new(1.0, 1.0, 1.0, 0.22)),
+                                    .size(px(36.0))
+                                    .text_color(theme.text_secondary)
+                                    .opacity(0.65),
                             ),
                     ),
-            );
-        }
+            )
+            .when_some(self.image_key.clone(), |tile, image| {
+                tile.child(
+                    managed_image((self.id.clone(), "grid_image"), image)
+                        .thumb_max(256)
+                        .size_full()
+                        .rounded(px(theme.radius_md))
+                        .object_fit(ObjectFit::Cover),
+                )
+            });
 
         let content = container
             .child(img_container)

@@ -54,6 +54,7 @@ use meliora_library::Pool;
 
 use crate::ui::design::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::ui::{
+    actions::PlayPause,
     components::{
         drag_push_gate::DRAG_PUSH_INTERVAL,
         icons::{GRID, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon},
@@ -65,7 +66,7 @@ use crate::ui::{
         slider::slider,
         tooltip::build_tooltip,
     },
-    controls::InfoSection,
+    controls::{InfoSection, TransportAction},
     equalizer::spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
     lyrics::{Lyrics, lerp_color, word_progress},
     main_window::set_immersive,
@@ -112,6 +113,7 @@ type BackdropLayer = (ManagedImageKey, u64, (u32, u32));
 /// 海报墙最大列数与卡片间距（逻辑像素）。
 const POSTER_COLUMNS: usize = 6;
 const POSTER_GAP: f32 = 14.0;
+const POSTER_RADIUS: f32 = 14.0;
 /// 海报墙左右内边距合计（`px(16)` × 2）。
 const POSTER_PADDING: f32 = 32.0;
 /// 海报墙上下内边距合计（`pt(20)` + `pb(24)`）：滚动内容高 = 最高列 + 它。
@@ -224,10 +226,9 @@ pub struct ImmersiveView {
     info_section: Entity<InfoSection>,
     /// 镜像 `Models::immersive`；守每次观察者的 `notify`。
     active: bool,
-    /// 沉浸模式下的舞台展示形态：Classic（经典双栏）、PosterWall（瀑布流海报墙）、KineticLyrics（随意跳动巨幕歌词）。
+    /// 海报墙与动感歌词共用背景和播放状态。
     stage_mode: ImmersiveStageMode,
     poster_wall_scroll: ScrollHandle,
-    /// 右侧中控卡片是否折叠收起。
     /// 鼠标是否靠近/悬停在右侧中控区（实现靠边自动显现、移开自动消失）
     console_hovered: bool,
 
@@ -1149,8 +1150,8 @@ impl ImmersiveView {
                         .right_0()
                         .top(px(y))
                         .h(px(h))
-                        .rounded(px(16.0))
-                        .shadow_lg()
+                        .rounded(px(POSTER_RADIUS))
+                        .shadow_md()
                         .border_1()
                         .border_color(if is_playing_track {
                             theme.button_primary_border
@@ -1176,6 +1177,7 @@ impl ImmersiveView {
                             managed_image(("poster_img", idx), cover_key)
                                 .thumb_max(poster_thumb)
                                 .size_full()
+                                .rounded(px(POSTER_RADIUS - 1.0))
                                 .object_fit(ObjectFit::Cover),
                         )
                         .child(
@@ -1184,8 +1186,9 @@ impl ImmersiveView {
                                 .left_0()
                                 .right_0()
                                 .bottom_0()
-                                .pt(px(28.0))
-                                .pb(px(10.0))
+                                .rounded_b(px(POSTER_RADIUS - 1.0))
+                                .pt(px(42.0))
+                                .pb(SPACE_MD)
                                 .px(SPACE_MD)
                                 .bg(linear_gradient(
                                     0.0,
@@ -1224,17 +1227,17 @@ impl ImmersiveView {
                                         .text_size(if is_playing_track {
                                             px(15.0)
                                         } else {
-                                            px(12.0)
+                                            px(14.0)
                                         })
-                                        .font_weight(FontWeight::BOLD)
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(Rgba::new(1.0, 1.0, 1.0, 0.95))
                                         .truncate()
                                         .child(title),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(10.0))
-                                        .text_color(Rgba::new(1.0, 1.0, 1.0, 0.60))
+                                        .text_size(px(12.0))
+                                        .text_color(Rgba::new(1.0, 1.0, 1.0, 0.80))
                                         .truncate()
                                         .child(artist),
                                 )
@@ -1330,8 +1333,9 @@ impl Render for ImmersiveView {
         }
 
         let theme = cx.global::<Theme>();
-        let text = theme.text;
-        let text_secondary = theme.text_secondary;
+        // 沉浸页始终覆盖深色渐变和深色中控，浅色主题也需要亮色前景。
+        let text = Rgba::new(1.0, 1.0, 1.0, 0.96);
+        let text_secondary = Rgba::new(1.0, 1.0, 1.0, 0.74);
         let image_gen = self.image_element_key;
 
         // PlaybackInfo 的位置用毫秒。底栏时间标签与悬浮进度条在这里读取。
@@ -1396,10 +1400,16 @@ impl Render for ImmersiveView {
             .absolute()
             .top(px(14.0))
             .right(px(14.0))
-            .p(SPACE_SM)
-            .rounded(px(10.0))
-            .opacity(0.55)
-            .hover(|el| el.opacity(1.0).bg(Rgba::new(1.0, 1.0, 1.0, 0.10)))
+            .cursor_pointer()
+            .size(px(36.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(Rgba::new(1.0, 1.0, 1.0, 0.24))
+            .bg(Rgba::new(0.04, 0.05, 0.08, 0.78))
+            .hover(|el| el.bg(theme.button_primary))
             .on_click(|_: &ClickEvent, _, cx| set_immersive(false, cx))
             .tooltip(build_tooltip(tr!("IMMERSIVE_EXIT", "Exit Immersive Mode")))
             .child(icon(MINIMIZE).size(px(18.0)).text_color(text));
@@ -1886,6 +1896,7 @@ impl Render for ImmersiveView {
                                             managed_image(("stage-console-art", image_gen), key)
                                                 .thumb_max(512)
                                                 .size_full()
+                                                .rounded(px(15.0))
                                                 .object_fit(ObjectFit::Cover),
                                         )
                                     }),
@@ -1988,8 +1999,10 @@ impl Render for ImmersiveView {
                                                             Rgba::new(1.0, 1.0, 1.0, 0.95),
                                                         ),
                                                     )
-                                                    .on_click(|_, _, cx| {
-                                                        cx.global::<PlaybackInterface>().previous();
+                                                    .tooltip(build_tooltip(tr!("PREVIOUS_TRACK")))
+                                                    .on_click(|_, window, cx| {
+                                                        TransportAction::Previous
+                                                            .dispatch(window, cx);
                                                     }),
                                             )
                                             .child(
@@ -2010,18 +2023,16 @@ impl Render for ImmersiveView {
                                                             .size(px(22.0))
                                                             .text_color(theme.button_primary_text),
                                                     )
-                                                    .on_click(|_, _, cx| {
-                                                        let state = *cx
-                                                            .global::<PlaybackInfo>()
-                                                            .playback_state
-                                                            .read(cx);
-                                                        let interface =
-                                                            cx.global::<PlaybackInterface>();
-                                                        if state == PlaybackState::Playing {
-                                                            interface.pause();
-                                                        } else {
-                                                            interface.play();
-                                                        }
+                                                    .tooltip(build_tooltip(if playing {
+                                                        tr!("PAUSE")
+                                                    } else {
+                                                        tr!("PLAY")
+                                                    }))
+                                                    .on_click(|_, window, cx| {
+                                                        window.dispatch_action(
+                                                            Box::new(PlayPause),
+                                                            cx,
+                                                        );
                                                     }),
                                             )
                                             .child(
@@ -2042,8 +2053,9 @@ impl Render for ImmersiveView {
                                                             Rgba::new(1.0, 1.0, 1.0, 0.95),
                                                         ),
                                                     )
-                                                    .on_click(|_, _, cx| {
-                                                        cx.global::<PlaybackInterface>().next();
+                                                    .tooltip(build_tooltip(tr!("NEXT_TRACK")))
+                                                    .on_click(|_, window, cx| {
+                                                        TransportAction::Next.dispatch(window, cx);
                                                     }),
                                             ),
                                     )

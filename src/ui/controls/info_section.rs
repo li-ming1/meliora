@@ -692,7 +692,7 @@ impl Render for InfoSection {
                                 .child(
                                     div()
                                         .id("info-section-track-name")
-                                        .font_weight(FontWeight::EXTRA_BOLD)
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_ellipsis()
                                         .w_full()
                                         .when_some(album_navigation_track, |this, track| {
@@ -714,6 +714,8 @@ impl Render for InfoSection {
                                         .child(
                                             div()
                                                 .id("info-section-artist-name")
+                                                .text_size(px(13.0))
+                                                .text_color(theme.text_secondary)
                                                 .text_ellipsis()
                                                 .flex_shrink(1.0)
                                                 .when_some(

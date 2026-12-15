@@ -1468,9 +1468,8 @@ impl Element for ManagedImage {
             let mut corners = Corners::default();
             corners.refine(&self.style.corner_radii);
             let corner_radii = corners.to_pixels(window.rem_size());
-            if let Err(e) =
-                window.paint_image(new_bounds, new_bounds, corner_radii, image, 0, false)
-            {
+            // Cover 缩放后会超出布局，按原始槽位裁切，圆角才落在可见边缘。
+            if let Err(e) = window.paint_image(bounds, new_bounds, corner_radii, image, 0, false) {
                 error!("Failed to paint image: {:?}", e);
             }
         }
