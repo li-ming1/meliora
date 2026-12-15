@@ -529,6 +529,16 @@ pub fn toggle_like<E: HasLikedState + 'static>(track_id: i64, entity: Entity<E>,
 /// 刻意忽略：调用方历史上要么传曲目 id、要么传 playlist_item 行 id，两者都表示
 /// 「已收藏」。
 pub fn toggle_like_by_id(track_id: i64, is_liked: Option<i64>, cx: &mut App) {
+    toggle_like_by_id_with_result(track_id, is_liked, cx, |_, _| {});
+}
+
+/// 播放中的曲目可能在写库期间更换。由调用方在收到结果时校验曲目，再更新显示。
+pub fn toggle_like_by_id_with_result(
+    track_id: i64,
+    is_liked: Option<i64>,
+    cx: &mut App,
+    on_result: impl FnOnce(bool, &mut App) + 'static,
+) {
     let pool = cx.global::<Pool>().0.clone();
     let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
 
@@ -546,15 +556,15 @@ pub fn toggle_like_by_id(track_id: i64, is_liked: Option<i64>, cx: &mut App) {
             }
         });
 
-        if !like_task_succeeded(
+        let succeeded = like_task_succeeded(
             task.await,
             "could not toggle like",
             "like/unlike task panicked",
-        ) {
-            return;
+        );
+        cx.update(|cx| on_result(succeeded, cx));
+        if succeeded {
+            announce_playlist_update(&playlist_tracker, cx, LIKED_SONGS_PLAYLIST_ID);
         }
-
-        announce_playlist_update(&playlist_tracker, cx, LIKED_SONGS_PLAYLIST_ID);
     })
     .detach();
 }

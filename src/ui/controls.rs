@@ -104,12 +104,17 @@ pub struct Controls {
 }
 
 impl Controls {
-    pub fn new(cx: &mut App, show_queue: Entity<bool>, show_lyrics: Entity<bool>) -> Entity<Self> {
+    pub fn new(
+        cx: &mut App,
+        info_section: Entity<InfoSection>,
+        show_queue: Entity<bool>,
+        show_lyrics: Entity<bool>,
+    ) -> Entity<Self> {
         let models = cx.global::<Models>();
         let left_width = models.controls_left_width.clone();
         let right_width = models.controls_right_width.clone();
         cx.new(|cx| Self {
-            info_section: InfoSection::new(cx),
+            info_section,
             scrubber: Scrubber::new(cx),
             secondary_controls: SecondaryControls::new(cx, show_queue, show_lyrics),
             left_width,

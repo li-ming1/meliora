@@ -55,7 +55,7 @@ use super::{
         modal::{self, ModalActive},
         window_chrome::window_chrome,
     },
-    controls::Controls,
+    controls::{Controls, InfoSection},
     global_actions::register_actions,
     header::Header,
     immersive::ImmersiveView,
@@ -621,9 +621,15 @@ fn build_main_window(
             crate::tray::handle_close_request(window, cx)
         });
 
+        let info_section = timed_build("info_section", &mut view_build_us, || InfoSection::new(cx));
         MainWindow {
             controls: timed_build("controls", &mut view_build_us, || {
-                Controls::new(cx, show_queue.clone(), show_lyrics.clone())
+                Controls::new(
+                    cx,
+                    info_section.clone(),
+                    show_queue.clone(),
+                    show_lyrics.clone(),
+                )
             }),
             sidebar: timed_build("sidebar", &mut view_build_us, || {
                 let nav_model = cx.global::<Models>().switcher_model.clone();
@@ -642,7 +648,7 @@ fn build_main_window(
             immersive,
             immersive_change: None,
             immersive_view: timed_build("immersive_view", &mut view_build_us, || {
-                ImmersiveView::new(cx, lyrics_model)
+                ImmersiveView::new(cx, lyrics_model, info_section)
             }),
             about_focus,
             missing_folder_dialog: timed_build("missing_folder_dialog", &mut view_build_us, || {

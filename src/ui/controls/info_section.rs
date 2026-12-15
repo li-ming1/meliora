@@ -23,7 +23,7 @@ use crate::ui::{
     },
     models::{
         CurrentTrack, HasLikedState, LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo,
-        subscribe_liked_updates, toggle_like,
+        subscribe_liked_updates, toggle_like_by_id_with_result,
     },
     queue_metadata,
     theme::Theme,
@@ -36,7 +36,7 @@ use meliora_library::types::Track;
 use meliora_playback::{events::PlaybackState, queue::QueueItemUIData};
 use std::{path::PathBuf, rc::Rc};
 
-use crate::ui::design::{SPACE_MD, SPACE_XS};
+use crate::ui::design::SPACE_MD;
 
 /// 当前正在播放的在线曲目（若有）：用运行中的流 URL 经逐音源的注册表反查回它的来源。
 #[cfg(feature = "kugou")]
@@ -59,6 +59,37 @@ impl OnlinePlayingTrack {
     }
 }
 
+/// 当前曲目与账号共用一次写入。切换来源时使旧查询、旧写入回调和已绘制的按钮一起失效。
+#[derive(Default)]
+struct LikeRequest {
+    generation: u64,
+    pending: bool,
+}
+
+impl LikeRequest {
+    fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = false;
+    }
+
+    fn begin(&mut self, rendered: u64) -> Option<u64> {
+        if self.pending || rendered != self.generation {
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = true;
+        Some(self.generation)
+    }
+
+    fn finish(&mut self, generation: u64) -> bool {
+        if generation != self.generation || !self.pending {
+            return false;
+        }
+        self.pending = false;
+        true
+    }
+}
+
 pub struct InfoSection {
     track_name: Option<SharedString>,
     artist_name: Option<SharedString>,
@@ -77,9 +108,7 @@ pub struct InfoSection {
     online_track: Option<OnlinePlayingTrack>,
     #[cfg(feature = "kugou")]
     is_online_liked: bool,
-    /// 在线点赞动作/查询代纪：点击与切歌都会递增，旧查询或旧请求的回调不得覆盖新状态。
-    #[cfg(feature = "kugou")]
-    online_liked_generation: u64,
+    like_request: LikeRequest,
     queue_item_data: Option<Entity<Option<QueueItemUIData>>>,
     queue_item_subscription: Option<Subscription>,
 }
@@ -148,6 +177,10 @@ impl InfoSection {
             #[cfg(feature = "kugou")]
             cx.observe_global::<crate::ui::kugou::account::KugouAccountEpoch>(
                 |this: &mut Self, cx: &mut Context<Self>| {
+                    if this.current_library_track.is_some() {
+                        return;
+                    }
+                    this.like_request.invalidate();
                     this.detect_online_track();
                     this.schedule_online_liked_query(cx);
                     cx.notify();
@@ -173,8 +206,7 @@ impl InfoSection {
                 online_track: None,
                 #[cfg(feature = "kugou")]
                 is_online_liked: false,
-                #[cfg(feature = "kugou")]
-                online_liked_generation: 0,
+                like_request: LikeRequest::default(),
                 queue_item_data: None,
                 queue_item_subscription: None,
             };
@@ -292,7 +324,6 @@ impl InfoSection {
         }
         self.online_track = matched;
         self.is_online_liked = false;
-        self.online_liked_generation = self.online_liked_generation.wrapping_add(1);
     }
 
     /// 为"当前在线曲目是否已在其音源的喜欢列表里"发起一次后台查询，落地后再反映结果
@@ -303,7 +334,7 @@ impl InfoSection {
             return;
         };
         let identity = track.identity();
-        let generation = self.online_liked_generation;
+        let generation = self.like_request.generation;
         cx.spawn(async move |this, cx| {
             let liked = match &track {
                 OnlinePlayingTrack::Kugou(track) => {
@@ -312,7 +343,7 @@ impl InfoSection {
             };
             this.update(cx, |this, cx| {
                 // 只有仍停在同一首曲目、且期间没有新的点击/查询时才应用。
-                if this.online_liked_generation == generation
+                if this.like_request.generation == generation
                     && this
                         .online_track
                         .as_ref()
@@ -327,89 +358,105 @@ impl InfoSection {
         .detach();
     }
 
-    /// 本区右端的星标按钮：曲目被喜欢时（音乐库行或在线音源）填充，切换适用于当前
-    /// 曲目的那套喜欢状态。
-    fn like_button(&self, cx: &Context<Self>, is_liked_filled: bool, track_id: Option<i64>) -> Div {
-        let theme = cx.global::<Theme>();
+    /// 播放栏和沉浸页都从同一个实体读取曲目和收藏状态。没有可操作的身份时隐藏按钮。
+    fn liked(&self) -> Option<bool> {
+        if self.current_library_track.is_some() {
+            return Some(self.is_liked.is_some());
+        }
+        #[cfg(feature = "kugou")]
+        if let Some(OnlinePlayingTrack::Kugou(track)) = &self.online_track
+            && !track.hash.is_empty()
+        {
+            return Some(self.is_online_liked);
+        }
+        None
+    }
 
-        div().pb(px(6.0)).h_full().flex().ml_auto().child(
-            div()
-                .id("info-like")
-                .my_auto()
-                .rounded_sm()
-                .p(SPACE_XS)
-                .cursor_pointer()
-                .hover(|this| this.bg(theme.button_secondary_hover))
-                .active(|this| this.bg(theme.button_secondary_active))
-                .child(
-                    icon(if is_liked_filled { STAR_FILLED } else { STAR })
-                        .size(ICON_SM)
-                        .text_color(if is_liked_filled {
-                            theme.liked_song
-                        } else {
-                            theme.text_secondary
-                        }),
-                )
-                .when(is_liked_filled, |this| {
-                    this.tooltip(build_tooltip(tr!("UNLIKE", "Unlike")))
-                })
-                .when(!is_liked_filled, |this| {
-                    this.tooltip(build_tooltip(tr!("LIKE", "Like")))
-                })
-                .on_click(cx.listener(move |_this, _, _, cx| {
-                    if let Some(track_id) = track_id {
-                        toggle_like(track_id, cx.entity(), cx);
+    pub(crate) fn like_button(
+        &self,
+        owner: WeakEntity<Self>,
+        id: &'static str,
+        cx: &App,
+    ) -> Option<Stateful<Div>> {
+        let liked = self.liked()?;
+        let theme = cx.global::<Theme>();
+        let rendered = self.like_request.generation;
+        let label = if liked {
+            tr!("UNLIKE", "Unlike")
+        } else {
+            tr!("LIKE", "Like")
+        };
+        let button = div()
+            .id(id)
+            .rounded_full()
+            .size(px(30.0))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                icon(if liked { STAR_FILLED } else { STAR })
+                    .size(ICON_SM)
+                    .text_color(if liked {
+                        theme.liked_song
                     } else {
-                        #[cfg(feature = "kugou")]
-                        {
-                            let this = _this;
-                            if let Some(online) = this.online_track.clone() {
-                                match &online {
-                                    OnlinePlayingTrack::Kugou(track) => {
-                                        let generation =
-                                            this.online_liked_generation.wrapping_add(1);
-                                        this.online_liked_generation = generation;
-                                        let entity = cx.weak_entity();
-                                        if this.is_online_liked {
-                                            kugou_unlike_track_with_result(
-                                                cx,
-                                                track,
-                                                move |removed, cx| {
-                                                    let _ = entity.update(cx, |this, cx| {
-                                                        if this.online_liked_generation
-                                                            == generation
-                                                        {
-                                                            this.is_online_liked = !removed;
-                                                            cx.notify();
-                                                        }
-                                                    });
-                                                },
-                                            );
-                                        } else {
-                                            kugou_like_track_with_result(
-                                                cx,
-                                                track,
-                                                move |liked, cx| {
-                                                    let _ = entity.update(cx, |this, cx| {
-                                                        if this.online_liked_generation
-                                                            == generation
-                                                        {
-                                                            this.is_online_liked = liked;
-                                                            cx.notify();
-                                                        }
-                                                    });
-                                                },
-                                            );
-                                        }
-                                    }
-                                }
-                                this.is_online_liked = !this.is_online_liked;
-                                cx.notify();
-                            }
-                        }
-                    }
-                })),
+                        theme.text_secondary
+                    }),
+            )
+            .tooltip(build_tooltip(label));
+        if self.like_request.pending {
+            return Some(button.opacity(0.6));
+        }
+        Some(
+            button
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.button_secondary_hover))
+                .active(|s| s.bg(theme.button_secondary_active))
+                .on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, |this, cx| this.toggle_current_like(rendered, cx));
+                }),
         )
+    }
+
+    fn toggle_current_like(&mut self, rendered: u64, cx: &mut Context<Self>) {
+        let Some(liked) = self.liked() else { return };
+        let Some(generation) = self.like_request.begin(rendered) else {
+            return;
+        };
+        let entity = cx.weak_entity();
+        let on_result = move |success: bool, cx: &mut App| {
+            let _ = entity.update(cx, |this, cx| {
+                if !this.like_request.finish(generation) {
+                    return;
+                }
+                let filled = if success { !liked } else { liked };
+                if let Some(track) = &this.current_library_track {
+                    this.is_liked = filled.then_some(track.id);
+                } else {
+                    #[cfg(feature = "kugou")]
+                    {
+                        this.is_online_liked = filled;
+                    }
+                }
+                cx.notify();
+            });
+        };
+        cx.notify();
+        if let Some(track) = &self.current_library_track {
+            let previous = self.is_liked;
+            self.is_liked = (!liked).then_some(track.id);
+            toggle_like_by_id_with_result(track.id, previous, cx, on_result);
+            return;
+        }
+        #[cfg(feature = "kugou")]
+        if let Some(OnlinePlayingTrack::Kugou(track)) = &self.online_track {
+            self.is_online_liked = !liked;
+            if liked {
+                kugou_unlike_track_with_result(cx, track, on_result);
+            } else {
+                kugou_like_track_with_result(cx, track, on_result);
+            }
+        }
     }
 
     /// 清掉所有由曲目派生的状态并启动一次全新的音乐库解析。名称/艺术家来自元数据模型
@@ -419,6 +466,7 @@ impl InfoSection {
         current_track: Option<&CurrentTrack>,
         cx: &mut Context<Self>,
     ) {
+        self.like_request.invalidate();
         self.current_track_path = current_track.map(|track| track.get_path().clone());
         self.track_name = None;
         self.artist_name = None;
@@ -435,10 +483,13 @@ impl InfoSection {
     /// DB 查询，过去这些会把 UI 线程堵住。代号守卫会丢弃来自已经切走的曲目的结果；
     /// 落地之前本区继续显示已知的元数据（名称/艺术家/封面），只是没有音乐库动作。
     fn spawn_library_resolve(&mut self, cx: &mut Context<Self>) {
+        self.library_resolve_generation = self.library_resolve_generation.wrapping_add(1);
         let Some(track_path) = self.current_track_path.clone() else {
             return;
         };
-        self.library_resolve_generation += 1;
+        if meliora_core::media::is_http_path(&track_path) {
+            return;
+        }
         let generation = self.library_resolve_generation;
         let pool = cx.global::<meliora_library::Pool>().0.clone();
 
@@ -629,18 +680,6 @@ impl Render for InfoSection {
                         )
                     })
                     .when(*state != PlaybackState::Stopped, |e| {
-                        let is_liked = self.is_liked;
-                        let track_id = self.current_library_track.as_ref().map(|t| t.id);
-                        #[cfg(feature = "kugou")]
-                        let is_liked_filled = (track_id.is_some() && is_liked.is_some())
-                            || (self.online_track.is_some() && self.is_online_liked);
-                        #[cfg(not(feature = "kugou"))]
-                        let is_liked_filled = is_liked.is_some();
-                        #[cfg(feature = "kugou")]
-                        let has_track = track_id.is_some() || self.online_track.is_some();
-                        #[cfg(not(feature = "kugou"))]
-                        let has_track = track_id.is_some();
-
                         e.child(
                             div()
                                 .flex()
@@ -733,9 +772,20 @@ impl Render for InfoSection {
                                         }),
                                 ),
                         )
-                        .when(has_track, |e| {
-                            e.child(self.like_button(cx, is_liked_filled, track_id))
-                        })
+                        .when_some(
+                            self.like_button(cx.weak_entity(), "info-like", cx),
+                            |e, button| {
+                                e.child(
+                                    div()
+                                        .pb(px(6.0))
+                                        .h_full()
+                                        .flex()
+                                        .ml_auto()
+                                        .items_center()
+                                        .child(button),
+                                )
+                            },
+                        )
                     }),
             );
 
@@ -782,5 +832,25 @@ impl Render for InfoSection {
         } else {
             content.into_any_element()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LikeRequest;
+
+    #[test]
+    fn like_request_rejects_repeat_clicks_and_stale_completions() {
+        let mut request = LikeRequest::default();
+        let first = request.begin(0).unwrap();
+        assert!(request.begin(first).is_none());
+        request.invalidate();
+        assert!(request.begin(first).is_none());
+        let next = request.begin(request.generation).unwrap();
+        assert!(!request.finish(first));
+        assert!(request.pending);
+        assert!(request.finish(next));
+        assert!(!request.pending);
+        assert!(!request.finish(next));
     }
 }

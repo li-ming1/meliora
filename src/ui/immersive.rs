@@ -56,7 +56,7 @@ use crate::ui::design::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE
 use crate::ui::{
     components::{
         drag_push_gate::DRAG_PUSH_INTERVAL,
-        icons::{GRID, HEART_FILLED, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon},
+        icons::{GRID, MINIMIZE, NEXT_TRACK, PAUSE, PLAY, PREV_TRACK, VOLUME, icon},
         managed_image::{
             ImageCacheMode, ManagedImageKey, RENDER_CACHE_PRESSURE_KEEP, backdrop_cache_contains,
             backdrop_cache_shrink, backdrop_decode_allowed, managed_image, memory_pressure,
@@ -65,6 +65,7 @@ use crate::ui::{
         slider::slider,
         tooltip::build_tooltip,
     },
+    controls::InfoSection,
     equalizer::spectrum::{SpectrumData, SpectrumState, ensure_analyzer},
     lyrics::{Lyrics, lerp_color, word_progress},
     main_window::set_immersive,
@@ -220,6 +221,7 @@ fn poster_scroll_top(handle_offset_y: f32, content_height: f32, viewport_height:
 
 pub struct ImmersiveView {
     focus_handle: FocusHandle,
+    info_section: Entity<InfoSection>,
     /// 镜像 `Models::immersive`；守每次观察者的 `notify`。
     active: bool,
     /// 沉浸模式下的舞台展示形态：Classic（经典双栏）、PosterWall（瀑布流海报墙）、KineticLyrics（随意跳动巨幕歌词）。
@@ -323,11 +325,25 @@ impl Focusable for ImmersiveView {
 }
 
 impl ImmersiveView {
-    pub fn new(cx: &mut App, lyrics: Entity<Lyrics>) -> Entity<Self> {
+    pub fn new(
+        cx: &mut App,
+        lyrics: Entity<Lyrics>,
+        info_section: Entity<InfoSection>,
+    ) -> Entity<Self> {
         cx.new(|cx| {
             let info = cx.global::<PlaybackInfo>().clone();
             let immersive_flag = cx.global::<Models>().immersive.clone();
             let queue = cx.global::<Models>().queue.clone();
+
+            cx.observe(&info_section, |this: &mut ImmersiveView, _, cx| {
+                if this.active
+                    && this.console_hovered
+                    && this.stage_mode == ImmersiveStageMode::KineticLyrics
+                {
+                    cx.notify();
+                }
+            })
+            .detach();
 
             // 全屏切换本身住在 `set_immersive`（它需要窗口句柄）；这个观察者
             // 只把旗标镜像进视图自己的状态。
@@ -428,6 +444,7 @@ impl ImmersiveView {
 
             let mut this = Self {
                 focus_handle: cx.focus_handle(),
+                info_section,
                 active: *immersive_flag.read(cx),
                 stage_mode: ImmersiveStageMode::PosterWall,
                 poster_wall_scroll: ScrollHandle::new(),
@@ -2065,33 +2082,23 @@ impl Render for ImmersiveView {
                                                         cx.notify();
                                                     })),
                                             )
-                                            .child(
-                                                div()
-                                                    .id("console-heart-btn")
-                                                    .cursor_pointer()
-                                                    .px(px(14.0))
-                                                    .py(SPACE_SM)
-                                                    .rounded(px(theme.radius_md))
-                                                    .bg(Rgba::new(0.72, 0.12, 0.22, 0.95))
-                                                    .border_1()
-                                                    .border_color(Rgba::new(1.0, 0.40, 0.50, 0.35))
-                                                    .hover(|s| {
-                                                        s.bg(Rgba::new(0.85, 0.14, 0.26, 1.0))
+                                            .when_some(
+                                                self.info_section.read(cx).like_button(
+                                                    self.info_section.downgrade(),
+                                                    "console-heart-btn",
+                                                    cx,
+                                                ),
+                                                |row, button| {
+                                                    row.child(
+                                                        button
+                                                            .size(px(36.0))
+                                                            .bg(Rgba::new(1.0, 1.0, 1.0, 0.12))
+                                                            .border_1()
                                                             .border_color(Rgba::new(
-                                                                1.0, 0.50, 0.60, 0.60,
-                                                            ))
-                                                    })
-                                                    .active(|s| {
-                                                        s.bg(Rgba::new(0.60, 0.08, 0.16, 1.0))
-                                                    })
-                                                    .shadow_md()
-                                                    .child(
-                                                        icon(HEART_FILLED)
-                                                            .size(px(16.0))
-                                                            .text_color(Rgba::new(
-                                                                1.0, 0.92, 0.95, 1.0,
+                                                                1.0, 1.0, 1.0, 0.22,
                                                             )),
-                                                    ),
+                                                    )
+                                                },
                                             ),
                                     ),
                             )
