@@ -224,10 +224,11 @@ struct SmoothedParams {
 
 impl SmoothedParams {
     fn from_band(band: &EqBandSettings) -> Self {
+        let band = band.sanitized();
         Self {
-            frequency: clamp_finite(band.frequency, MIN_FREQUENCY, MAX_FREQUENCY, MIN_FREQUENCY),
-            gain_db: clamp_finite(band.gain_db, -MAX_GAIN_DB, MAX_GAIN_DB, 0.0),
-            q: clamp_finite(band.q, MIN_Q, MAX_Q, 1.0),
+            frequency: band.frequency,
+            gain_db: band.gain_db,
+            q: band.q,
         }
     }
 
@@ -1358,6 +1359,29 @@ mod tests {
             proc.bands[0].coeffs,
             Biquad::new(EqBandKind::Bell, 96_000.0, 25_000.0, 12.0, 1.0)
         );
+    }
+
+    #[test]
+    fn smoothing_targets_match_settings_before_sample_rate_clamping() {
+        let raw = [
+            band(EqBandKind::Bell, 48_000.0, -99.0, 0.0),
+            band(
+                EqBandKind::Notch,
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ),
+        ];
+        let mut saved = config(true, &raw);
+        saved.sanitize();
+        for (input, expected) in raw.iter().zip(&saved.bands) {
+            let target = SmoothedParams::from_band(input);
+            assert_eq!(target.frequency, expected.frequency);
+            assert_eq!(target.gain_db, expected.gain_db);
+            assert_eq!(target.q, expected.q);
+        }
+        // 换设备时还要恢复原频率，目标值不能提前按当前采样率截断。
+        assert_eq!(saved.bands[0].frequency, MAX_FREQUENCY);
     }
 
     #[test]

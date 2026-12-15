@@ -67,6 +67,19 @@ pub struct EqBandSettings {
     pub enabled: bool,
 }
 
+impl EqBandSettings {
+    /// 磁盘设置和运行时平滑目标共用的取值域。采样率上限由 DSP 在计算系数时应用。
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        Self {
+            frequency: clamp_finite(self.frequency, MIN_FREQUENCY, MAX_FREQUENCY, MIN_FREQUENCY),
+            gain_db: clamp_finite(self.gain_db, -MAX_GAIN_DB, MAX_GAIN_DB, 0.0),
+            q: clamp_finite(self.q, MIN_Q, MAX_Q, 1.0),
+            ..self
+        }
+    }
+}
+
 impl Default for EqBandSettings {
     fn default() -> Self {
         Self {
@@ -92,10 +105,7 @@ pub struct EqualizerSettings {
 impl EqualizerSettings {
     pub fn sanitize(&mut self) {
         for band in &mut self.bands {
-            band.frequency =
-                clamp_finite(band.frequency, MIN_FREQUENCY, MAX_FREQUENCY, MIN_FREQUENCY);
-            band.gain_db = clamp_finite(band.gain_db, -MAX_GAIN_DB, MAX_GAIN_DB, 0.0);
-            band.q = clamp_finite(band.q, MIN_Q, MAX_Q, 1.0);
+            *band = band.sanitized();
         }
     }
 }
