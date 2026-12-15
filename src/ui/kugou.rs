@@ -3,8 +3,6 @@
 
 pub mod download;
 
-pub use download::download_track_ui;
-
 /// 酷狗曲目行本地化后的「下载」标签。只定义一次，i18n 生成器因此绝不会看到
 /// 重复的 `KUGOU_DOWNLOAD` 键。
 pub fn download_label() -> cntp_i18n::I18nString {

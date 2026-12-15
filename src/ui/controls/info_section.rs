@@ -755,7 +755,7 @@ impl Render for InfoSection {
                 OnlinePlayingTrack::Kugou(track) => (
                     SharedString::from(crate::ui::kugou::download_label()),
                     Rc::new(move |cx: &mut App| {
-                        crate::ui::kugou::download_track_ui(cx, track.clone())
+                        crate::ui::kugou::download::download_track_ui(cx, track.clone())
                     }) as Rc<dyn Fn(&mut App)>,
                 ),
             });

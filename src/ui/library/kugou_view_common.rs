@@ -241,7 +241,7 @@ pub(crate) fn kugou_track_row_view<V: 'static>(
             view.update(cx, |this, cx| on_like(this, &like, cx));
         },
         move |_, _, cx| {
-            crate::ui::kugou::download_track_ui(cx, (*download).clone());
+            crate::ui::kugou::download::download_track_ui(cx, (*download).clone());
         },
     )
     .into_any_element()

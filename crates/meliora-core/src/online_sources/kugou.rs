@@ -15,6 +15,7 @@ use std::{
 use gpui::SharedString;
 use serde_json::Value;
 
+use super::provider::{OnlineIdentity, OnlineSourceProvider, OnlineTrackMatch, RefreshContext};
 use super::stream_registry::{STREAM_MAP_CAP, StreamMapPersistence};
 use crate::duration::format as format_duration;
 use crate::kugou;
@@ -875,15 +876,15 @@ pub fn invalidate_liked_cache() {
 pub struct KugouSource;
 
 #[async_trait::async_trait]
-impl super::OnlineSourceProvider for KugouSource {
-    fn handles(&self, identity: &super::OnlineIdentity) -> bool {
-        matches!(identity, super::OnlineIdentity::Kugou { .. })
+impl OnlineSourceProvider for KugouSource {
+    fn handles(&self, identity: &OnlineIdentity) -> bool {
+        matches!(identity, OnlineIdentity::Kugou { .. })
     }
 
-    fn identify_path(&self, path: &Path) -> Option<super::OnlineTrackMatch> {
+    fn identify_path(&self, path: &Path) -> Option<OnlineTrackMatch> {
         let track = online_track_matching_path(path)?;
-        Some(super::OnlineTrackMatch {
-            identity: super::OnlineIdentity::Kugou {
+        Some(OnlineTrackMatch {
+            identity: OnlineIdentity::Kugou {
                 hash: track.hash.clone(),
                 mix_song_id: track.mix_song_id,
                 album_id: track.album_id,
@@ -896,11 +897,11 @@ impl super::OnlineSourceProvider for KugouSource {
 
     async fn refresh_url(
         &self,
-        identity: &super::OnlineIdentity,
-        ctx: &super::RefreshContext<'_>,
+        identity: &OnlineIdentity,
+        ctx: &RefreshContext<'_>,
     ) -> Option<String> {
         // 酷狗是唯一编进来的 provider，所以注册表交给这个 trait 的永远是酷狗变体。
-        let super::OnlineIdentity::Kugou {
+        let OnlineIdentity::Kugou {
             hash,
             mix_song_id,
             album_id,
