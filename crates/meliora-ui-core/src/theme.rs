@@ -5,7 +5,7 @@
 //! `ThemeEvTransmitter` 的 `EventEmitter<Theme>` 通知观察者。
 //! 手写 visitor（而非 `derive(Deserialize)`）是为了将未知字段交给 `IgnoredAny`——主题文件是
 //! 用户可编辑的，新增字段不得让旧版本报错；颜色字面量只支持 `#rgb/#rgba/#rrggbb/#rrggbbaa`。
-//! 主题目录监听与设置 watcher 是两条独立链路（这里只看 `THEMES_DIR_NAME` 下的文件）。
+//! 主题目录监听与设置 watcher 是两条独立链路（监听根目录旧主题和 `THEMES_DIR_NAME` 下的文件）。
 use std::{
     fs::{self, File},
     io::BufReader,
@@ -16,7 +16,7 @@ use std::{
 
 use gpui::{App, AppContext, AsyncApp, Entity, EventEmitter, Global, Rgba, rgb, rgba};
 use meliora_core::sync::RecoveredRwLock;
-use meliora_settings::SettingsGlobal;
+use meliora_settings::{LEGACY_THEME_FILE_NAME, SettingsGlobal};
 use notify::{Event, RecursiveMode, Watcher};
 use serde::{
     Deserialize, Deserializer,
@@ -729,8 +729,6 @@ impl Theme {
     }
 }
 
-/// 从数据目录根读到的旧版单文件主题。
-pub(crate) const LEGACY_THEME_PATH: &str = "theme.json";
 /// 数据目录下的子目录，每个 `<name>.json` 文件是一个主题。
 pub const THEMES_DIR_NAME: &str = "themes";
 
@@ -782,10 +780,10 @@ pub fn discover_theme_options(data_dir: &Path) -> Vec<ThemeOption> {
         },
     ];
 
-    let legacy_theme = data_dir.join(LEGACY_THEME_PATH);
+    let legacy_theme = data_dir.join(LEGACY_THEME_FILE_NAME);
     if legacy_theme.is_file() {
         themes.push(ThemeOption {
-            id: Some(LEGACY_THEME_PATH.to_string()),
+            id: Some(LEGACY_THEME_FILE_NAME.to_string()),
             label: "Legacy".to_string(),
         });
     }
@@ -846,8 +844,9 @@ pub(crate) fn load_selected_theme(data_dir: &Path, selected_theme: Option<&str>)
 
 /// 把文件系统路径转换成主题相对路径，以便比较。
 fn theme_relative_path_for_event(data_dir: &Path, path: &Path) -> Option<String> {
-    if path.parent() == Some(data_dir) && path.file_name() == Some(LEGACY_THEME_PATH.as_ref()) {
-        return Some(LEGACY_THEME_PATH.to_string());
+    if path.parent() == Some(data_dir) && path.file_name() == Some(LEGACY_THEME_FILE_NAME.as_ref())
+    {
+        return Some(LEGACY_THEME_FILE_NAME.to_string());
     }
 
     let themes_dir = data_dir.join(THEMES_DIR_NAME);
@@ -1038,6 +1037,7 @@ pub fn setup_theme_with_options(cx: &mut App, data_dir: PathBuf, theme_options: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meliora_test_support::TestDir;
 
     /// 把宏体里那份「键名 => 字段名」清单当数据取出来，两个测试共用。
     fn deserialization_arms() -> Vec<(String, String)> {
@@ -1154,5 +1154,28 @@ mod tests {
             3,
             "三个 radius_* 都应落到 f32 字段上"
         );
+    }
+
+    #[test]
+    fn migrated_theme_is_discoverable_loadable_and_watched() {
+        let dir = TestDir::new("meliora-legacy-theme");
+        let file = dir.join("theme.json");
+        fs::write(&file, r#"{"radius_sm": 17.0}"#).unwrap();
+
+        // 用真实旧文件名，避免生产常量改名时测试夹具也跟着变。
+        let settings =
+            meliora_settings::create_settings(&dir.join("settings.json")).into_settings();
+        let selected = settings.interface.theme.as_deref();
+        assert_eq!(selected, Some("theme.json"));
+        let options = discover_theme_options(dir.path());
+        assert!(
+            options
+                .iter()
+                .any(|option| option.id.as_deref() == selected)
+        );
+        assert_eq!(load_selected_theme(dir.path(), selected).radius_sm, 17.0);
+
+        let affected = theme_relative_path_for_event(dir.path(), &file).unwrap();
+        assert!(event_affects_selected_theme(selected, &[affected]));
     }
 }

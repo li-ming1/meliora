@@ -35,6 +35,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 use tracing::{info, warn};
 
+/// 数据目录根的旧版主题文件名，同时是迁移写入 `interface.theme` 的相对路径。
+pub const LEGACY_THEME_FILE_NAME: &str = "theme.json";
+
 /// 持久化到 `settings.json` 的用户偏好。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct Settings {
@@ -75,9 +78,9 @@ fn apply_legacy_theme_selection(path: &Path, settings: &mut Settings, has_theme_
         return;
     }
 
-    let legacy_theme = path.parent().unwrap().join("theme.json");
+    let legacy_theme = path.parent().unwrap().join(LEGACY_THEME_FILE_NAME);
     if legacy_theme.is_file() {
-        settings.interface.theme = Some("theme.json".to_string());
+        settings.interface.theme = Some(LEGACY_THEME_FILE_NAME.to_string());
     }
 }
 
