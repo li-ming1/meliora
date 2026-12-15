@@ -19,12 +19,15 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use tokio::sync::mpsc::Sender;
 
-use crate::scan::fs_case::{fold_path, same_file};
+use crate::scan::{
+    fs_case::{fold_path, same_file},
+    sidecar::{FolderArtCandidate, FolderArtObservationMap, SidecarLyrics},
+};
 use meliora_core::sync::RecoveredMutex;
 
+pub(crate) use directory::DirectoryReadPolicy;
 #[cfg(test)]
 pub(crate) use directory::read_scan_directory;
-pub(crate) use directory::{DirectoryReadPolicy, is_lyrics_sidecar_name, sidecar_lyrics_path};
 pub use full::{cleanup_stale_tracks, cleanup_stale_tracks_forced, discover};
 pub use targeted::{reconcile_rescan_paths, rescan_discover};
 
@@ -39,25 +42,6 @@ pub(super) use directory::{PendingDirectoryRead, schedule_directory_read};
 /// 纯大小写改名，且保留旧时间戳，这样被修改过的内容仍会被重扫。
 pub(crate) type Relocation = (Utf8PathBuf, Utf8PathBuf, SystemTime);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FolderArtCandidate {
-    pub(crate) path: Utf8PathBuf,
-    pub(crate) rank: u8,
-}
-
-/// 关于某曲目 `.krc`/`.lrc` sidecar 的目录列举知识，随事件一起携带，好让解码那一趟跳过
-/// 对列举已证明不存在的文件做探测。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidecarLyrics {
-    /// 没有目录级的 sidecar 知识支撑这个路径（定向扫描、直接传入的文件目标）——
-    /// 解码那一趟保留自己的探测。
-    Unknown,
-    /// 列举（或对符号链接的直接 stat）找到了这个 sidecar。
-    Present,
-    /// 列举证明曲目旁边没有 sidecar。
-    Absent,
-}
-
 #[derive(Debug)]
 pub(crate) struct DiscoveredPath {
     pub(crate) path: Utf8PathBuf,
@@ -65,8 +49,6 @@ pub(crate) struct DiscoveredPath {
     pub(crate) folder_art: Option<FolderArtCandidate>,
     pub(crate) sidecar_lyrics: SidecarLyrics,
 }
-
-pub(crate) type FolderArtObservationMap = FxHashMap<Utf8PathBuf, Option<FolderArtCandidate>>;
 
 #[derive(Clone, Default)]
 pub(crate) struct FolderArtObservations {

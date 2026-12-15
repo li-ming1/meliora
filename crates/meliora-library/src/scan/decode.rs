@@ -1,4 +1,4 @@
-use crate::scan::discover::{SidecarLyrics, sidecar_lyrics_path};
+use crate::scan::sidecar::{SidecarLyrics, sidecar_lyrics_path};
 use std::{io::Cursor, sync::Arc};
 
 use camino::Utf8Path;
@@ -23,53 +23,6 @@ impl ArtSource {
             ArtSource::Embedded => 0,
             ArtSource::Folder(rank) => rank as i64,
         }
-    }
-}
-
-// 同时存在多张可识别的文件夹图片时，排名数值小的胜出
-const RANK_COVER: u8 = 1;
-const RANK_FOLDER: u8 = 2;
-const RANK_FRONT: u8 = 3;
-
-/// 被认作文件夹封面的图片扩展名，匹配时忽略大小写。
-const FOLDER_ART_EXTENSIONS: [&str; 3] = ["jpg", "jpeg", "png"];
-
-pub(crate) fn folder_art_rank(stem: &str) -> Option<u8> {
-    match stem.to_ascii_lowercase().as_str() {
-        "cover" => Some(RANK_COVER),
-        "folder" => Some(RANK_FOLDER),
-        "front" => Some(RANK_FRONT),
-        _ => None,
-    }
-}
-
-/// 扩展名与文件名片段都表明它是文件夹封面时给出排名，否则 `None`。
-pub(crate) fn is_folder_art_name(stem: &str, extension: &str) -> Option<u8> {
-    if FOLDER_ART_EXTENSIONS
-        .iter()
-        .any(|supported| extension.eq_ignore_ascii_case(supported))
-    {
-        folder_art_rank(stem)
-    } else {
-        None
-    }
-}
-
-/// 跳过隐藏/系统文件（属性位取自已读取的元数据，不额外 stat）。
-/// Windows 上常会残留过期的 Folder.jpg。
-pub(crate) fn is_hidden_file(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
-
-        const HIDDEN_OR_SYSTEM: u32 = FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0;
-        metadata.file_attributes() & HIDDEN_OR_SYSTEM != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = metadata;
-        false
     }
 }
 

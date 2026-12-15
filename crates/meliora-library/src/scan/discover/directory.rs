@@ -20,10 +20,9 @@ use tokio::{
 };
 use tracing::error;
 
-use super::{FolderArtCandidate, SidecarLyrics};
 use crate::scan::{
-    decode::{is_folder_art_name, is_hidden_file},
     fs_case::is_case_insensitive,
+    sidecar::{FolderArtCandidate, SidecarLyrics, is_folder_art_name, is_lyrics_sidecar_name},
 };
 use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
 
@@ -144,29 +143,6 @@ pub(crate) fn schedule_directory_read(
     );
 }
 
-/// 曲目同名 sidecar 歌词：`.krc`（酷狗逐字，优先）存在时用它，否则回退 `.lrc`。
-pub fn sidecar_lyrics_path(path: &Utf8Path) -> Option<Utf8PathBuf> {
-    let stem = path.file_stem()?;
-    let parent = path.parent()?;
-    let krc_candidate = parent.join(format!("{}.krc", stem));
-    if krc_candidate.exists() {
-        return Some(krc_candidate);
-    }
-    Some(parent.join(format!("{}.lrc", stem)))
-}
-
-/// sidecar 歌词扩展名判断。大小写口径必须与 [`normalized_file_name`] 一致：
-/// 大小写敏感的文件系统上只认小写扩展名，否则 `lyrics_timestamps` 的键对不上，
-/// sidecar 会被静默判为 Absent（Windows/macOS 走大小写不敏感分支）。
-pub(crate) fn is_lyrics_sidecar_name(path: &Utf8Path, case_insensitive: bool) -> bool {
-    path.extension().is_some_and(|extension| {
-        extension == "lrc"
-            || extension == "krc"
-            || (case_insensitive
-                && (extension.eq_ignore_ascii_case("lrc") || extension.eq_ignore_ascii_case("krc")))
-    })
-}
-
 /// 音频文件的修改时间；若其 `.krc`/`.lrc` sidecar 更新则取更新的那个。
 fn file_scan_timestamp_from_metadata(
     metadata: &Metadata,
@@ -256,6 +232,24 @@ fn normalized_file_name(path: &Utf8Path, case_insensitive: bool) -> Option<Strin
     } else {
         name.to_string()
     })
+}
+
+/// 跳过隐藏/系统文件（属性位取自已读取的元数据，不额外 stat）。
+/// Windows 上常会残留过期的 Folder.jpg。
+fn is_hidden_file(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
+
+        const HIDDEN_OR_SYSTEM: u32 = FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0;
+        metadata.file_attributes() & HIDDEN_OR_SYSTEM != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        false
+    }
 }
 
 /// 与 [`normalized_file_name`] 同口径的小写化：大小写敏感时直接借用原 stem，

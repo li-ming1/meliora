@@ -15,7 +15,7 @@ use tracing::warn;
 use super::ArtIdCache;
 use crate::scan::{
     decode::{FileArt, ProcessedArt, ScannedArt, process_owned_album_art},
-    discover::FolderArtCandidate,
+    sidecar::FolderArtCandidate,
 };
 use meliora_core::{
     media::{FOLDER_ART_MAX_BYTES, read_file_capped},

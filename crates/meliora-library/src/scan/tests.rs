@@ -9,11 +9,10 @@ use crate::scan::{
     control::ScanMode,
     database::{WriteCaches, update_metadata},
     decode::{ArtSource, FileArt, RawArt, ScanReadError, ScannedArt},
-    discover::{
-        DirectoryReadPolicy, DiscoveredPath, FolderArtObservations, SidecarLyrics, discover,
-    },
+    discover::{DirectoryReadPolicy, DiscoveredPath, FolderArtObservations, discover},
     execution::finalize_artwork,
     record::ScanRecord,
+    sidecar::SidecarLyrics,
 };
 use camino::Utf8PathBuf;
 use meliora_core::media::metadata::Metadata;

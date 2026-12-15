@@ -15,7 +15,8 @@ use crate::scan::{
         update_metadata,
     },
     decode::{ArtSource, FileArt, ProcessedArt, RawArt, ScannedArt, process_owned_album_art},
-    discover::{FolderArtCandidate, FolderArtObservationMap, read_scan_directory},
+    discover::read_scan_directory,
+    sidecar::{FolderArtCandidate, FolderArtObservationMap},
 };
 use crate::testing::{count_rows, create_test_pool, seed_library, track_metadata};
 use meliora_core::media::metadata::Metadata;

@@ -43,13 +43,14 @@ use tracing::error;
 
 use crate::scan::{
     discover::{
-        DirectoryReadPolicy, DiscoverAction, DiscoveredPath, FoldedIndex, FolderArtCandidate,
-        FolderArtObservations, PendingDirectoryRead, Relocation, SidecarLyrics, apply_relocation,
-        canonicalize_or_keep, classify, delete_tracks, fold_excluded_roots, is_missing,
-        is_under_excluded, missing_paths, schedule_directory_read,
+        DirectoryReadPolicy, DiscoverAction, DiscoveredPath, FoldedIndex, FolderArtObservations,
+        PendingDirectoryRead, Relocation, apply_relocation, canonicalize_or_keep, classify,
+        delete_tracks, fold_excluded_roots, is_missing, is_under_excluded, missing_paths,
+        schedule_directory_read,
     },
     fs_case::{fold_key, fold_path, folded_starts_with_byte, same_file},
     record::ScanRecord,
+    sidecar::{FolderArtCandidate, SidecarLyrics},
 };
 
 /// 目标文件夹本身（`folder` 或 `location` 相等）里已记录的曲目。

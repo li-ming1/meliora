@@ -23,7 +23,8 @@ use tokio::{sync::mpsc::WeakSender, task::spawn_blocking};
 use tracing::{error, info, warn};
 
 use crate::scan::{
-    control::ScanCommand, decode::is_folder_art_name, discover::is_lyrics_sidecar_name,
+    control::ScanCommand,
+    sidecar::{is_folder_art_name, is_lyrics_sidecar_name},
 };
 use meliora_core::media::{lookup_table::can_be_read, traits::MediaProviderFeatures};
 use meliora_settings::scan::ScanSettings;

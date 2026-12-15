@@ -4,8 +4,8 @@ use rustc_hash::FxHashMap;
 
 use super::*;
 use crate::scan::{
-    decode::folder_art_rank,
     fs_case::{fold_path, is_case_insensitive},
+    sidecar::{folder_art_rank, sidecar_lyrics_path},
 };
 use meliora_test_support::TestDir;
 

@@ -7,7 +7,7 @@ use sqlx::SqlitePool;
 use std::collections::hash_map::Entry;
 
 use super::decode::FileArt;
-use super::discover::FolderArtObservationMap;
+use super::sidecar::FolderArtObservationMap;
 
 pub use finalize::finalize_scan_art;
 pub use processing::{ArtworkProcessor, FolderArtLoader};

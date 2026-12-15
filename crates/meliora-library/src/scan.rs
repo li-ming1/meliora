@@ -10,6 +10,7 @@ mod execution;
 mod fs_case;
 mod record;
 mod scanner;
+mod sidecar;
 mod watch;
 
 use cntp_i18n::tr;
