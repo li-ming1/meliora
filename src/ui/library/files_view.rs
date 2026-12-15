@@ -506,7 +506,11 @@ impl FileBrowser {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{FileBrowser, FlatRow, TrackRef};
+    use std::{
+        path::{Path, PathBuf},
+        sync::Arc,
+    };
 
     #[test]
     fn batch_menu_uses_visible_order_and_only_selected_audio() {
