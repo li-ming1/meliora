@@ -345,6 +345,23 @@ fn take_pending_registration(generation: u64) {
     }
 }
 
+/// 一次离散编辑。先提交配置，再通知读取该实体的视图，观察者始终读到新值。
+/// 连续拖动和有条件的编辑在决定提交的时点调用 [`Settings::save_and_notify`]。
+pub fn update_settings(model: &Entity<Settings>, cx: &mut App, edit: impl FnOnce(&mut Settings)) {
+    model.update(cx, |settings, cx| {
+        edit(settings);
+        settings.save_and_notify(cx);
+    });
+}
+
+impl Settings {
+    /// 提交已经在实体内完成的修改，同时触发应用侧推送和视图刷新。
+    pub fn save_and_notify(&self, cx: &mut Context<Self>) {
+        save_settings(cx, self);
+        cx.notify();
+    }
+}
+
 /// 立即把 `settings` 推给播放线程与扫描器，再对磁盘写入做防抖（trailing edge，
 /// 见 [`SETTINGS_SAVE_DEBOUNCE`]）。推送段经启动时注册的观察者（Phase B1
 /// 拆分反转，注册点在 app.rs）；未注册时只写盘。

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gpui::{Context, Entity};
 
-use meliora_settings::{Settings, save_settings};
+use meliora_settings::Settings;
 
 /// 拖拽滑块用的后沿防抖（equalizer-view 的同一套模式）：每次 tick 递增代号并安排
 /// 一次约 300ms 后的保存，于是 `save_settings`——以及它做的
@@ -54,12 +54,7 @@ impl DebouncedSave {
                     return;
                 }
                 settings
-                    .update(cx, |settings, cx| {
-                        save_settings(cx, settings);
-                        // 通知设置观察者（主窗按内容 diff 刷新）：否则网格宽度这类
-                        // 只在设置页即时生效的值，主窗要等无关失效才拾取
-                        cx.notify();
-                    })
+                    .update(cx, |settings, cx| settings.save_and_notify(cx))
                     .ok();
             })
             .detach();

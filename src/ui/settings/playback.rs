@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, div, px,
 };
-use meliora_settings::{Settings, SettingsGlobal, replaygain::MAX_PREAMP_DB};
+use meliora_settings::{Settings, SettingsGlobal, replaygain::MAX_PREAMP_DB, update_settings};
 
 use super::debounced_save::DebouncedSave;
 
@@ -22,7 +22,7 @@ use crate::ui::design::SPACE_MD;
 #[cfg(feature = "online_sources")]
 use meliora_core::toasts::{Toast, emit_toast};
 
-/// 一个勾选行：点击标签即经 `update_playback_settings` 切换 `settings.playback` 的
+/// 一个勾选行：点击标签即经 `update_settings` 切换 `settings.playback` 的
 /// 一个 `bool` 字段。勾选框 id 显式传入，好让一行的两个 id 都可 grep。点击不只是
 /// 翻字段的行（防息屏还要把值推给 `PowerManager`）改为就地构建。
 fn toggle_row(
@@ -34,14 +34,16 @@ fn toggle_row(
     checked: bool,
     toggle: fn(&mut meliora_settings::playback::PlaybackSettings),
 ) -> Label {
-    super::toggling_row(
+    super::rows::toggling_row(
         label_id,
         check_id,
         title,
         subtext,
         checked,
         cx.listener(move |this, _, _, cx| {
-            super::update_playback_settings(&this.settings, cx, toggle);
+            update_settings(&this.settings, cx, |settings| {
+                toggle(&mut settings.playback)
+            });
         }),
     )
 }
@@ -318,8 +320,8 @@ impl Render for PlaybackSettings {
                 .w_full()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let prevent_idle = !this.settings.read(cx).playback.prevent_idle;
-                    super::update_playback_settings(&this.settings, cx, |playback| {
-                        playback.prevent_idle = prevent_idle;
+                    update_settings(&this.settings, cx, |settings| {
+                        settings.playback.prevent_idle = prevent_idle;
                     });
                     let power = cx.global::<PowerManager>().clone();
                     power.set_prevent_idle(cx, prevent_idle);

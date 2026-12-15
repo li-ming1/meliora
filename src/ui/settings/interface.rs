@@ -26,7 +26,7 @@ use meliora_settings::{
         DEFAULT_GRID_MIN_ITEM_WIDTH, MAX_GRID_MIN_ITEM_WIDTH, MIN_GRID_MIN_ITEM_WIDTH,
         StartupLibraryView, clamp_grid_min_item_width,
     },
-    save_settings,
+    update_settings,
 };
 
 use super::debounced_save::DebouncedSave;
@@ -87,21 +87,6 @@ fn available_languages() -> &'static [LanguageOption] {
     })
 }
 
-/// 把 `update` 应用到 `settings.interface`，随后持久化设置文件并 notify。开关和下拉
-/// 写入都走这里；网格宽度滑块改为直接写入，这样拖拽时不会每个 tick 都保存或重绘
-/// （见它的 `on_change`）。
-fn update_interface_settings(
-    settings: &Entity<meliora_settings::Settings>,
-    cx: &mut App,
-    update: impl FnOnce(&mut meliora_settings::interface::InterfaceSettings),
-) {
-    settings.update(cx, move |settings, cx| {
-        update(&mut settings.interface);
-        save_settings(cx, settings);
-        cx.notify();
-    });
-}
-
 /// 一个勾选行：点击标签即经 `update_interface` 切换 `InterfaceSettings` 的一个
 /// `bool` 字段。勾选框 id 显式传入，好让一行的两个 id 都可 grep。
 fn toggle_row(
@@ -113,7 +98,7 @@ fn toggle_row(
     checked: bool,
     toggle: fn(&mut meliora_settings::interface::InterfaceSettings),
 ) -> Label {
-    super::toggling_row(
+    super::rows::toggling_row(
         label_id,
         check_id,
         title,
@@ -150,13 +135,14 @@ impl InterfaceSettings {
     }
 
     /// 把 `update` 应用到 interface 分区，重新钳位网格条目宽度，然后持久化并 notify。
-    /// 开关走这里；从不触碰网格的下拉直接走 [`update_interface_settings`]。
+    /// 开关走这里；从不触碰网格的下拉直接走 [`update_settings`]。
     fn update_interface(
         &self,
         cx: &mut App,
         update: impl FnOnce(&mut meliora_settings::interface::InterfaceSettings),
     ) {
-        update_interface_settings(&self.settings, cx, |interface| {
+        update_settings(&self.settings, cx, |settings| {
+            let interface = &mut settings.interface;
             update(interface);
             interface.grid_min_item_width =
                 clamp_grid_min_item_width(interface.grid_min_item_width);
@@ -175,7 +161,7 @@ impl Render for InterfaceSettings {
                 .w(px(250.0))
                 .selected(interface.language.clone())
                 .on_change(move |code, _, cx| {
-                    update_interface_settings(&settings_c, cx, |s| s.language = code.clone());
+                    update_settings(&settings_c, cx, |s| s.interface.language = code.clone());
                 });
             for lang in available_languages() {
                 dd = dd.option(lang.code.to_string(), lang.display_name.clone());
@@ -197,7 +183,7 @@ impl Render for InterfaceSettings {
                 .w(px(250.0))
                 .selected(resolved)
                 .on_change(move |id, _, cx| {
-                    update_interface_settings(&settings_c, cx, |s| s.theme = id.clone());
+                    update_settings(&settings_c, cx, |s| s.interface.theme = id.clone());
                 });
             for theme in self.theme_options.read(cx).iter() {
                 let label: SharedString = if theme.id.is_none() {
@@ -221,7 +207,9 @@ impl Render for InterfaceSettings {
                 .option(StartupLibraryView::LikedSongs, tr!("LIKED_SONGS"))
                 .option(StartupLibraryView::Files, tr!("FILES"))
                 .on_change(move |view, _, cx| {
-                    update_interface_settings(&settings_c, cx, |s| s.startup_library_view = *view);
+                    update_settings(&settings_c, cx, |s| {
+                        s.interface.startup_library_view = *view
+                    });
                 })
         };
 

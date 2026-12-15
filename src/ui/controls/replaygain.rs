@@ -10,7 +10,7 @@ use gpui::{prelude::FluentBuilder, *};
 use meliora_settings::{
     Settings, SettingsGlobal,
     replaygain::{MAX_PREAMP_DB, ReplayGainMode},
-    save_settings,
+    update_settings,
 };
 
 use super::toggle_button::playback_toggle_button;
@@ -144,10 +144,8 @@ fn replaygain_mode_section(settings: Entity<Settings>, mode: ReplayGainMode, the
                 .option(ReplayGainMode::Album, tr!("RG_ALBUM", "Album"))
                 .selected(mode)
                 .on_change(move |mode, _, cx| {
-                    settings.update(cx, |settings, cx| {
+                    update_settings(&settings, cx, |settings| {
                         settings.playback.replaygain.mode = *mode;
-                        save_settings(cx, settings);
-                        cx.notify();
                     });
                 }),
         )

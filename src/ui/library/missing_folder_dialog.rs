@@ -14,7 +14,7 @@ use crate::ui::{
     models::SettingsHealth,
 };
 use meliora_library::scan::{MissingFolderDecision, ScanEvent, ScanInterface};
-use meliora_settings::{SettingsGlobal, save_settings, scan::MissingFolderPolicy};
+use meliora_settings::{SettingsGlobal, scan::MissingFolderPolicy, update_settings};
 
 pub struct MissingFolderDialog {
     remember_choice: bool,
@@ -32,10 +32,8 @@ impl MissingFolderDialog {
     fn maybe_persist_policy(&mut self, policy: MissingFolderPolicy, cx: &mut Context<Self>) {
         if self.remember_choice {
             let settings = cx.global::<SettingsGlobal>().model.clone();
-            settings.update(cx, |settings, cx| {
+            update_settings(&settings, cx, |settings| {
                 settings.scanning.missing_folder_policy = policy;
-                save_settings(cx, settings);
-                cx.notify();
             });
         }
 

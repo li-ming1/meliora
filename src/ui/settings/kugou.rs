@@ -27,7 +27,7 @@ use meliora_core::{
     kugou::{self, api::QrStatus},
     toasts::Toast,
 };
-use meliora_settings::{Settings, SettingsGlobal, playback::OnlineQuality};
+use meliora_settings::{Settings, SettingsGlobal, playback::OnlineQuality, update_settings};
 
 /// profile 拉取瞬态失败的补试上限：86fc0b8b49 的分区缓存让设置窗存活期内
 /// 不再重建实体，失败态此前会固化到重开设置窗；上限 3 次、间隔 10s 给网络
@@ -372,8 +372,8 @@ impl Render for KugouSettings {
                     .cursor_pointer()
                     .w_full()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        super::update_playback_settings(&this.settings, cx, move |playback| {
-                            playback.online_quality = quality;
+                        update_settings(&this.settings, cx, move |settings| {
+                            settings.playback.online_quality = quality;
                         });
                     }))
                     .child(checkbox(

@@ -19,25 +19,23 @@ mod online_common;
 use crate::ui::components::icons::KUGOU;
 mod library;
 mod playback;
+mod rows;
 mod stats;
 
 use std::collections::HashMap;
 
 use cntp_i18n::tr;
 use gpui::{
-    Action, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowHandle, WindowKind, WindowOptions, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, TitlebarOptions,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind,
+    WindowOptions, div, prelude::FluentBuilder, px,
 };
 
 use crate::ui::storage::DEFAULT_SIDEBAR_WIDTH;
 use crate::ui::{
     components::{
-        button::{ButtonIntent, ButtonStyle, button},
-        checkbox::checkbox,
         icons::{ADJUSTMENTS, ALERT_CIRCLE, BOOKS, PLAY, RANKING, WORLD},
-        label::{Label, label},
         scrollbar::{ScrollableHandle, floating_scrollbar},
         sidebar::{sidebar, sidebar_item},
         window_chrome::window_chrome,
@@ -49,7 +47,7 @@ use crate::ui::{
     },
     theme::Theme,
 };
-use meliora_settings::{Settings, SettingsGlobal, save_settings};
+use meliora_settings::SettingsGlobal;
 
 #[cfg(feature = "kugou")]
 use crate::ui::settings::kugou::KugouSettings;
@@ -522,65 +520,4 @@ impl Render for SettingsWindow {
                 ),
         )
     }
-}
-
-/// 播放与酷狗设置页共用：改动 `settings.playback`、持久化并重绘。
-pub(crate) fn update_playback_settings(
-    settings: &Entity<Settings>,
-    cx: &mut App,
-    update: impl FnOnce(&mut meliora_settings::playback::PlaybackSettings),
-) {
-    settings.update(cx, move |settings, cx| {
-        update(&mut settings.playback);
-        save_settings(cx, settings);
-        cx.notify();
-    });
-}
-
-/// 勾选行的版式唯一实现：标签 + 可选副文本 + 整行可点（指针光标）+ 右侧勾选框。
-///
-/// 各设置页只负责把 `on_click` 绑到自己的更新方法上（interface / playback / about
-/// 三页各有一层同名薄包装）；扫描页两个“点击不止翻字段”的行也走它，
-/// 此前它们的行没有指针光标，与其它页的勾选行不一致。
-pub(crate) fn toggling_row(
-    label_id: &'static str,
-    check_id: &'static str,
-    title: impl Into<SharedString>,
-    subtext: Option<SharedString>,
-    checked: bool,
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-) -> Label {
-    let mut row = label(label_id, title);
-    if let Some(subtext) = subtext {
-        row = row.subtext(subtext);
-    }
-    row.cursor_pointer()
-        .w_full()
-        .on_click(on_click)
-        .child(checkbox(check_id, checked))
-}
-
-/// 设置页共用的一行动作：标题 + 副文本，加一个整宽的次级按钮，点击时分发 `action`
-/// （延迟执行，好让它跑在点击处理之外）。泛型过视图类型，因此 about 与 library
-/// 两页共用同一份——此前 about 页私有一份，library 页又手写了三遍同形展开。
-pub(crate) fn action_row<V: 'static, A: Action + Clone>(
-    cx: &Context<V>,
-    label_id: &'static str,
-    title: impl Into<SharedString>,
-    subtext: impl Into<SharedString>,
-    button_id: &'static str,
-    button_label: impl Into<SharedString>,
-    action: A,
-) -> Label {
-    label(label_id, title).subtext(subtext).w_full().child(
-        button()
-            .style(ButtonStyle::Regular)
-            .intent(ButtonIntent::Secondary)
-            .child(Into::<SharedString>::into(button_label))
-            .id(button_id)
-            .on_click(cx.listener(move |_, _, _, cx| {
-                let action = action.clone();
-                cx.defer(move |cx| cx.dispatch_action(&action));
-            })),
-    )
 }

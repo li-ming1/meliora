@@ -22,9 +22,9 @@ use crate::ui::{
     theme::Theme,
 };
 use meliora_library::scan::ScanInterface;
-use meliora_settings::{Settings, SettingsGlobal, save_settings, scan::MissingFolderPolicy};
+use meliora_settings::{Settings, SettingsGlobal, scan::MissingFolderPolicy, update_settings};
 
-use super::action_row;
+use super::rows::action_row;
 
 /// 追加新的扫描路径，同时忽略重复项。
 fn merge_scan_paths(
@@ -98,8 +98,7 @@ impl LibrarySettings {
 
             let updated = settings.update(cx, move |settings, cx| {
                 if merge_scan_paths(&mut settings.scanning.paths, paths) {
-                    save_settings(cx, settings);
-                    cx.notify();
+                    settings.save_and_notify(cx);
                     true
                 } else {
                     false
@@ -123,8 +122,7 @@ impl LibrarySettings {
 
             let updated = settings.scanning.paths.len() != before_len;
             if updated {
-                save_settings(cx, settings);
-                cx.notify();
+                settings.save_and_notify(cx);
             }
 
             updated
@@ -306,15 +304,13 @@ impl Render for LibrarySettings {
                             tr!("SCANNING_MISSING_POLICY_DELETE", "Delete from library"),
                         )
                         .on_change(move |policy, _, cx| {
-                            settings_c.update(cx, |s, cx| {
+                            update_settings(&settings_c, cx, |s| {
                                 s.scanning.missing_folder_policy = *policy;
-                                save_settings(cx, s);
-                                cx.notify();
                             });
                         })
                 }),
             )
-            .child(super::toggling_row(
+            .child(super::rows::toggling_row(
                 "watch-for-changes",
                 "watch-for-changes-checkbox",
                 tr!("SCANNING_WATCH_CHANGES", "Watch for Changes"),
@@ -329,15 +325,13 @@ impl Render for LibrarySettings {
                 {
                     let settings_c = self.settings.clone();
                     move |_, _, cx| {
-                        settings_c.update(cx, |s, cx| {
+                        update_settings(&settings_c, cx, |s| {
                             s.scanning.watch_for_changes = !s.scanning.watch_for_changes;
-                            save_settings(cx, s);
-                            cx.notify();
                         });
                     }
                 },
             ))
-            .child(super::toggling_row(
+            .child(super::rows::toggling_row(
                 "slow-disk-mode",
                 "slow-disk-mode-checkbox",
                 tr!("SCANNING_SLOW_DISK", "Slow Disk Mode"),
@@ -352,10 +346,8 @@ impl Render for LibrarySettings {
                 {
                     let settings_c = self.settings.clone();
                     move |_, _, cx| {
-                        settings_c.update(cx, |s, cx| {
+                        update_settings(&settings_c, cx, |s| {
                             s.scanning.slow_disk_mode = !s.scanning.slow_disk_mode;
-                            save_settings(cx, s);
-                            cx.notify();
                         });
                     }
                 },

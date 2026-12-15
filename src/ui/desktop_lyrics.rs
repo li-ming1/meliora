@@ -34,7 +34,7 @@ use crate::ui::{
     theme::Theme,
 };
 use meliora_playback::interface::PlaybackInterface;
-use meliora_settings::{SettingsGlobal, save_settings};
+use meliora_settings::{SettingsGlobal, update_settings};
 
 const WIDTH: f32 = 720.0;
 /// 画布高度：两行 30px 歌词（超宽行折行后药丸 ~90-110px）完整放下。窗口
@@ -210,10 +210,8 @@ fn sync_broadcast(cx: &mut App) {
 
 fn set_enabled(cx: &mut App, on: bool) {
     let model = cx.global::<SettingsGlobal>().model.clone();
-    model.update(cx, |s, cx| {
+    update_settings(&model, cx, |s| {
         s.interface.desktop_lyrics = on;
-        save_settings(cx, s);
-        cx.notify();
     });
 }
 
@@ -348,10 +346,8 @@ fn disable_os_window_chrome(_window: &mut Window) {}
 /// 经 [`persist_now`] 提前落盘（见其注释）。
 fn persist_position(pos: [f64; 2], cx: &mut App) {
     let model = cx.global::<SettingsGlobal>().model.clone();
-    model.update(cx, |s, cx| {
+    update_settings(&model, cx, |s| {
         s.interface.desktop_lyrics_pos = Some(pos);
-        save_settings(cx, s);
-        cx.notify();
     });
 }
 

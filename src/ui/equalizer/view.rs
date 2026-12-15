@@ -42,7 +42,7 @@ use meliora_playback::interface::PlaybackInterface;
 use meliora_settings::{
     Settings, SettingsGlobal,
     equalizer::{EqBandSettings, EqualizerSettings, MAX_EQ_BANDS},
-    save_settings,
+    save_settings, update_settings,
 };
 
 actions!(eq, [Dismiss]);
@@ -121,10 +121,8 @@ impl EqualizerView {
                     return;
                 }
                 let config = this.config.clone();
-                this.settings.update(cx, |settings, cx| {
+                update_settings(&this.settings, cx, |settings| {
                     settings.playback.equalizer = config;
-                    save_settings(cx, settings);
-                    cx.notify();
                 });
             })
             .detach();

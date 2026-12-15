@@ -3,7 +3,7 @@ use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
 
-use super::action_row;
+use super::rows::action_row;
 
 use crate::ui::{
     actions::{About, Issues},
@@ -12,7 +12,7 @@ use crate::ui::{
 };
 
 // 下面两组只服务于更新开关与状态行：没有 `online` 时这一页只剩动作行，而动作行的
-// 构造已经搬到 `super::action_row`。
+// 构造已经搬到 `super::rows::action_row`。
 #[cfg(feature = "online")]
 use gpui::SharedString;
 
@@ -25,7 +25,7 @@ use crate::{
     updater::{CheckSource, UpdateFailureStage, UpdateStatus, UpdaterGlobal},
 };
 #[cfg(feature = "online")]
-use meliora_settings::{SettingsGlobal, save_settings};
+use meliora_settings::{SettingsGlobal, update_settings};
 
 pub struct AboutSettings {
     /// settings.json 实体——更新开关的来源（仅 `online` 构建；没有更新器时这一页
@@ -71,20 +71,6 @@ enum UpdateAction {
 
 #[cfg(feature = "online")]
 impl AboutSettings {
-    /// 把 `update` 应用到 `settings.update`，随后持久化设置文件并 notify
-    /// （interface 页的同一套模式）。
-    fn update_update_settings(
-        &self,
-        cx: &mut App,
-        update: impl FnOnce(&mut meliora_settings::update::UpdateSettings),
-    ) {
-        self.settings.update(cx, move |settings, cx| {
-            update(&mut settings.update);
-            save_settings(cx, settings);
-            cx.notify();
-        });
-    }
-
     /// 一个勾选行，切换 `UpdateSettings` 的一个 `bool` 字段。
     fn toggle_row(
         cx: &Context<Self>,
@@ -95,14 +81,14 @@ impl AboutSettings {
         checked: bool,
         toggle: fn(&mut meliora_settings::update::UpdateSettings),
     ) -> Label {
-        super::toggling_row(
+        super::rows::toggling_row(
             label_id,
             check_id,
             title,
             Some(subtext.into()),
             checked,
             cx.listener(move |this, _, _, cx| {
-                this.update_update_settings(cx, toggle);
+                update_settings(&this.settings, cx, |settings| toggle(&mut settings.update));
             }),
         )
     }

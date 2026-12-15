@@ -21,7 +21,7 @@ use crate::{
     },
 };
 use meliora_core::toasts::{Toast, emit_toast};
-use meliora_settings::SettingsGlobal;
+use meliora_settings::{SettingsGlobal, update_settings};
 
 /// 轮询循环在放弃（按码失效处理）之前能容忍的连续传输失败次数——网络断了不能让
 /// 循环空转到永远。
@@ -394,7 +394,7 @@ pub(crate) fn render_qr_modal<H: QrLoginHost>(
 }
 
 /// 共用的下载目录输入框：惰性创建的 textbox 加原生文件夹选择器。经
-/// `update_playback_settings` 持久化，落在同一个 `playback.download_dir` 上。
+/// `update_settings` 持久化，落在同一个 `playback.download_dir` 上。
 pub(crate) struct DownloadDirField {
     input: Option<Entity<Textbox>>,
 }
@@ -459,8 +459,8 @@ impl DownloadDirField {
 /// 持久化下载目录设置（空/None = 平台默认）。
 fn set_download_dir(cx: &mut App, dir: Option<String>) {
     let settings = cx.global::<SettingsGlobal>().model.clone();
-    super::update_playback_settings(&settings, cx, move |playback| {
-        playback.download_dir = dir;
+    update_settings(&settings, cx, move |settings| {
+        settings.playback.download_dir = dir;
     });
 }
 

@@ -14,7 +14,7 @@ use gpui::{
 use gpui::InteractiveElement;
 use std::time::{Duration, Instant};
 
-use meliora_settings::{Settings, SettingsGlobal, save_settings};
+use meliora_settings::{Settings, SettingsGlobal, update_settings};
 
 use crate::ui::constants::COLLAPSED_SIDEBAR_WIDTH;
 use crate::ui::scroll_follow::ease_out_cubic;
@@ -388,15 +388,13 @@ impl Render for Sidebar {
                 .w(px(36.0))
                 .h(px(34.0))
                 .on_click(move |_, _, cx| {
-                    settings.update(cx, |s, cx| {
+                    update_settings(&settings, cx, |s| {
                         s.interface.theme = if s.interface.theme.as_deref() == Some(LIGHT_THEME_ID)
                         {
                             None
                         } else {
                             Some(LIGHT_THEME_ID.to_string())
                         };
-                        save_settings(cx, s);
-                        cx.notify();
                     });
                 })
         };
