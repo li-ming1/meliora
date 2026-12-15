@@ -9,8 +9,8 @@ use model::SearchModel;
 use super::{
     actions::Search,
     components::modal::modal,
-    library::{NavigationHistory, ViewSwitchMessage},
     models::Models,
+    navigation::{NavigationHistory, ViewSwitchMessage},
 };
 
 /// 搜索模态视图：承载库搜索面板，把它的导航事件转发给主视图切换器，

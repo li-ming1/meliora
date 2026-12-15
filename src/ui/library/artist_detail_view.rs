@@ -46,8 +46,8 @@ use meliora_library::{
 };
 use meliora_playback::thread::PlaybackState;
 
-use super::ViewSwitchMessage;
 use crate::ui::design::{ICON_MD, SPACE_MD, SPACE_SM};
+use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
 
 type GridHandler = dyn Fn(&mut App, &(u32, String)) + 'static;
 
@@ -148,7 +148,7 @@ pub struct ArtistDetailView {
     album_scroll_handle: UniformListScrollHandle,
     grid_views: Entity<FxHashMap<usize, Entity<GridItem<Album, AlbumColumn>>>>,
     grid_render_counter: Entity<usize>,
-    nav_model: Entity<super::NavigationHistory>,
+    nav_model: Entity<NavigationHistory>,
     liked_sort: LikedTrackSortMethod,
     standalone_sort: LikedTrackSortMethod,
     /// 每次重载「已点赞曲目」都自增，使晚于新一轮完成的慢加载不能覆盖它
@@ -167,7 +167,7 @@ impl ArtistDetailView {
     pub(super) fn new(
         cx: &mut App,
         artist_id: i64,
-        nav_model: Entity<super::NavigationHistory>,
+        nav_model: Entity<NavigationHistory>,
         initial_scroll_offset: Option<f32>,
     ) -> Entity<Self> {
         let view: Entity<Self> = cx.new(|cx| {
@@ -260,8 +260,8 @@ impl ArtistDetailView {
     }
 
     /// 滚动历史的键（同 ReleaseView，见 library::scroll_storage_key）。
-    pub(super) fn scroll_storage_key(&self) -> super::ViewSwitchMessage {
-        super::ViewSwitchMessage::Artist(self.artist_id)
+    pub(super) fn scroll_storage_key(&self) -> ViewSwitchMessage {
+        ViewSwitchMessage::Artist(self.artist_id)
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {

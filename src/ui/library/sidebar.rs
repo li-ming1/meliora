@@ -43,8 +43,9 @@ use crate::ui::{
         sidebar::{SidebarItem, sidebar, sidebar_item, sidebar_separator},
     },
     design::{SPACE_SM, SPACE_XS},
-    library::{NavigationHistory, ViewSwitchMessage, sidebar::playlists::PlaylistList},
+    library::sidebar::playlists::PlaylistList,
     models::Models,
+    navigation::{NavigationHistory, ViewSwitchMessage},
     theme::Theme,
 };
 #[cfg(feature = "kugou")]

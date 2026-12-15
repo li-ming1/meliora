@@ -6,7 +6,7 @@ use crate::ui::library::table_shell::TableShell;
 use crate::ui::library_table::ArtistColumn;
 use meliora_library::types::ArtistWithCounts;
 
-use super::{NavigationHistory, ViewSwitchMessage};
+use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
 
 #[derive(Clone)]
 pub struct ArtistView {

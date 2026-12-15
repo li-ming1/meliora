@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use cntp_i18n::tr;
 use gpui::prelude::FluentBuilder;
@@ -6,10 +6,11 @@ use gpui::{IntoElement, RenderOnce, SharedString, Window};
 
 use crate::ui::{
     components::{
+        context::ContextMenuBuilder,
         icons::{DISC, FOLDER_SEARCH, PLAY, PLAYLIST_ADD, PLAYLIST_REMOVE, PLUS, USERS},
         menu::{menu, menu_item, menu_separator},
     },
-    models::{Models, is_track_available_snapshot, toggle_like_by_id},
+    models::{Models, is_song_liked, is_track_available_snapshot, toggle_like_by_id},
     util::reveal_path_for_file_manager,
 };
 use meliora_library::types::Track;
@@ -31,6 +32,25 @@ pub struct TrackContextMenu {
 }
 
 impl TrackContextMenu {
+    /// 为表格行构造曲目右键菜单。行以 `Arc` 引用计数进入构建器；完整的 `Track`
+    /// （含 PathBuf）只在菜单真正打开时才深拷贝，而不是表格渲染时每行每帧一次。
+    pub(crate) fn for_table(
+        track: Arc<Track>,
+        is_available: bool,
+        context: &TrackContextMenuContext,
+    ) -> ContextMenuBuilder {
+        let context = context.clone();
+        // 菜单打开期间构建器每次渲染都重跑，所以它的函数体只能读缓存/快照——
+        // 不得有阻塞查询或系统调用。
+        Rc::new(move |_, cx| {
+            // 用缓存的已点赞集合：这里跑 DB 查询会阻塞 UI 线程（见 is_song_liked 的文档）
+            let is_liked = is_song_liked(cx, track.id);
+            // 深拷贝推迟到菜单打开时；每帧成本只是 Arc 引用计数
+            let track = Rc::new((*track).clone());
+            Self::new(track, is_available, is_liked, context.clone(), None).into_any_element()
+        })
+    }
+
     pub fn new(
         track: Rc<Track>,
         is_available: bool,

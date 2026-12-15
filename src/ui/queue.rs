@@ -24,11 +24,9 @@ use crate::ui::{
         scrollbar::{ScrollableHandle, floating_scrollbar},
         tooltip::build_tooltip,
     },
-    library::{
-        ViewSwitchMessage, add_to_playlist::open_add_to_playlist,
-        context_menus::navigate_to_artists,
-    },
+    library::{add_to_playlist::open_add_to_playlist, context_menus::navigate_to_artists},
     library_access::LibraryAccess,
+    navigation::ViewSwitchMessage,
     queue_metadata,
 };
 use cntp_i18n::{tr, trn};

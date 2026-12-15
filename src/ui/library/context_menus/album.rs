@@ -1,10 +1,11 @@
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use cntp_i18n::tr;
 use gpui::{IntoElement, RenderOnce, Window};
 
 use crate::ui::{
     components::{
+        context::ContextMenuBuilder,
         icons::{FOLDER_SEARCH, PLAY, PLAYLIST_ADD, PLUS, SHUFFLE, USERS},
         menu::{menu, menu_item, menu_separator},
     },
@@ -16,6 +17,7 @@ use meliora_library::types::Album;
 use super::{
     AlbumContextMenuContext, navigate_to_album_artists, open_add_album_to_playlist,
     play_album_next, play_album_now, queue_album, rescan_album, shuffle_album,
+    track_show_in_file_manager_label,
 };
 
 #[derive(IntoElement)]
@@ -25,6 +27,19 @@ pub struct AlbumContextMenu {
 }
 
 impl AlbumContextMenu {
+    /// 为表格行构造专辑右键菜单。深拷贝时机与
+    /// [`super::track::TrackContextMenu::for_table`] 相同。
+    pub(crate) fn for_table(
+        album: Arc<Album>,
+        context: &AlbumContextMenuContext,
+    ) -> ContextMenuBuilder {
+        let context = *context;
+        Rc::new(move |_, _| {
+            let album = Rc::new((*album).clone());
+            Self::new(album, context).into_any_element()
+        })
+    }
+
     pub fn new(album: Rc<Album>, context: AlbumContextMenuContext) -> Self {
         Self { album, context }
     }
@@ -115,7 +130,7 @@ impl RenderOnce for AlbumContextMenu {
             menu.item(menu_item(
                 "album_show_in_file_manager",
                 Some(FOLDER_SEARCH),
-                crate::ui::library::context_menus::track_show_in_file_manager_label(),
+                track_show_in_file_manager_label(),
                 move |_, _, cx| {
                     let Ok(tracks) = cx.list_tracks_in_album(album_for_reveal.id) else {
                         return;

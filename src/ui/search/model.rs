@@ -13,8 +13,8 @@ use tracing::debug;
 use crate::ui::{
     availability::compute_available_albums,
     components::palette::{Palette, SplitItems},
-    library::ViewSwitchMessage,
     models::Models,
+    navigation::ViewSwitchMessage,
 };
 use meliora_library::{Pool, db};
 

@@ -6,6 +6,8 @@
 //! `SQL_BIND_CHUNK`（900）是分块绑定口径：整张歌单一次性取需按它下切，任何单条语句不得
 //! 超过 SQLite 的宿主参数上限（占位符由 `meliora_library::db::in_placeholders` 生成）。
 //! `finish_drag_move` 与 `src/ui/queue.rs` 的同名函数同形，§2 P4 已判定不合并。
+use crate::ui::navigation::ViewSwitchMessage;
+
 use std::{
     cell::Cell,
     rc::Rc,
@@ -423,8 +425,8 @@ impl PlaylistView {
     }
 
     /// 滚动历史的键（同 ReleaseView，见 library::scroll_storage_key）。
-    pub(super) fn scroll_storage_key(&self) -> super::ViewSwitchMessage {
-        super::ViewSwitchMessage::Playlist(self.playlist_id)
+    pub(super) fn scroll_storage_key(&self) -> ViewSwitchMessage {
+        ViewSwitchMessage::Playlist(self.playlist_id)
     }
 
     /// 在后台运行时上加载歌单头部及其排序后的曲目列表：打开视图（以及每一次

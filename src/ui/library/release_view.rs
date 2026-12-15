@@ -4,6 +4,8 @@
 //! `release_list_item_count` 计算——在渲染循环里手算会因为组头/空行把“第几行”与“第几首”弄混。
 //! `track_is_group_start` 是纯函数（专辑首曲 / 每碟 1 号轨 / 碟号变化），改判定先改它的测试。
 //! 滚动走 250ms 动画 + `LIST_OVERDRAW_PX`（40）过绘：过绘量小于一屏时快速滚动会看到空白。
+use crate::ui::navigation::ViewSwitchMessage;
+
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
 use crate::ui::design::{ICON_MD, SPACE_MD, SPACE_SM};
@@ -342,8 +344,8 @@ impl ReleaseView {
     }
 
     /// 滚动历史的键（抹掉「跳转到曲目」分量，见 library::scroll_storage_key）。
-    pub(super) fn scroll_storage_key(&self) -> super::ViewSwitchMessage {
-        super::ViewSwitchMessage::Release(self.album.id, None)
+    pub(super) fn scroll_storage_key(&self) -> ViewSwitchMessage {
+        ViewSwitchMessage::Release(self.album.id, None)
     }
 
     /// 在后台运行时上加载专辑头部及其曲目列表：打开视图过去会在「专辑行 + 完整曲目列表

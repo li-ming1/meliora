@@ -30,12 +30,10 @@ use crate::ui::{
         sidebar::sidebar_item,
         textbox::Textbox,
     },
-    library::{
-        NavigationHistory, ViewSwitchMessage, context_menus::next_queue_position,
-        playlist_view::find_playlist_tracks,
-    },
+    library::{context_menus::next_queue_position, playlist_view::find_playlist_tracks},
     library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
     models::{Models, PlaybackInfo, PlaylistEvent},
+    navigation::{NavigationHistory, ViewSwitchMessage},
     theme::Theme,
     util::{reduced_motion_enabled, two_column_enabled},
 };

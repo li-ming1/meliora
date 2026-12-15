@@ -1,6 +1,6 @@
 use super::{
-    library::{NavigationHistory, ViewSwitchMessage},
     models::Models,
+    navigation::{NavigationHistory, ViewSwitchMessage},
     theme::Theme,
 };
 use crate::ui::design::{ICON_SM, SPACE_MD, SPACE_SM, SPACE_XS};

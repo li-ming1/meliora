@@ -110,7 +110,7 @@ pub mod view_header;
 
 actions!(library, [NavigateBack, NavigateForward, EscapeBack]);
 
-pub use meliora_ui_core::navigation::{NavigationHistory, ViewSwitchMessage};
+use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
 
 /// 钉在详情视图宿主（专辑/发行版）上的绝对定位关闭按钮。
 pub fn detail_close_button(id: impl Into<ElementId>) -> impl IntoElement {

@@ -27,8 +27,8 @@ use crate::ui::{
         },
     },
     library::context_menus::{
-        AlbumContextMenuContext, TrackContextMenuContext, album_menu_for_table_shared,
-        play_album_next, play_track_next, track_menu_for_table_shared,
+        AlbumContextMenuContext, TrackContextMenuContext, album::AlbumContextMenu, play_album_next,
+        play_track_next, track::TrackContextMenu,
     },
     library_access::LibraryAccess,
     models::{Models, cached_album},
@@ -555,7 +555,7 @@ impl TableData<AlbumColumn> for Album {
         _grid_context: GridContext,
         _is_available: bool,
     ) -> Option<ContextMenuBuilder> {
-        Some(album_menu_for_table_shared(Arc::new(self.clone()), context))
+        Some(AlbumContextMenu::for_table(Arc::new(self.clone()), context))
     }
 
     fn get_context_menu_shared(
@@ -567,7 +567,7 @@ impl TableData<AlbumColumn> for Album {
         _is_available: bool,
     ) -> Option<ContextMenuBuilder> {
         // 行以引用计数的形式进入 builder；深度克隆只在菜单真正打开时才发生
-        Some(album_menu_for_table_shared(row.clone(), context))
+        Some(AlbumContextMenu::for_table(row.clone(), context))
     }
 
     fn handle_middle_mouse(
@@ -837,7 +837,7 @@ impl TableData<TrackColumn> for Track {
     ) -> Option<ContextMenuBuilder> {
         // `is_available` 在行构建时解析一次并被 builder 捕获：菜单树本身只在打开
         // 时才构建，因此每次重绘都重新 stat 文件既没必要也是错的。
-        Some(track_menu_for_table_shared(
+        Some(TrackContextMenu::for_table(
             Arc::new(self.clone()),
             is_available,
             context,
@@ -853,7 +853,7 @@ impl TableData<TrackColumn> for Track {
         is_available: bool,
     ) -> Option<ContextMenuBuilder> {
         // 行以引用计数的形式进入 builder；深度克隆只在菜单真正打开时才发生
-        Some(track_menu_for_table_shared(
+        Some(TrackContextMenu::for_table(
             row.clone(),
             is_available,
             context,

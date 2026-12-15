@@ -6,7 +6,7 @@ use crate::ui::library::{context_menus::AlbumContextMenuContext, table_shell::Ta
 use crate::ui::library_table::AlbumColumn;
 use meliora_library::types::Album;
 
-use super::ViewSwitchMessage;
+use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
 
 #[derive(Clone)]
 pub struct AlbumView {
@@ -16,7 +16,7 @@ pub struct AlbumView {
 impl AlbumView {
     pub(super) fn new(
         cx: &mut App,
-        view_switch_model: Entity<super::NavigationHistory>,
+        view_switch_model: Entity<NavigationHistory>,
         initial_scroll_offset: Option<f32>,
     ) -> Entity<Self> {
         let handler = Rc::new(move |cx: &mut App, id: &(u32, String)| {
