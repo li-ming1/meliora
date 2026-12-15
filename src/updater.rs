@@ -428,16 +428,8 @@ pub fn restart_to_apply(cx: &mut App) {
         // 关池 → 退出。settings/storage 仍由 on_app_quit 落盘（不依赖池），
         // session 由 watch worker 持续写。主线程上 block_on 安全（本函数已有同款先例）。
         if let Some((stats, pool)) = crate::EXIT_STATS_FLUSH.get() {
-            use meliora_core::sync::RecoveredMutex;
-            // 与硬阀门分支同款：先等在途异步 flush 清零，再把半行取走写盘。
-            // 否则 close_pool_for_exit 之后在途任务只会以 PoolClosed 失败，
-            // 那批行跟着连接一起消失、无日志（FLUSH_INFLIGHT 的契约就在防它）。
             crate::stats::drain_inflight_flushes_for_exit();
-            let pending_rows = {
-                let mut recorder = stats.0.lock_recovered();
-                recorder.on_state(meliora_playback::thread::PlaybackState::Stopped);
-                recorder.take_pending()
-            };
+            let pending_rows = stats.finish_for_exit();
             if !pending_rows.is_empty() {
                 meliora_core::RUNTIME
                     .block_on(crate::stats::queries::write_rows(pool, pending_rows));

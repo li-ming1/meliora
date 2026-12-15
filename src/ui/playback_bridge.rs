@@ -3,7 +3,6 @@
 //! `playback::interface`（架构审计：playback 层不得 import `ui::models`）；
 //! interface 本身保持为纯命令发送器。
 
-use std::sync::Mutex;
 use std::time::Duration;
 
 use gpui::{App, AsyncApp, Entity};
@@ -12,7 +11,6 @@ use crate::{
     power::PowerManager,
     ui::models::{CurrentTrack, ImageEvent, MIN_REMEMBERED_VOLUME, Models, PlaybackInfo},
 };
-use meliora_core::sync::RecoveredMutex;
 use meliora_library::Pool;
 use meliora_playback::{
     events::PlaybackEvent, interface::PlaybackInterface, thread::PlaybackState,
@@ -40,7 +38,7 @@ pub fn start_broadcast(interface: &mut PlaybackInterface, app: &mut App) {
 
     let playback_info = app.global::<PlaybackInfo>().clone();
     let power_manager = app.global::<PowerManager>().clone();
-    let stats = app.global::<crate::stats::StatsHandle>().0.clone();
+    let stats = app.global::<crate::stats::StatsHandle>().clone();
     let stats_pool = app.global::<Pool>().0.clone();
 
     app.spawn(async move |cx| {
@@ -82,27 +80,20 @@ pub fn start_broadcast(interface: &mut PlaybackInterface, app: &mut App) {
 
                         power_manager.set_state(cx, v);
 
-                        record_and_flush(&stats, stats_pool.clone(), |recorder| {
-                            recorder.on_state(v);
-                            recorder.take_pending()
-                        });
+                        stats.record_and_flush(&stats_pool, |recorder| recorder.on_state(v));
                     }
                     PlaybackEvent::PositionChanged(v) => {
                         update_if_changed(&playback_info.position, cx, v);
 
-                        record_and_flush(&stats, stats_pool.clone(), |recorder| {
-                            recorder.on_position(v);
-                            recorder.take_pending()
-                        });
+                        stats.record_and_flush(&stats_pool, |recorder| recorder.on_position(v));
                     }
                     PlaybackEvent::DurationChanged(v) => {
                         playback_info.duration.write(cx, v);
                     }
                     PlaybackEvent::SongChanged(path) => {
                         let (track_key, meta) = crate::stats::song_info(&path, &queue_model, cx);
-                        record_and_flush(&stats, stats_pool.clone(), |recorder| {
-                            recorder.on_song_changed(track_key, meta);
-                            recorder.take_pending()
+                        stats.record_and_flush(&stats_pool, |recorder| {
+                            recorder.on_song_changed(track_key, meta)
                         });
 
                         playback_info.current_track.update(cx, |m, cx| {
@@ -201,17 +192,6 @@ fn drain_backlog(
         latest.push(next);
     }
     latest
-}
-
-/// 把一次收听记录步进喂给共享的统计记录器并刷出它产出的行。毒化的锁会被从中
-/// 恢复：更早一次记录步进里的 panic 绝不能把广播循环卡死。
-fn record_and_flush<T>(
-    stats: &Mutex<T>,
-    pool: sqlx::SqlitePool,
-    record: impl FnOnce(&mut T) -> Vec<crate::stats::ListenRow>,
-) {
-    let rows = record(&mut stats.lock_recovered());
-    crate::stats::flush_rows_async(pool, rows);
 }
 
 /// 只在值真的不同时才把 `value` 写进实体并通知：拖动滑块期间的回声事件否则

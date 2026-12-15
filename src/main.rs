@@ -1059,20 +1059,9 @@ fn spawn_memory_probe() {
                         let settings_path = meliora_core::paths::data_dir().join(meliora_settings::SETTINGS_FILE_NAME);
                         meliora_settings::patch_desktop_lyrics_pos_on_exit(&settings_path, pos);
                     }
-                    // 收听统计同补：exit(70) 不走 gpui 退出路径，on_app_quit
-                    // 的排空不会执行（见 EXIT_STATS_FLUSH 注释）。照它的写法
-                    // 取半行（on_state(Stopped)+take_pending）后直接在本任务
-                    // 内 await 落盘——探针本来就跑在 RUNTIME 上，再
-                    // RUNTIME.block_on 会 panic（运行时内不能再进入运行时），
-                    // await 语义等同"exit 前同步完成"，时间预算与 flush 同
-                    // 量级（几行 SQLite 插入）。
+                    // exit(70) 跳过 gpui 退出钩子。探针已在 RUNTIME 内，直接 await 尾段写入。
                     if let Some((stats, pool)) = EXIT_STATS_FLUSH.get() {
-                        use meliora_core::sync::RecoveredMutex;
-                        let pending_rows = {
-                            let mut recorder = stats.0.lock_recovered();
-                            recorder.on_state(meliora_playback::thread::PlaybackState::Stopped);
-                            recorder.take_pending()
-                        };
+                        let pending_rows = stats.finish_for_exit();
                         if !pending_rows.is_empty() {
                             crate::stats::queries::write_rows(pool, pending_rows).await;
                         }

@@ -37,7 +37,7 @@ use crate::{
         toasts::ToastLayer,
     },
 };
-use meliora_core::sync::{RecoveredMutex, RecoveredRwLock};
+use meliora_core::sync::RecoveredRwLock;
 use meliora_core::{paths, toasts};
 use meliora_library::{
     Pool,
@@ -969,10 +969,7 @@ pub fn run() -> anyhow::Result<()> {
         // on_app_quit 排空不会执行。把记录器与连接池登记给探针线程
         // （main.rs 的 EXIT_STATS_FLUSH），阀门退出前照 on_app_quit 的同一
         // 写法补落未满 60s 的半行（见 main.rs exit(70) 分支）。
-        crate::register_exit_stats_flush(
-            crate::stats::StatsHandle(stats_handle.0.clone()),
-            cx.global::<Pool>().0.clone(),
-        );
+        crate::register_exit_stats_flush(stats_handle.clone(), cx.global::<Pool>().0.clone());
         cx.set_global(stats_handle);
 
         // 被动重启（硬阀门/更新重启的 MELIORA_RESTART_HANDOFF 交接）且会话
@@ -1061,21 +1058,9 @@ pub fn run() -> anyhow::Result<()> {
                 let data = capture_storage_data(cx);
                 let storage = storage.clone();
 
-                // 刷出最后那段未听完的记录，免得一次会话的最后几秒丢失。
-                // `write_rows` 走 tokio，所以在后台线程上经 RUNTIME 的上下文执行。
-
-                // 退出路径的收听统计收口（契约见 `stats::drain_inflight_flushes_for_exit`
-                // 与 `settings::flush_pending_settings` 的文档）：先等在途异步 flush
-                // 清零，再取半行。否则早先 spawn 但尚未执行的那批行会随进程退出无声
-                // 丢失——本路径与硬阀门 exit(70) 分支必须同款（Phase B1 拆分时后者已
-                // 更新、本处漏掉）。同步等待上限 500ms，只在 flush 卡住时付出。
+                // 先等在途写入，尾段交给退出后台任务，避免在主线程执行 SQLite 写入。
                 crate::stats::drain_inflight_flushes_for_exit();
-                let pending_rows = {
-                    let stats = cx.global::<crate::stats::StatsHandle>();
-                    let mut recorder = stats.0.lock_recovered();
-                    recorder.on_state(meliora_playback::thread::PlaybackState::Stopped);
-                    recorder.take_pending()
-                };
+                let pending_rows = cx.global::<crate::stats::StatsHandle>().finish_for_exit();
                 let stats_pool = cx.global::<Pool>().0.clone();
 
                 EXIT_FLUSH_ARMED.store(true, Ordering::Release);

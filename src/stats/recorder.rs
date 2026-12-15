@@ -114,7 +114,7 @@ impl StatsRecorder {
         });
     }
 
-    pub fn take_pending(&mut self) -> Vec<ListenRow> {
+    pub(super) fn take_pending(&mut self) -> Vec<ListenRow> {
         std::mem::take(&mut self.pending)
     }
 
@@ -178,6 +178,28 @@ mod tests {
 
     fn pending_secs(rec: &mut StatsRecorder) -> i64 {
         rec.take_pending().iter().map(|r| r.seconds).sum()
+    }
+
+    #[test]
+    fn exit_collects_complete_and_partial_rows_only_once() {
+        use crate::stats::StatsHandle;
+        use meliora_core::sync::RecoveredMutex;
+
+        let stats = StatsHandle::new();
+        let other = stats.clone();
+        {
+            let mut recorder = stats.0.lock_recovered();
+            playing_with_song(&mut recorder, 1_000_000);
+            for i in 0..=63 {
+                recorder.accumulate(i * 1000, 1000);
+            }
+        }
+
+        let rows = other.finish_for_exit();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].ts, rows[0].seconds), (1_000_000, 60));
+        assert_eq!((rows[1].ts, rows[1].seconds), (1_000_060, 3));
+        assert!(stats.finish_for_exit().is_empty());
     }
 
     #[test]

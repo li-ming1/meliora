@@ -10,6 +10,8 @@ use std::{
 };
 
 use gpui::{AsyncApp, Entity, Global};
+use meliora_core::sync::RecoveredMutex;
+use meliora_playback::thread::PlaybackState;
 use tracing::warn;
 
 use crate::ui::models::Queue;
@@ -45,13 +47,38 @@ pub struct TrackMeta {
 }
 
 /// 共享的记录器句柄：播放事件循环在 UI 线程喂它，应用退出钩子把它排空。
-pub struct StatsHandle(pub Arc<Mutex<StatsRecorder>>);
+#[derive(Clone)]
+pub struct StatsHandle(Arc<Mutex<StatsRecorder>>);
 
 impl Global for StatsHandle {}
 
 impl StatsHandle {
     pub fn new() -> Self {
         Self(Arc::new(Mutex::new(StatsRecorder::new())))
+    }
+
+    /// 在同一把锁内处理事件并取走产生的行，释放锁后才调度写盘。
+    fn record(&self, update: impl FnOnce(&mut StatsRecorder)) -> Vec<ListenRow> {
+        let mut recorder = self.0.lock_recovered();
+        update(&mut recorder);
+        recorder.take_pending()
+    }
+
+    pub fn record_and_flush(
+        &self,
+        pool: &sqlx::SqlitePool,
+        update: impl FnOnce(&mut StatsRecorder),
+    ) {
+        let rows = self.record(update);
+        if !rows.is_empty() {
+            flush_rows_async(pool.clone(), rows);
+        }
+    }
+
+    /// 三条退出路径各自安排在途等待与写盘。停止事件先结清当前曲目，
+    /// 更新重启随后再触发正常退出时，已经取走的行不会重复写入。
+    pub fn finish_for_exit(&self) -> Vec<ListenRow> {
+        self.record(|recorder| recorder.on_state(PlaybackState::Stopped))
     }
 }
 
@@ -65,26 +92,17 @@ static FLUSH_INFLIGHT: AtomicUsize = AtomicUsize::new(0);
 static FLUSH_DONE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 /// 退出路径等在途 flush 清零的上限：超时 warn 放行——不为一行收听统计
 /// 拖死退出。
-// 仅 plain（非 test）面的硬阀门退出分支使用；test 面该分支 cfg 掉后
-// 本条与 drain 会出 dead_code 告警（Phase B1 的双面盲区形态，同 R32 先例）。
-#[cfg_attr(test, allow(dead_code))]
 const FLUSH_EXIT_WAIT: Duration = Duration::from_millis(500);
 
-/// 在 UI 线程之外持久化已完成的行；空批次是空操作。spawn 计入在途计数，
+/// 在 UI 线程之外持久化已完成的行。spawn 计入在途计数，
 /// 退出路径经 [`drain_inflight_flushes_for_exit`] 等它清零。
-pub fn flush_rows_async(pool: sqlx::SqlitePool, rows: Vec<ListenRow>) {
-    if rows.is_empty() {
-        return;
-    }
+fn flush_rows_async(pool: sqlx::SqlitePool, rows: Vec<ListenRow>) {
     FLUSH_INFLIGHT.fetch_add(1, Ordering::Release);
     meliora_core::RUNTIME.spawn(async move {
         queries::write_rows(&pool, rows).await;
         // 递减与唤醒必须在等待侧「检查计数 → 进入等待」的同一互斥域里：否则
         // 收尾恰好落在两者之间时唤醒丢失，退出路径会空等满 FLUSH_EXIT_WAIT。
-        let _guard = FLUSH_DONE
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = FLUSH_DONE.0.lock_recovered();
         FLUSH_INFLIGHT.fetch_sub(1, Ordering::Release);
         FLUSH_DONE.1.notify_all();
     });
@@ -114,13 +132,8 @@ fn wait_inflight_flushes(timeout: Duration) {
     }
 }
 
-/// 退出路径的收口：先排空在途的收听统计 flush 再继续退出动作。两处退出
-/// 路径（主窗释放与硬 cap 阀门 exit(70)）都经 settings::flush_pending_settings
-/// 路过这里——spawn 出去还没轮到执行的 flush 不等走就会随进程退出无声
-/// 丢失。刻意同步等待（Condvar 而非 tokio Notify）：exit(70) 的探针任务
-/// 本来就跑在 RUNTIME 上，再 block_on 进运行时会 panic；清零由 RUNTIME
-/// 的另一个工作线程完成并经条件变量唤醒（多线程运行时，2 个 worker）。
-#[cfg_attr(test, allow(dead_code))]
+/// 正常退出、更新重启与硬上限重启都先等在途写入，再取尾段。硬上限探针
+/// 运行在 RUNTIME 上，必须用条件变量等待，嵌套 block_on 会 panic。
 pub fn drain_inflight_flushes_for_exit() {
     wait_inflight_flushes(FLUSH_EXIT_WAIT);
 }
