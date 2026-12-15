@@ -33,12 +33,8 @@ use loader::{collect_audio_recursive, load_dir_entries, queue_items_from_entries
 use model::{FlatRow, RawEntry, TrackRef};
 use tree::{ChildState, FileNode, FileTree, collect_expanded_paths};
 
-/// 每个选中行的批量右键菜单都要消费的多元选载荷。用 Rc 共享，所以每个选中行的 render
-/// 只 clone 一个引用计数，而不是重建（或深拷贝）整批数据。
+/// 一次右键菜单的选区快照。只有菜单和它的播放、入队、收藏动作持有这些数据。
 type BatchItems = (Rc<Vec<(Arc<Path>, Option<TrackRef>)>>, Rc<Vec<i64>>);
-/// 同一选区的持有所有权的 `Vec` 形态，即 [`FileBrowser::selected_batch_items`]
-/// 为菜单快照返回的类型。
-type SelectedBatch = (Vec<(Arc<Path>, Option<TrackRef>)>, Vec<i64>);
 
 /// 设置里当前配置的扫描根路径。
 fn configured_root_paths(cx: &App) -> Vec<PathBuf> {
@@ -79,51 +75,43 @@ struct FileBrowser {
     cached_node_count: usize,
     restore_expanded: FxHashSet<PathBuf>,
     pending_scroll: Option<f32>,
-    /// 每次准备列表只重算一次，行组件共享这份选区快照，
-    /// 选中不足两行时为 `None`。
-    selected_batch: Option<BatchItems>,
 }
 
 impl FileBrowser {
     fn new(
-        cx: &mut App,
+        root_paths: Vec<PathBuf>,
         restore_expanded: Vec<PathBuf>,
         initial_scroll: Option<f32>,
-    ) -> Entity<Self> {
-        cx.new(|cx| {
-            let root_paths = configured_root_paths(cx);
+    ) -> Self {
+        let tree = FileTree::new(root_paths);
+        let flat = tree.flatten();
+        let restore_set: FxHashSet<PathBuf> = restore_expanded.into_iter().collect();
 
-            let tree = FileTree::new(root_paths);
-            let flat = tree.flatten();
-            let restore_set: FxHashSet<PathBuf> = restore_expanded.into_iter().collect();
+        let scroll_handle = UniformListScrollHandle::new();
 
-            let scroll_handle = UniformListScrollHandle::new();
-
-            let pending_scroll = if restore_set.is_empty() {
-                if let Some(offset) = initial_scroll {
-                    set_scroll_top(&scroll_handle, offset);
-                }
-                None
-            } else {
-                initial_scroll
-            };
-
-            FileBrowser {
-                tree,
-                flat,
-                pending: FxHashMap::default(),
-                load_token: 0,
-                selected: FxHashSet::default(),
-                anchor: None,
-                scroll_handle,
-                loaded_dirs: VecDeque::new(),
-                dir_child_counts: FxHashMap::default(),
-                cached_node_count: 0,
-                restore_expanded: restore_set,
-                pending_scroll,
-                selected_batch: None,
+        let pending_scroll = if restore_set.is_empty() {
+            if let Some(offset) = initial_scroll {
+                set_scroll_top(&scroll_handle, offset);
             }
-        })
+            None
+        } else {
+            initial_scroll
+        };
+
+        FileBrowser {
+            tree,
+            flat,
+            pending: FxHashMap::default(),
+            load_token: 0,
+            selected: FxHashSet::default(),
+            anchor: None,
+            scroll_handle,
+            loaded_dirs: VecDeque::new(),
+            dir_child_counts: FxHashMap::default(),
+            cached_node_count: 0,
+            restore_expanded: restore_set,
+            pending_scroll,
+        }
     }
 
     fn toggle(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -212,13 +200,11 @@ impl FileBrowser {
         self.selected.contains(path)
     }
 
-    fn is_multi(&self) -> bool {
-        self.selected.len() > 1
-    }
-
-    /// 当前多元选的 `(含 track refs 的音频文件, 曲目 ids)` 快照，
-    /// 供批量加入歌单菜单使用。
-    fn selected_batch_items(&self) -> SelectedBatch {
+    /// 在打开菜单时读取当前选区。按可见目录顺序入队，右键落在选区外时只操作该行。
+    fn selected_batch_items(&self, target: &Path) -> Option<BatchItems> {
+        if self.selected.len() < 2 || !self.selection_contains(target) {
+            return None;
+        }
         let mut audio_items = Vec::with_capacity(self.selected.len());
         let mut track_ids = Vec::with_capacity(self.selected.len());
 
@@ -235,7 +221,7 @@ impl FileBrowser {
             }
         }
 
-        (audio_items, track_ids)
+        (!audio_items.is_empty()).then(|| (Rc::new(audio_items), Rc::new(track_ids)))
     }
 
     fn play_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -514,16 +500,59 @@ impl FileBrowser {
 
     fn prepare_rows(&mut self, cx: &mut Context<Self>) -> Arc<Vec<FlatRow>> {
         self.process_restore(cx);
-
-        // 多元选批量每帧只构造一次；之后每个选中行的右键菜单都读这份共享快照，
-        // 而不是各自行走一遍整个扁平列表（那过去是每帧 O(行数 x 选区)）。
-        self.selected_batch = if self.selected.len() > 1 {
-            let (audio_items, track_ids) = self.selected_batch_items();
-            Some((Rc::new(audio_items), Rc::new(track_ids)))
-        } else {
-            None
-        };
-
         self.flat.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_menu_uses_visible_order_and_only_selected_audio() {
+        let row = |name: &'static str, id: Option<i64>| FlatRow {
+            path: Arc::from(Path::new(name)),
+            name: name.into(),
+            depth: 0,
+            is_dir: false,
+            is_audio: name.ends_with(".flac"),
+            expanded: false,
+            loading: false,
+            has_children: false,
+            track: id.map(|id| TrackRef {
+                id,
+                album_id: None,
+                liked: None,
+            }),
+        };
+        let mut browser = FileBrowser::new(vec![], vec![], None);
+        browser.flat = Arc::new(vec![
+            row("b.flac", Some(9)),
+            row("cover.jpg", None),
+            row("outside.flac", Some(8)),
+            row("loose.flac", None),
+            row("a.flac", Some(3)),
+        ]);
+        let target = Path::new("a.flac");
+        browser.selected.insert(target.into());
+        assert!(browser.selected_batch_items(target).is_none());
+        browser
+            .selected
+            .extend(["missing.flac", "cover.jpg", "loose.flac", "b.flac"].map(PathBuf::from));
+        assert!(
+            browser
+                .selected_batch_items(Path::new("outside.flac"))
+                .is_none()
+        );
+        let (audio, ids) = browser.selected_batch_items(target).unwrap();
+        browser.selected.clear();
+        assert_eq!(&*ids, &[9, 3]);
+        assert_eq!(
+            audio
+                .iter()
+                .map(|(path, _)| path.as_ref())
+                .collect::<Vec<_>>(),
+            ["b.flac", "loose.flac", "a.flac"].map(Path::new)
+        );
     }
 }

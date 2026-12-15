@@ -36,7 +36,8 @@ impl FilesView {
         restore_expanded: Vec<PathBuf>,
         initial_scroll: Option<f32>,
     ) -> Entity<Self> {
-        let browser = FileBrowser::new(cx, restore_expanded, initial_scroll);
+        let roots = super::configured_root_paths(cx);
+        let browser = cx.new(|_| FileBrowser::new(roots, restore_expanded, initial_scroll));
         cx.new(|cx| {
             cx.observe(&browser, |_, _, cx| cx.notify()).detach();
             Self {

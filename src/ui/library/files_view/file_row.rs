@@ -35,9 +35,7 @@ use crate::ui::{
             TrackContextMenuContext, navigate_to_track_album_and_reveal, play_items_next,
             play_items_now, queue_items,
         },
-        files_view::{
-            BatchItems, FileBrowser, FlatRow, TrackRef, file_context_menu::FileContextMenu,
-        },
+        files_view::{FileBrowser, FlatRow, TrackRef, file_context_menu::FileContextMenu},
     },
     library_access::LibraryAccess,
     models::{
@@ -335,15 +333,6 @@ impl Render for FileRowItem {
         let hash_id = self.path_hash;
         let context_id = ElementId::named_usize("fctx", hash_id);
 
-        let batch_items: Option<BatchItems> = {
-            let fv = files_view.read(cx);
-            if is_selected && fv.is_multi() {
-                fv.selected_batch.clone()
-            } else {
-                None
-            }
-        };
-
         let is_liked = self.is_liked;
         // 在菜单打开时才解析（见下面的 menu_on_open），不是每行一次。
         let menu_track_id = track_ref.as_ref().map(|track| track.id);
@@ -492,9 +481,18 @@ impl Render for FileRowItem {
             .w_full()
             .with(row_content)
             .menu_on_open(move |window, cx| {
-                let menu = if let Some((audio_items, track_ids)) =
-                    batch_items.clone().filter(|(items, _)| !items.is_empty())
-                {
+                // 构建器在菜单悬停时也会重跑。快照只在打开时取一次，收起后随帧状态释放。
+                let batch = window.use_keyed_state(
+                    ElementId::named_usize("fctx-batch", hash_id),
+                    cx,
+                    |_, cx| {
+                        files_view_for_menu
+                            .read(cx)
+                            .selected_batch_items(&path_for_menu)
+                    },
+                );
+                let batch_items = batch.read(cx).clone();
+                let menu = if let Some((audio_items, track_ids)) = batch_items {
                     Self::render_batch_menu(&audio_items, &track_ids, cx)
                 } else if let Some(track_id) = menu_track_id {
                     // 完整曲目只在菜单打开时取一次：构建器在打开期间的每次重绘都会
