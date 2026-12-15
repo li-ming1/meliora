@@ -54,21 +54,6 @@ pub struct Settings {
     pub update: update::UpdateSettings,
 }
 
-impl Settings {
-    /// 修复手编 settings.json 可能带入的越界值（对照 equalizer.rs 的
-    /// sanitize 先例：Deserialize 后钳位）。ReplayGain 前置增益的文档承诺
-    /// -6.0..+6.0（replaygain.rs），但序列化侧只有 `#[serde(default)]`
-    /// 没有钳位——越界值会直接进 `10^(dB/20)` 的指数（+20dB 即 10 倍
-    /// 增益），回退前置增益同理；非有限值则让整个增益计算失控。
-    fn sanitize(&mut self) {
-        use crate::equalizer::clamp_finite;
-        self.playback.replaygain.preamp_db =
-            clamp_finite(self.playback.replaygain.preamp_db, -6.0, 6.0, 0.0);
-        self.playback.replaygain.fallback_preamp_db =
-            clamp_finite(self.playback.replaygain.fallback_preamp_db, -6.0, 6.0, 0.0);
-    }
-}
-
 fn has_stored_theme_setting(value: &serde_json::Value) -> bool {
     value
         .get("interface")
@@ -164,7 +149,7 @@ pub fn create_settings(path: &Path) -> SettingsLoadOutcome {
     };
 
     apply_legacy_theme_selection(path, &mut settings, has_theme_setting);
-    settings.sanitize();
+    settings.playback.replaygain.sanitize();
     SettingsLoadOutcome::Loaded(settings)
 }
 

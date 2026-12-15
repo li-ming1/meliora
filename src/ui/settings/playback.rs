@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, div, px,
 };
-use meliora_settings::{Settings, SettingsGlobal};
+use meliora_settings::{Settings, SettingsGlobal, replaygain::MAX_PREAMP_DB};
 
 use super::debounced_save::DebouncedSave;
 
@@ -279,8 +279,8 @@ impl Render for PlaybackSettings {
                     labeled_slider("rg-fallback-preamp")
                         .slider_id("rg-fallback-preamp-track")
                         .w(px(250.0))
-                        .min(-6.0)
-                        .max(6.0)
+                        .min(-MAX_PREAMP_DB as f32)
+                        .max(MAX_PREAMP_DB as f32)
                         .value(fallback_preamp_db as f32)
                         .default_value(0.0)
                         .format_value(|v| -> SharedString { format!("{:+.1} dB", v).into() })

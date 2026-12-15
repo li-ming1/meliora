@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// 普通和回退前置增益的对称范围，单位 dB。两个滑块也使用这个上限。
+pub const MAX_PREAMP_DB: f64 = 6.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ReplayGainMode {
     #[default]
@@ -24,10 +27,19 @@ pub enum ReplayGainAutoHint {
 pub struct ReplayGainSettings {
     #[serde(deserialize_with = "crate::deserialize_lenient")]
     pub mode: ReplayGainMode,
-    /// 前置增益，单位 dB，叠加在 RG 增益之上。范围：-6.0 到 +6.0
+    /// 前置增益，单位 dB，叠加在 RG 增益之上。绝对值上限见 [`MAX_PREAMP_DB`]。
     pub preamp_db: f64,
-    /// 回退前置增益，单位 dB，曲目无 RG 数据时使用。范围：-6.0 到 +6.0
+    /// 回退前置增益，单位 dB，曲目无 RG 数据时使用。绝对值上限见 [`MAX_PREAMP_DB`]。
     pub fallback_preamp_db: f64,
+}
+
+impl ReplayGainSettings {
+    /// 限制手编设置中的前置增益，避免异常值进入 dB 转线性倍数的指数。
+    pub(crate) fn sanitize(&mut self) {
+        for value in [&mut self.preamp_db, &mut self.fallback_preamp_db] {
+            *value = crate::equalizer::clamp_finite(*value, -MAX_PREAMP_DB, MAX_PREAMP_DB, 0.0);
+        }
+    }
 }
 
 /// 计算曲目的线性增益倍数。返回要施加到音频采样上的倍数。
@@ -81,6 +93,19 @@ pub fn calculate_gain(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preamps_recover_independently_from_invalid_values() {
+        let mut settings = ReplayGainSettings {
+            mode: ReplayGainMode::Album,
+            preamp_db: f64::INFINITY,
+            fallback_preamp_db: -2.5,
+        };
+        settings.sanitize();
+        assert_eq!(settings.preamp_db, 0.0);
+        assert_eq!(settings.fallback_preamp_db, -2.5);
+        assert_eq!(settings.mode, ReplayGainMode::Album);
+    }
 
     const SETTINGS_OFF: ReplayGainSettings = ReplayGainSettings {
         mode: ReplayGainMode::Off,

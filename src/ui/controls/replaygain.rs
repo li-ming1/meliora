@@ -7,7 +7,11 @@ use crate::ui::components::{
 };
 use cntp_i18n::tr;
 use gpui::{prelude::FluentBuilder, *};
-use meliora_settings::{Settings, SettingsGlobal, replaygain::ReplayGainMode, save_settings};
+use meliora_settings::{
+    Settings, SettingsGlobal,
+    replaygain::{MAX_PREAMP_DB, ReplayGainMode},
+    save_settings,
+};
 
 use super::{observe_notify, playback_toggle_button};
 use crate::ui::design::{ICON_SM, SPACE_MD};
@@ -173,8 +177,8 @@ fn replaygain_preamp_section(
         .child(
             labeled_slider("rg-preamp")
                 .slider_id("rg-preamp-track")
-                .min(-6.0)
-                .max(6.0)
+                .min(-MAX_PREAMP_DB as f32)
+                .max(MAX_PREAMP_DB as f32)
                 .value(preamp_db as f32)
                 .default_value(0.0)
                 .format_value(|v| format!("{:+.1} dB", v).into())
