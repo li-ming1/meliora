@@ -44,12 +44,8 @@ ALLOWED_INTERNAL_DEPS = {
     "meliora-core": {"meliora-test-support"},
     "meliora-settings": {"meliora-core", "meliora-test-support"},
     "meliora-library": {"meliora-core", "meliora-settings", "meliora-test-support"},
-    "meliora-playback": {
-        "meliora-core",
-        "meliora-settings",
-        "meliora-library",
-        "meliora-test-support",
-    },
+    # playback 使用 library 的媒体夹具仅限 dev-dependencies。
+    "meliora-playback": {"meliora-core", "meliora-settings", "meliora-test-support"},
     "meliora-ui-core": {
         "meliora-core",
         "meliora-settings",
@@ -97,6 +93,16 @@ def load_manifest(path: pathlib.Path) -> dict:
 # ---------------------------------------------------------------- 规则 1：分层
 
 
+def _dependencies(manifest: dict, workspace: dict, section: str):
+    """遍历通用及平台依赖，解析为 Cargo 引用名与实际包名。"""
+    for table in (manifest, *manifest.get("target", {}).values()):
+        for alias, spec in table.get(section, {}).items():
+            if isinstance(spec, dict) and spec.get("workspace"):
+                spec = workspace.get("dependencies", {}).get(alias)
+            package = spec.get("package", alias) if isinstance(spec, dict) else alias
+            yield alias, package
+
+
 def check_layering() -> None:
     """crates/* 之间的依赖只能沿 ALLOWED_INTERNAL_DEPS 向下。
 
@@ -126,18 +132,13 @@ def check_layering() -> None:
             )
             continue
         allowed = ALLOWED_INTERNAL_DEPS[package]
-        # 运行期依赖全查：[dependencies] + 每个 [target.<cfg>.dependencies]。
-        # 平台节必须一起查——macOS/Linux 专属依赖只在对应节里，漏查等于给
-        # 非 Windows 平台留了一条无人看守的分层边。
-        tables = [manifest.get("dependencies", {})]
-        for cfg in (manifest.get("target") or {}).values():
-            tables.append(cfg.get("dependencies", {}))
-        for section in tables:
-            for dep in sorted(section):
+        # 构建脚本同样能引入反向依赖。测试夹具允许跨层，单独的 dev 依赖不进生产图。
+        for section in ("dependencies", "build-dependencies"):
+            for alias, dep in _dependencies(manifest, root_manifest["workspace"], section):
                 if dep.startswith("meliora-") and dep not in allowed:
                     fail(
                         "layering",
-                        f"crates/{name}/Cargo.toml",
+                        f"crates/{name}/Cargo.toml [{section}] {alias}",
                         f"{package} 依赖 {dep}：不在允许的分层边内（{sorted(allowed) or '无内部依赖'}）",
                     )
 
@@ -153,19 +154,22 @@ def check_feature_forwarding() -> None:
     代码在交付构建里恒不编译（2026-11-29 边界核查时靠人工发现，正是本规则
     要永久封死的那一类）。
     """
-    root_features = load_manifest(ROOT / "Cargo.toml").get("features", {})
+    root = load_manifest(ROOT / "Cargo.toml")
+    root_features = root.get("features", {})
+    packages = dict(_dependencies(root, root["workspace"], "dependencies"))
     member_features = {
         name: set(load_manifest(CRATES / name / "Cargo.toml").get("features", {}))
         for name in MEMBER_DIRS
     }
     for feature, entries in sorted(root_features.items()):
-        forwarded = {
-            entry.split("/")[0]
-            for entry in entries
-            if isinstance(entry, str) and entry.startswith("meliora-") and "/" in entry
-        }
+        # 同一个包可有多个 feature。只有实际启用同名开关才满足转发契约。
+        forwarded: dict[str, set[str]] = {}
+        for entry in entries:
+            alias, sep, target = entry.partition("/")
+            if sep and alias in packages:
+                forwarded.setdefault(packages[alias], set()).add(target)
         for name in MEMBER_DIRS:
-            if feature in member_features[name] and name not in forwarded:
+            if feature in member_features[name] and feature not in forwarded.get(name, set()):
                 fail(
                     "feature-forwarding",
                     "Cargo.toml",

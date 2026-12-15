@@ -23,6 +23,7 @@ tools/*
 !tools/subset_bundled_fonts.py
 # 例外：架构门禁是 CI 强制执行项，必须入仓（check.yml 的 architecture-gate）
 !tools/check_architecture.py
+!tools/test_check_architecture.py
 
 # IDE / 编辑器
 .idea/
