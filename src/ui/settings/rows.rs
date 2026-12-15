@@ -1,8 +1,5 @@
 //! 各分区共用的设置行。具体更新与额外副作用由分区提供。
-use gpui::{
-    Action, App, Context, InteractiveElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window,
-};
+use gpui::{Action, App, Context, ParentElement, SharedString, Styled, Window};
 
 use crate::ui::components::{
     button::{ButtonIntent, ButtonStyle, button},
