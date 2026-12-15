@@ -13,7 +13,7 @@ use meliora_settings::{
     save_settings,
 };
 
-use super::{observe_notify, playback_toggle_button};
+use super::toggle_button::playback_toggle_button;
 use crate::ui::design::{ICON_SM, SPACE_MD};
 use crate::ui::settings::debounced_save::DebouncedSave;
 use crate::ui::theme::Theme;
@@ -30,7 +30,7 @@ impl ReplayGainButton {
     pub fn new(cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let settings = cx.global::<SettingsGlobal>().model.clone();
-            observe_notify(cx, &settings);
+            cx.observe(&settings, |_, _, cx| cx.notify()).detach();
 
             Self {
                 settings,
@@ -63,7 +63,7 @@ impl Render for ReplayGainButton {
         div()
             .relative()
             .child(
-                playback_toggle_button(div().id("rg-button"), theme)
+                playback_toggle_button("rg-button", theme)
                     .tooltip(build_tooltip(tr!("REPLAY_GAIN", "ReplayGain")))
                     .on_mouse_down(
                         MouseButton::Left,

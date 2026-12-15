@@ -9,6 +9,7 @@
 use crate::ui::design::{SPACE_LG, SPACE_SM, SPACE_XS};
 mod info_section;
 mod replaygain;
+mod toggle_button;
 
 pub use info_section::InfoSection;
 
@@ -41,15 +42,10 @@ use meliora_playback::{
 };
 use meliora_settings::SettingsGlobal;
 
-use self::replaygain::ReplayGainButton;
-
-/// `entity` 变化时重新渲染；这是那些自身不带额外状态的全局模型镜像的默认接线。
-pub(crate) fn observe_notify<O: 'static, T: 'static>(cx: &mut Context<O>, entity: &Entity<T>) {
-    cx.observe(entity, |_, _, cx| {
-        cx.notify();
-    })
-    .detach();
-}
+use self::{
+    replaygain::ReplayGainButton,
+    toggle_button::{playback_toggle_button, sidebar_toggle_button},
+};
 
 /// 走带按钮共用的按下处理：阻止冒泡并抑制默认处理，把动作留给点击处理器。
 fn swallow_press(_: &MouseDownEvent, window: &mut Window, cx: &mut App) {
@@ -97,28 +93,6 @@ fn transport_button(
         .child(icon(icon_path).size(ICON_MD))
         .tooltip(tooltip)
         .into_transition(theme.playback_button, theme.playback_button_hover)
-}
-
-/// 播放栏 25×25 方形开关（音量、队列、歌词、ReplayGain）共用的外观：圆角方形，
-/// 带标准播放按钮的背景、悬停与激活着色。调用方传入一个有状态的 div，
-/// 在其上叠加图标、tooltip 与处理器。
-fn playback_toggle_button<D>(button: D, theme: &Theme) -> D
-where
-    D: Styled + StatefulInteractiveElement,
-{
-    button
-        .rounded(px(theme.radius_sm))
-        .w(px(25.0))
-        .h(px(25.0))
-        .mt(px(2.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_color(theme.playback_button_border)
-        .bg(theme.playback_button)
-        .cursor_pointer()
-        .hover(|this| this.bg(theme.playback_button_hover))
-        .active(|this| this.bg(theme.playback_button_active))
 }
 
 pub struct Controls {
@@ -210,10 +184,12 @@ impl PlaybackSection {
     pub fn new(cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let info = cx.global::<PlaybackInfo>().clone();
-            observe_notify(cx, &info.playback_state);
-            observe_notify(cx, &info.shuffling);
-            observe_notify(cx, &info.repeating);
-            observe_notify(cx, &info.stop_after_current);
+            cx.observe(&info.playback_state, |_, _, cx| cx.notify())
+                .detach();
+            cx.observe(&info.shuffling, |_, _, cx| cx.notify()).detach();
+            cx.observe(&info.repeating, |_, _, cx| cx.notify()).detach();
+            cx.observe(&info.stop_after_current, |_, _, cx| cx.notify())
+                .detach();
 
             Self { info }
         })
@@ -489,7 +465,7 @@ impl Scrubber {
                 }
             })
             .detach();
-            observe_notify(cx, &duration_model);
+            cx.observe(&duration_model, |_, _, cx| cx.notify()).detach();
 
             Self {
                 position: position_model,
@@ -597,53 +573,6 @@ impl Render for Scrubber {
     }
 }
 
-#[derive(IntoElement)]
-struct SidebarToggleButton {
-    div: Stateful<Div>,
-    icon_path: &'static str,
-    active: bool,
-}
-
-impl StatefulInteractiveElement for SidebarToggleButton {}
-
-impl InteractiveElement for SidebarToggleButton {
-    fn interactivity(&mut self) -> &mut gpui::Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl Styled for SidebarToggleButton {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl RenderOnce for SidebarToggleButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Theme>();
-        let icon_color = if self.active {
-            theme.playback_button_toggled
-        } else {
-            theme.text
-        };
-
-        playback_toggle_button(self.div, theme)
-            .child(icon(self.icon_path).size(ICON_SM).text_color(icon_color))
-    }
-}
-
-fn sidebar_toggle_button(
-    id: impl Into<ElementId>,
-    icon_path: &'static str,
-    active: bool,
-) -> SidebarToggleButton {
-    SidebarToggleButton {
-        div: div().id(id.into()),
-        icon_path,
-        active,
-    }
-}
-
 pub struct SecondaryControls {
     info: PlaybackInfo,
     show_queue: Entity<bool>,
@@ -656,7 +585,7 @@ impl SecondaryControls {
     pub fn new(cx: &mut App, show_queue: Entity<bool>, show_lyrics: Entity<bool>) -> Entity<Self> {
         cx.new(|cx| {
             let info = cx.global::<PlaybackInfo>().clone();
-            observe_notify(cx, &info.volume);
+            cx.observe(&info.volume, |_, _, cx| cx.notify()).detach();
 
             let immersive = cx.global::<Models>().immersive.clone();
             cx.observe(&immersive, |_, _, cx| cx.notify()).detach();
@@ -702,7 +631,7 @@ impl Render for SecondaryControls {
                 .my_auto()
                 .pb(px(2.0))
                 .child(
-                    playback_toggle_button(div().id("volume-button"), theme)
+                    playback_toggle_button("volume-button", theme)
                         .child(icon(volume_icon).size(ICON_SM))
                         .on_click(move |_, _, cx| {
                             cx.global::<PlaybackInterface>().set_volume(volume_target);
@@ -764,7 +693,7 @@ impl Render for SecondaryControls {
                 )
                 .child({
                     let show_queue_for_lyrics = self.show_queue.clone();
-                    sidebar_toggle_button("lyrics-button", LYRICS, lyrics_active)
+                    sidebar_toggle_button("lyrics-button", LYRICS, lyrics_active, theme)
                         .on_click(move |_, _, cx| {
                             let next = !*show_lyrics.read(cx);
                             show_lyrics.update(cx, |m, cx| {
@@ -782,7 +711,7 @@ impl Render for SecondaryControls {
                 })
                 .child({
                     let show_lyrics_for_queue = self.show_lyrics.clone();
-                    sidebar_toggle_button("queue-button", MENU, queue_active)
+                    sidebar_toggle_button("queue-button", MENU, queue_active, theme)
                         .on_click(move |_, _, cx| {
                             let next = !*show_queue.read(cx);
                             show_queue.update(cx, |m, cx| {
@@ -803,6 +732,7 @@ impl Render for SecondaryControls {
                         "desktop-lyrics-button",
                         MICROPHONE,
                         desktop_lyrics_active,
+                        theme,
                     )
                     .on_click(|_, _, cx| {
                         crate::ui::desktop_lyrics::toggle(cx);
@@ -810,7 +740,7 @@ impl Render for SecondaryControls {
                     .tooltip(build_tooltip(tr!("DESKTOP_LYRICS", "Desktop Lyrics"))),
                 )
                 .child(
-                    sidebar_toggle_button("immersive-button", MAXIMIZE, immersive_active)
+                    sidebar_toggle_button("immersive-button", MAXIMIZE, immersive_active, theme)
                         .on_click(|_, _, cx| {
                             let entering = !*cx.global::<Models>().immersive.read(cx);
                             crate::ui::main_window::set_immersive(entering, cx);
@@ -829,7 +759,7 @@ pub struct VolumeTooltip {
 
 impl VolumeTooltip {
     pub fn new(volume: Entity<f64>, cx: &mut Context<Self>) -> Self {
-        observe_notify(cx, &volume);
+        cx.observe(&volume, |_, _, cx| cx.notify()).detach();
 
         Self { volume }
     }

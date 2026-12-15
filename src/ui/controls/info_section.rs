@@ -36,7 +36,6 @@ use meliora_library::types::Track;
 use meliora_playback::{events::PlaybackState, queue::QueueItemUIData};
 use std::{path::PathBuf, rc::Rc};
 
-use super::observe_notify;
 use crate::ui::design::{SPACE_MD, SPACE_XS};
 
 /// 当前正在播放的在线曲目（若有）：用运行中的流 URL 经逐音源的注册表反查回它的来源。
@@ -102,7 +101,8 @@ impl InfoSection {
             let current_track_model = playback_info.current_track.clone();
             let queue_model = cx.global::<Models>().queue.clone();
 
-            observe_notify(cx, &playback_info.playback_state);
+            cx.observe(&playback_info.playback_state, |_, _, cx| cx.notify())
+                .detach();
 
             cx.observe(&metadata_model, |this: &mut Self, m, cx| {
                 this.update_track_metadata(m.read(cx));
