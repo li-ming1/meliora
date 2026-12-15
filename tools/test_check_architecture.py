@@ -175,8 +175,9 @@ class ModuleGraphContracts(unittest.TestCase):
         (src / "ui/player/detail.rs").write_text(
             "use super::super::queue::Entry; use super::Helper;", encoding="utf-8"
         )
-        self.assertEqual(gate._module_graph(gate.ROOT)["ui::player"], {"ui::queue"})
-        self.assertEqual(gate._module_graph(gate.ROOT, binary=True)["ui::player::detail"], {"ui::queue", "ui::player"})
+        for binary in (False, True):
+            graph = gate._module_graph(gate.ROOT, binary=binary)
+            self.assertEqual(graph["ui::player::detail"], {"ui::queue", "ui::player"})
 
     def test_path_attribute_in_excluded_source_is_not_a_module(self):
         src = gate.ROOT / "src"
@@ -230,7 +231,19 @@ class ModuleGraphContracts(unittest.TestCase):
         (src / "scan/mod.rs").write_text("mod artwork;", encoding="utf-8")
         (src / "scan/artwork/mod.rs").write_text("mod processing;", encoding="utf-8")
         (src / "scan/artwork/processing.rs").write_text("use crate::store::*;", encoding="utf-8")
-        self.assertEqual(gate._module_graph(member), {"scan": set(), "scan::artwork": {"store"}, "store": set()})
+        self.assertEqual(gate._module_graph(member), {
+            "scan": set(), "scan::artwork": set(),
+            "scan::artwork::processing": {"store"}, "store": set(),
+        })
+
+    def test_member_sibling_cycle_below_second_level(self):
+        src = gate.ROOT / "src"
+        (src / "ui/player.rs").write_text("mod load; mod save;", encoding="utf-8")
+        (src / "ui/player").mkdir()
+        (src / "ui/player/load.rs").write_text("use super::save::Row;", encoding="utf-8")
+        (src / "ui/player/save.rs").write_text("use super::load::Row;", encoding="utf-8")
+        cycles = gate._find_sccs(gate._module_graph(gate.ROOT))
+        self.assertIn({"ui::player::load", "ui::player::save"}, [set(c) for c in cycles])
 
     def test_standalone_grouped_glob_keeps_its_parent(self):
         self.assertEqual(gate._module_targets("use crate::ui::{*};", {"ui"}), {"ui"})

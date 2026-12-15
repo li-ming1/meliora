@@ -1103,21 +1103,16 @@ def _module_sources(entry: pathlib.Path) -> dict[tuple[str, ...], str]:
 
 
 def _module_graph(crate_dir: pathlib.Path, *, binary: bool = False) -> dict[str, set[str]]:
-    """member 以一、二级模块为节点，根应用保留完整路径。合并节点在解析之后进行。"""
+    """按完整声明路径建图，避免二级模块内的子模块互相依赖被折叠为自引用。"""
     modules = _module_sources(crate_dir / "src" / ("main.rs" if binary else "lib.rs"))
-    owners = {
-        "::".join(key): "::".join(key if binary else key[:2]) for key in modules
-    }
-    nodes = set(owners)
-    edges = {owner: set() for owner in owners.values()}
+    nodes = {"::".join(prefix) for prefix in modules}
+    edges = {node: set() for node in nodes}
+    excluded = set() if binary else _CYCLE_EXEMPT_NODES
     for prefix, text in modules.items():
-        me = owners["::".join(prefix)]
-        if not binary and me in _CYCLE_EXEMPT_NODES:
+        me = "::".join(prefix)
+        if me in excluded:
             continue
-        for target in _module_targets(text, nodes, prefix):
-            owner = owners[target]
-            if owner != me and (binary or owner not in _CYCLE_EXEMPT_NODES):
-                edges[me].add(owner)
+        edges[me] = _module_targets(text, nodes, prefix) - excluded - {me}
     return edges
 
 
