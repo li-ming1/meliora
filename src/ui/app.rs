@@ -433,7 +433,22 @@ fn main_window_bounds(cx: &mut App) -> WindowBounds {
     let bounds = cx
         .primary_display()
         .map(|display| {
-            window_bounds_in_visible_area(window_information.size, display.visible_bounds())
+            let area = display.visible_bounds();
+            #[cfg(windows)]
+            let area = {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetSystemMetrics, SM_CXPADDEDBORDER, SM_CYSCREEN, SM_CYSIZEFRAME,
+                };
+                // SAFETY: 只读主屏的尺寸和边框度量。整屏高度仅用于物理像素换算。
+                let (height, frame) = unsafe {
+                    (
+                        GetSystemMetrics(SM_CYSCREEN),
+                        GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER),
+                    )
+                };
+                windows_placement_area(area, display.bounds(), height, frame)
+            };
+            window_bounds_in_visible_area(window_information.size, area)
         })
         .unwrap_or_else(|| Bounds::centered(None, window_information.size, cx));
     if window_information.maximized {
@@ -441,6 +456,22 @@ fn main_window_bounds(cx: &mut App) -> WindowBounds {
     } else {
         WindowBounds::Windowed(bounds)
     }
+}
+
+/// Win32 的普通窗口位置相对工作区。GPUI 的 calculate_window_rect 把边框高度
+/// 平分到上下两侧，自绘标题栏的 WM_NCCALCSIZE 却只在底部留边，故需补回上移量。
+#[cfg(windows)]
+fn windows_placement_area(
+    work: Bounds<Pixels>,
+    screen: Bounds<Pixels>,
+    physical_height: i32,
+    frame: i32,
+) -> Bounds<Pixels> {
+    let mut area = Bounds::new(screen.origin, work.size);
+    if physical_height > 0 {
+        area.origin.y += screen.size.height * ((frame / 2) as f32 / physical_height as f32);
+    }
+    area
 }
 
 /// 让普通窗口完整留在可见工作区内，包括显示器本身不从原点开始的情况。
@@ -1466,6 +1497,29 @@ mod tests {
             );
             assert_eq!(enter(false, maximized, true), None);
             assert_eq!(enter(true, maximized, true), None);
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_placement_keeps_the_client_inside_the_work_area() {
+        use gpui::{Bounds, point, px, size};
+
+        let screen = Bounds::new(point(px(0.0), px(0.0)), size(px(1536.0), px(864.0)));
+        for (left, top, w, h) in [
+            (0.0, 0.0, 1536.0, 816.0),
+            (0.0, 48.0, 1536.0, 816.0),
+            (48.0, 0.0, 1488.0, 864.0),
+        ] {
+            let work = Bounds::new(point(px(left), px(top)), size(px(w), px(h)));
+            let area = super::windows_placement_area(work, screen, 1080, 9);
+            let placement = super::window_bounds_in_visible_area(screen.size, area);
+            let actual = placement.to_device_pixels(1.25);
+            let expected = work.to_device_pixels(1.25);
+            // 还原 GPUI 平分 9px 边框和 Win32 工作区坐标平移后的实际客户区。
+            assert_eq!(actual.origin.x.0, 0);
+            assert_eq!(actual.origin.y.0 - 4, 0);
+            assert_eq!(actual.size, expected.size);
         }
     }
 
