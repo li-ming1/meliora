@@ -66,6 +66,23 @@ class ManifestContracts(unittest.TestCase):
         self.root["features"]["kugou"] = ["engine/kugou", "dep:qrcode", "tokio/tracing"]
         self.assertEqual(self.check(gate.check_feature_forwarding), [])
 
+    def test_release_profiles_require_distinct_lto_modes(self):
+        release = {"lto": "thin"}
+        fat = {"inherits": "release", "lto": "fat"}
+        self.root["profile"] = {"release": release, "release-fat": fat}
+        self.assertEqual(self.check(gate.check_profile_parity), [])
+        fat["lto"] = True  # Cargo 也接受布尔值 true 表示 fat LTO。
+        self.assertEqual(self.check(gate.check_profile_parity), [])
+
+        for name, profile, wrong in (("release", release, False), ("release-fat", fat, "thin")):
+            original = profile.pop("lto")
+            with self.subTest(profile=name, lto="missing"):
+                self.assertIn(f"[profile.{name}]", "\n".join(self.check(gate.check_profile_parity)))
+            profile["lto"] = wrong
+            with self.subTest(profile=name, lto=wrong):
+                self.assertIn(f"[profile.{name}]", "\n".join(self.check(gate.check_profile_parity)))
+            profile["lto"] = original
+
 
 class ModuleGraphContracts(unittest.TestCase):
     def setUp(self):

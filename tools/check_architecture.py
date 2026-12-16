@@ -647,6 +647,12 @@ def check_profile_parity() -> None:
 
     if fat.get("inherits") != "release":
         fail("profile-parity", "Cargo.toml", "[profile.release-fat] 必须 inherits = \"release\"")
+    if release.get("lto") != "thin":
+        fail("profile-parity", "Cargo.toml", '[profile.release] 必须使用 lto = "thin"')
+    # 漏写会继承 thin。Cargo 用 true 和 "fat" 表示同一种全程序 LTO。
+    fat_lto = fat.get("lto")
+    if fat_lto != "fat" and fat_lto is not True:
+        fail("profile-parity", "Cargo.toml", '[profile.release-fat] 必须使用 lto = "fat" 或 true')
     extra = set(fat) - {"inherits", "lto", "package"}
     for key in sorted(extra):
         fail(
