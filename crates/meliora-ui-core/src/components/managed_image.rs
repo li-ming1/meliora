@@ -156,11 +156,9 @@ async fn decode_bounded_with_permit(
 
 /// 把已解码图像转成 RGBA，优先 steal-or-expand 而非 `to_rgba8` 的全尺寸拷贝：PNG 解码结果
 /// 原样交出缓冲，Rgb8（JPEG）原地反向填充扩展，只有冷门色彩类型才付 `to_rgba8`。缩略图化
-/// （bound > 0）先在 DynamicImage 上做，因此转换永远见不到全尺寸数据——TrackFile 路径原本
-/// 先全尺寸转换再缩略，会同时持有一张 ~2500px 封面的 Rgb8+Rgba8（dhat: 23.6MB 瞬态，
-/// 2026-09-16）。
+/// 先在 DynamicImage 上做。thumbnail 也能放大，因此只在长边超限时调用它。
 fn dynamic_to_rgba_scaled(image: image::DynamicImage, bound: u32) -> image::RgbaImage {
-    let image = if bound > 0 {
+    let image = if bound > 0 && image.width().max(image.height()) > bound {
         image.thumbnail(bound, bound)
     } else {
         image
@@ -184,6 +182,8 @@ fn dynamic_to_rgba_scaled(image: image::DynamicImage, bound: u32) -> image::Rgba
 fn expand_rgb8_to_rgba8_in_place(buf: &mut Vec<u8>, w: u32, h: u32) {
     let pixels = (w as usize) * (h as usize);
     assert_eq!(buf.len(), pixels * 3, "RGB8 缓冲长度必须恰好是像素数的三倍");
+    // 最终尺寸已知，避免 resize 按旧容量翻倍，为每个像素多留两字节。
+    buf.reserve_exact(pixels);
     buf.resize(pixels * 4, 255);
     // 反向填充只在 i ≥ 3 时才无覆盖：当 `i + k == j` 时写 `4i+k` 会命中读 `3i+j`，
     // 而这在 `i + 2 ≤ 2` 时可能发生。先把前三个像素存起来，之后用副本写回。每个像素的
@@ -878,8 +878,6 @@ impl ManagedImageKey {
                         let Some(dyn_image) = decoded else {
                             return Ok(None);
                         };
-                        // 缩略图（从不放大）在转换之前跑在 DynamicImage 上，
-                        // 于是缩略与 RGBA 扩展都永远见不到全尺寸缓冲。
                         Ok(Some(decode_rgba_to_render_image(dynamic_to_rgba_scaled(
                             dyn_image, thumb_size,
                         ))?))
@@ -1806,16 +1804,21 @@ mod tests {
     /// PNG 封面以 Rgba8 到达且必须被 steal（不留第二份缓冲），并且有界转换必须先缩略再扩展。
     #[test]
     fn dynamic_conversion_steals_rgba_and_scales() {
-        let src =
-            image::RgbaImage::from_fn(64, 64, |x, y| image::Rgba([x as u8, y as u8, 42, 255]));
+        for bound in [0, 64, 320] {
+            let src = image::RgbaImage::from_pixel(64, 32, image::Rgba([10, 20, 30, 40]));
+            let pixels = src.as_ptr();
+            let full = dynamic_to_rgba_scaled(image::DynamicImage::ImageRgba8(src), bound);
+            assert_eq!(full.dimensions(), (64, 32), "bound={bound}");
+            assert_eq!(full.as_ptr(), pixels, "bound={bound}");
+            assert_eq!(full.get_pixel(0, 0).0, [10, 20, 30, 40]);
+        }
 
-        // bound = 0：交出原缓冲本身，不克隆。
-        let full = dynamic_to_rgba_scaled(image::DynamicImage::ImageRgba8(src.clone()), 0);
-        assert_eq!(*full, *src);
-
-        // bound = 16：已缩小，尺寸依然正确。
-        let scaled = dynamic_to_rgba_scaled(image::DynamicImage::ImageRgba8(src), 16);
-        assert!(scaled.width() <= 16 && scaled.height() <= 16);
+        for ((w, h), expected) in [((64, 32), (16, 8)), ((32, 64), (8, 16))] {
+            let src = image::RgbImage::from_pixel(w, h, image::Rgb([10, 20, 30]));
+            let scaled = dynamic_to_rgba_scaled(image::DynamicImage::ImageRgb8(src), 16);
+            assert_eq!(scaled.dimensions(), expected);
+            assert_eq!(scaled.get_pixel(0, 0).0, [10, 20, 30, 255]);
+        }
     }
 
     /// 缓存替换条目时元素仍在绘制旧图：旧瓦片必须恰好回收一次、只在元素消失之后，而替换进来

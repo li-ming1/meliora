@@ -126,6 +126,8 @@ pub(super) fn backdrop_sharp_fill(
         resize_filter,
         backdrop_pipeline_threads(target_h),
     );
+    // 高斯锐化会分配两张浮点图，先归还已用完的源裁剪带。
+    drop(band);
     // 阈值 unsharp 补回重采样损失的锐度：缩小轻量档（0.5/σ1.0），放大
     // 档随倍数走（0.6/σ1.5）。阈值 3 以下不动，避免把残余噪声推成 halo。
     let upscale = target_w.max(target_h) > sw.max(sh);

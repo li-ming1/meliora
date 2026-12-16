@@ -237,13 +237,13 @@ fn shrink_thumb(data: &[u8]) -> Option<Vec<u8>> {
     // 若像素解码后的尺寸仍不大于上限（兜底），同样原样返回，不再重编码。
     //
     // 为什么这是净赢而不是省事（实测，他库 20 张真实 thumb，`bench_thumb_miss_costs`）：
-    // `image::thumbnail` 只做缩小，70×70 当代产物在 128 上限下几何运算是恒等；
+    // `image::thumbnail` 会把 70×70 当代产物放大到 128×128；
     // 而把它重编码成 PNG 后**字节反而变大**——BMP 输入 19,722 B/张，PNG 输出 25,332 B/张（1.30×），
     // 每次缓存 miss 还多付一次"BMP 解码 + PNG 编码"（382.4µs/张，对只解码的 8.25µs 是 46×）。
     // 原样返回的字节 gpui 能直接渲染：`img.rs` 用 `image::guess_format` 按内容判格式，
     // 非 GIF/WebP 都走通用解码分支，而本仓 vendored `image-trim` 的
     // `default = ["bmp", "gif", "jpeg", "png", "webp"]` 里带着 bmp；
-    // `!db://<table>/<id>/thumb` 这类 URI 也没有扩展名可被误信。像素与旧路径完全一致（无损同图）。
+    // `!db://<table>/<id>/thumb` 这类 URI 也没有扩展名可被误信。
     if image.width() <= THUMB_MAX_PX && image.height() <= THUMB_MAX_PX {
         return Some(data.to_vec());
     }
@@ -359,10 +359,8 @@ mod tests {
     /// §44 第二十九轮留的缺口：转码那步值多少毫秒）。输入是他库里 20 张**真实**
     /// `artwork.thumb` BMP 字节的逐字节副本（先导出到临时目录，避免测试碰运行时库文件）。
     ///
-    /// 三条对照就是三个候选形态在"缓存 miss 一次"上的成本：
-    /// - `bmp_to_png`：今日现状（decode BMP → thumbnail(128) 恒等 → PNG 编码）。
-    /// - `bmp_decode_only`：若加"源已 ≤ THUMB_MAX_PX 即原样返回"闸门，剩下的成本。
-    /// - `jpg_to_png`：若扫描器改存 JPEG 但**不加**闸门（decode JPEG → 恒等 → PNG 编码）。
+    /// 对照 BMP、JPEG 的 shrink_thumb 成本和 BMP 完整解码成本。
+    /// 长边未超限时两种格式都直接返回原字节，只有超限时才编码 PNG。
     ///
     /// `ignored`：依赖外部导出的样本文件，不参与默认 `cargo test`。
     #[test]
@@ -386,7 +384,7 @@ mod tests {
 
         const REPS: usize = 9;
         let (mut t_full, mut t_decode, mut t_jpg) = (0u128, 0u128, 0u128);
-        let (mut png_bytes, mut jpg_bytes, mut bmp_bytes) = (0usize, 0usize, 0usize);
+        let (mut output_bytes, mut jpg_bytes, mut bmp_bytes) = (0usize, 0usize, 0usize);
         let mut per_item = Vec::new();
 
         for path in &files {
@@ -397,12 +395,12 @@ mod tests {
             let mut best_decode = u128::MAX;
             let mut best_jpg = u128::MAX;
             let mut jpeg_buf = Vec::new();
-            let mut png_len = 0usize;
+            let mut output_len = 0usize;
             for _ in 0..REPS {
                 let t0 = std::time::Instant::now();
                 let out = shrink_thumb(&raw).expect("shrink");
                 best_full = best_full.min(t0.elapsed().as_micros());
-                png_len = out.len();
+                output_len = out.len();
 
                 let t1 = std::time::Instant::now();
                 let img = image::load_from_memory(&raw).expect("decode");
@@ -422,7 +420,7 @@ mod tests {
                 best_jpg = best_jpg.min(t2.elapsed().as_micros());
             }
             // 输出字节是确定性值，只能在整条 item 上计一次（早先写在 REP 循环里 ⇒ 被乘了 REPS）。
-            png_bytes += png_len;
+            output_bytes += output_len;
             t_full += best_full;
             t_decode += best_decode;
             t_jpg += best_jpg;
@@ -431,14 +429,16 @@ mod tests {
 
         let n = files.len();
         println!("thumb samples: {n}  (min-of-{REPS} per item, summed)");
-        println!("stored bytes: bmp={bmp_bytes}  jpeg_default={jpg_bytes}  png_out={png_bytes}");
         println!(
-            "MISS COST (total over {n} items / avg per item):  bmp_to_png={t_full}us/{}  decode_only={t_decode}us/{}  jpg_to_png={t_jpg}us/{}",
+            "stored bytes: bmp={bmp_bytes}  jpeg_default={jpg_bytes}  bmp_output={output_bytes}"
+        );
+        println!(
+            "MISS COST (total over {n} items / avg per item):  bmp_shrink={t_full}us/{}  decode_only={t_decode}us/{}  jpg_shrink={t_jpg}us/{}",
             t_full as f64 / n as f64,
             t_decode as f64 / n as f64,
             t_jpg as f64 / n as f64
         );
         let slowest = per_item.iter().map(|p| p.0).max().unwrap_or_default();
-        println!("slowest single bmp_to_png miss: {slowest}us");
+        println!("slowest single bmp_shrink miss: {slowest}us");
     }
 }
