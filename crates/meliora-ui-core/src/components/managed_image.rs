@@ -11,7 +11,7 @@ use std::{
     collections::VecDeque,
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
-    sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, Weak},
     time::{Duration, Instant},
 };
 
@@ -261,6 +261,27 @@ const RENDER_CACHE_MAX: usize = 16;
 /// （2026-09-12 崩溃），而从不释放则会在某个存活元素于逐出后重绘它时泄漏一次。
 static RENDER_CACHE: OnceLock<Mutex<RenderCache>> = OnceLock::new();
 
+/// 同一封面在海报墙首帧可能同时被多个元素请求。仅在解码完成后写入缓存会让这些请求
+/// 都观察到 miss，并各自付一次解码和图集上传。弱引用登记让等待者共享同一个 `OnceCell`，
+/// 而最后一个请求离开时会自动清掉取消或失败的登记。
+struct PendingCover {
+    key: RenderCacheKey,
+    result: tokio::sync::OnceCell<Option<Arc<RenderImage>>>,
+}
+
+impl Drop for PendingCover {
+    fn drop(&mut self) {
+        let mut cache = lock_render_cache();
+        if cache
+            .pending
+            .get(&self.key)
+            .is_some_and(|entry| std::ptr::eq(entry.as_ptr(), self))
+        {
+            cache.pending.remove(&self.key);
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct RenderCacheKey {
     key: ManagedImageKey,
@@ -276,7 +297,9 @@ impl RenderCacheKey {
     }
 }
 
+#[derive(Default)]
 struct RenderCache {
+    pending: FxHashMap<RenderCacheKey, Weak<PendingCover>>,
     cache: FxHashMap<RenderCacheKey, (Arc<RenderImage>, u64)>,
     usage: VecDeque<RenderCacheKey>,
     /// 近似活动像素字节数，跟踪它是为了让 [mem] 探针报告这个缓存的准确占用，
@@ -284,17 +307,52 @@ struct RenderCache {
     bytes: u64,
 }
 
-/// 锁住 `RENDER_CACHE`，首次使用时初始化。
+impl RenderCache {
+    fn lookup(&mut self, key: &RenderCacheKey) -> Option<Arc<RenderImage>> {
+        let (image, _) = self.cache.get(key)?;
+        if let Some(pos) = self.usage.iter().position(|k| k == key) {
+            self.usage.remove(pos);
+            self.usage.push_back(key.clone());
+        }
+        Some(image.clone())
+    }
+
+    fn insert(&mut self, key: RenderCacheKey, image: Arc<RenderImage>, capacity: usize) {
+        let bytes = image_bytes(&image);
+        if let Some((old, old_bytes)) = self.cache.insert(key.clone(), (image.clone(), bytes)) {
+            self.bytes -= old_bytes;
+            self.usage.retain(|k| k != &key);
+            if !Arc::ptr_eq(&old, &image) {
+                queue_tile_drop(key.clone(), old);
+            }
+        }
+        self.bytes += bytes;
+        self.usage.push_back(key);
+        self.shrink(capacity, None);
+    }
+
+    fn shrink(&mut self, keep: usize, pin: Option<&RenderCacheKey>) {
+        // 每项最多检查一次。即使 keep 为零，也要给正在显示的背景保留位置。
+        let mut budget = self.usage.len();
+        while budget > 0 && self.usage.len() > keep {
+            budget -= 1;
+            let Some(oldest) = self.usage.pop_front() else {
+                break;
+            };
+            if Some(&oldest) == pin {
+                self.usage.push_back(oldest);
+                continue;
+            }
+            if let Some((old, old_bytes)) = self.cache.remove(&oldest) {
+                self.bytes -= old_bytes;
+                queue_tile_drop(oldest, old);
+            }
+        }
+    }
+}
+
 fn lock_render_cache() -> MutexGuard<'static, RenderCache> {
-    RENDER_CACHE
-        .get_or_init(|| {
-            Mutex::new(RenderCache {
-                cache: FxHashMap::default(),
-                usage: VecDeque::new(),
-                bytes: 0,
-            })
-        })
-        .lock_recovered()
+    RENDER_CACHE.get_or_init(Default::default).lock_recovered()
 }
 
 /// 不初始化地锁住 `RENDER_CACHE`：第一次 [`lock_render_cache`] 创建它之前返回 `None`。
@@ -335,20 +393,11 @@ pub const RENDER_CACHE_PRESSURE_KEEP: usize = 12;
 /// （正是硬阀门度量的那个持续区间），以及沉浸页激活——背景管线马上要付出 ~105 MB 瞬态，
 /// 通用封面瓦片先让位。保留的是 LRU 尾部（最近使用）。
 pub fn render_cache_shrink(keep: usize) {
-    let mut cache = lock_render_cache();
-    while cache.usage.len() > keep {
-        let Some(oldest) = cache.usage.pop_front() else {
-            break;
-        };
-        if let Some((old, old_bytes)) = cache.cache.remove(&oldest) {
-            cache.bytes = cache.bytes.saturating_sub(old_bytes);
-            queue_tile_drop(oldest, old);
-        }
-    }
+    lock_render_cache().shrink(keep, None);
 }
 
 /// 沉浸页背景 LRU 的驻留字节（MiB）外加条目数。由 [mem] 周期探针上报：沉浸态激活时应停在
-/// ~3 套，退出沉浸页后必须回落到 1（`backdrop_cache_shrink` 的归还纪律）——下一次跨表面
+/// 最多 2 套，退出沉浸页后必须回落到至多 1（`backdrop_cache_shrink` 的归还纪律）——下一次跨表面
 /// 驻留审计就靠这个字段直接验证，而不是靠推断。
 pub fn backdrop_cache_stats() -> (usize, u64) {
     let cache = lock_backdrop_cache();
@@ -643,49 +692,45 @@ fn partition_ready(
     entries.into_iter().partition(|entry| entry.due <= now)
 }
 
-fn render_cache_lookup(key: &ManagedImageKey, thumb: u32) -> Option<Arc<RenderImage>> {
-    let cache_key = RenderCacheKey {
-        key: key.clone(),
-        thumb,
-    };
-
-    let mut cache = lock_render_cache();
-
-    let hit = cache
-        .cache
-        .get(&cache_key)
-        .map(|(image, _)| image.clone())?;
-    // 不分配地刷新新旧度：重新插入键会推入重复项，所以改为把现有位置轮转到尾部。
-    if let Some(pos) = cache.usage.iter().position(|k| *k == cache_key) {
-        cache.usage.remove(pos);
-        cache.usage.push_back(cache_key);
-    }
-    Some(hit)
-}
-
-fn render_cache_insert(key: ManagedImageKey, thumb: u32, image: Arc<RenderImage>) {
-    let cache_key = RenderCacheKey { key, thumb };
-    let new_bytes = image_bytes(&image);
-
-    let mut cache = lock_render_cache();
-
-    // 替换已有条目（可能是并发元素解码出来的），或预算满后逐出最久未用槽位。两条路径都把
-    // 被丢弃的图像排进图集瓦片回收——这是缓存瓦片的唯一回收路径（单一持有者），所以每张图
-    // 的瓦片恰好被释放一次。
-    if let Some((old_image, old_bytes)) = cache.cache.insert(cache_key.clone(), (image, new_bytes))
-    {
-        cache.bytes = cache.bytes.saturating_sub(old_bytes) + new_bytes;
-        queue_tile_drop(cache_key, old_image);
-    } else {
-        cache.bytes += new_bytes;
-        cache.usage.push_back(cache_key);
-        if cache.usage.len() > RENDER_CACHE_MAX
-            && let Some(oldest) = cache.usage.pop_front()
-            && let Some((image, bytes)) = cache.cache.remove(&oldest)
-        {
-            cache.bytes = cache.bytes.saturating_sub(bytes);
-            queue_tile_drop(oldest, image);
-        }
+impl RenderCacheKey {
+    /// 同批请求直接共享成图，即使滚动已将它逐出 LRU 也无需重读。缺图只在本批共享，
+    /// 错误或取消时由 OnceCell 允许下一位接手。
+    async fn retrieve_cached(
+        self,
+        load: impl Future<Output = anyhow::Result<Option<Arc<RenderImage>>>>,
+    ) -> anyhow::Result<Option<Arc<RenderImage>>> {
+        let request = {
+            // 查成图和登记在途请求必须在同一把锁下完成，锁内只访问内存。
+            let mut cache = lock_render_cache();
+            if let Some(image) = cache.lookup(&self) {
+                return Ok(Some(image));
+            }
+            if let Some(request) = cache.pending.get(&self).and_then(Weak::upgrade) {
+                request
+            } else {
+                let request = Arc::new(PendingCover {
+                    key: self.clone(),
+                    result: tokio::sync::OnceCell::new(),
+                });
+                cache.pending.insert(self, Arc::downgrade(&request));
+                request
+            }
+        };
+        request
+            .result
+            .get_or_try_init(|| async {
+                let image = load.await?;
+                if let Some(image) = &image {
+                    lock_render_cache().insert(
+                        request.key.clone(),
+                        image.clone(),
+                        RENDER_CACHE_MAX,
+                    );
+                }
+                Ok::<_, anyhow::Error>(image)
+            })
+            .await
+            .cloned()
     }
 }
 
@@ -710,14 +755,12 @@ impl ManagedImageKey {
                     thumb_size > 0,
                     "RenderCache 模式 thumb_size=0：构造点漏设 .thumb()/.thumb_max()"
                 );
-                if let Some(image) = render_cache_lookup(self, thumb_size) {
-                    return Ok(Some(image));
+                RenderCacheKey {
+                    key: self.clone(),
+                    thumb: thumb_size,
                 }
-                let image = self.retrieve_uncached(pool, thumb_size).await?;
-                if let Some(image) = &image {
-                    render_cache_insert(self.clone(), thumb_size, image.clone());
-                }
-                Ok(image)
+                .retrieve_cached(self.retrieve_uncached(pool, thumb_size))
+                .await
             }
             ImageCacheMode::Backdrop(w, h) => self.retrieve_backdrop(pool, w, h).await,
         }
@@ -731,7 +774,7 @@ impl ManagedImageKey {
         h: u32,
     ) -> anyhow::Result<Option<Arc<RenderImage>>> {
         let cache_key = RenderCacheKey::backdrop(self, w, h);
-        if let Some(image) = backdrop_cache_lookup(&cache_key) {
+        if let Some(image) = lock_backdrop_cache().lookup(&cache_key) {
             return Ok(Some(image));
         }
         let permit = BACKDROP_PIPELINE_GATE
@@ -740,7 +783,7 @@ impl ManagedImageKey {
             .await
             .expect("semaphore is never closed");
         // 预取和当前曲目可能同时请求同一个键，排队期间前者已经发布成图。
-        if let Some(image) = backdrop_cache_lookup(&cache_key) {
+        if let Some(image) = lock_backdrop_cache().lookup(&cache_key) {
             return Ok(Some(image));
         }
         // 以原图做一次裁剪与重采样。缩略图上限只适用于普通封面与取色。
@@ -765,7 +808,7 @@ impl ManagedImageKey {
             height = u32::from(size.height),
             "immersive backdrop decoded"
         );
-        backdrop_cache_insert(cache_key, image.clone());
+        lock_backdrop_cache().insert(cache_key, image.clone(), BACKDROP_CACHE_CAP);
         Ok(Some(image))
     }
 
@@ -917,48 +960,8 @@ static BACKDROP_CACHE: OnceLock<Mutex<RenderCache>> = OnceLock::new();
 
 fn lock_backdrop_cache() -> MutexGuard<'static, RenderCache> {
     BACKDROP_CACHE
-        .get_or_init(|| {
-            Mutex::new(RenderCache {
-                cache: FxHashMap::default(),
-                usage: VecDeque::new(),
-                bytes: 0,
-            })
-        })
+        .get_or_init(Default::default)
         .lock_recovered()
-}
-
-fn backdrop_cache_lookup(key: &RenderCacheKey) -> Option<Arc<RenderImage>> {
-    let mut cache = lock_backdrop_cache();
-    let image = cache.cache.get(key).map(|(image, _)| image.clone())?;
-    // LRU touch：命中即移到队尾。
-    cache.usage.retain(|k| k != key);
-    cache.usage.push_back(key.clone());
-    Some(image)
-}
-
-/// 插入并按容量逐出；逐出项经回收漏斗释放（背景类大图走
-/// [`RECLAIM_DELAY_LARGE`] 1s 短门，见 [`reclaim_delay_for`]）。
-fn backdrop_cache_insert(key: RenderCacheKey, image: Arc<RenderImage>) {
-    let mut cache = lock_backdrop_cache();
-    let bytes = image_bytes(&image);
-    if let Some((old, old_bytes)) = cache.cache.insert(key.clone(), (image.clone(), bytes)) {
-        cache.bytes = cache.bytes.saturating_sub(old_bytes);
-        // 同键替换且不是同一份（罕见）：旧图走漏斗。
-        if !Arc::ptr_eq(&old, &image) {
-            queue_tile_drop(key.clone(), old);
-        }
-    }
-    cache.bytes += bytes;
-    cache.usage.retain(|k| k != &key);
-    cache.usage.push_back(key);
-    while cache.usage.len() > BACKDROP_CACHE_CAP {
-        if let Some(oldest) = cache.usage.pop_front()
-            && let Some((old, old_bytes)) = cache.cache.remove(&oldest)
-        {
-            cache.bytes = cache.bytes.saturating_sub(old_bytes);
-            queue_tile_drop(oldest, old);
-        }
-    }
 }
 
 /// 退出沉浸模式/内存压力时收缩背景缓存：逐出多余的成图（经回收漏斗 1s 短门
@@ -973,23 +976,7 @@ fn backdrop_cache_insert(key: RenderCacheKey, image: Arc<RenderImage>) {
 /// `None`（它没有键可钉，元素自己持 Arc，显示不受影响）。
 pub fn backdrop_cache_shrink(keep: usize, pin: Option<(&ManagedImageKey, u32, u32)>) {
     let pinned = pin.map(|(key, w, h)| RenderCacheKey::backdrop(key, w, h));
-    let mut cache = lock_backdrop_cache();
-    // 每个条目本轮最多考察一次：钉住的条目挪到队尾后不再被取到，不会死循环。
-    let mut budget = cache.usage.len();
-    while budget > 0 && cache.usage.len() > keep {
-        budget -= 1;
-        let Some(oldest) = cache.usage.pop_front() else {
-            break;
-        };
-        if pinned.as_ref() == Some(&oldest) {
-            cache.usage.push_back(oldest);
-            continue;
-        }
-        if let Some((old, old_bytes)) = cache.cache.remove(&oldest) {
-            cache.bytes = cache.bytes.saturating_sub(old_bytes);
-            queue_tile_drop(oldest, old);
-        }
-    }
+    lock_backdrop_cache().shrink(keep, pinned.as_ref());
 }
 
 /// 队列中的图像像素字节数达到该阈值即视为"大图"（2048px 沉浸页背景
@@ -1598,6 +1585,69 @@ mod tests {
         }
     }
 
+    #[test]
+    fn overlapping_cover_requests_share_pixels_even_after_eviction() {
+        meliora_core::RUNTIME.block_on(async {
+            let source = key(-101, 320);
+            let image = test_image();
+            let (send, recv) = tokio::sync::oneshot::channel();
+            let mut first = std::pin::pin!(source.clone().retrieve_cached(async {
+                recv.await?;
+                Ok(Some(image.clone()))
+            }));
+            let mut second = std::pin::pin!(
+                source
+                    .clone()
+                    .retrieve_cached(async { panic!("同批请求重复解码") })
+            );
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(first.as_mut().poll(&mut cx).is_pending());
+            assert!(second.as_mut().poll(&mut cx).is_pending());
+            // 同来源不同尺寸仍应独立加载。
+            assert!(
+                key(-101, 72)
+                    .retrieve_cached(async { Ok(None) })
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            send.send(()).unwrap();
+            assert!(Arc::ptr_eq(&first.await.unwrap().unwrap(), &image));
+            render_cache_shrink(0);
+            assert!(Arc::ptr_eq(&second.await.unwrap().unwrap(), &image));
+            assert!(!lock_render_cache().pending.contains_key(&source));
+        });
+    }
+
+    #[test]
+    fn cancelled_cover_load_hands_off_and_misses_can_be_retried() {
+        meliora_core::RUNTIME.block_on(async {
+            let source = key(-102, 256);
+            let mut first = Box::pin(source.clone().retrieve_cached(std::future::pending()));
+            let mut second = std::pin::pin!(source.clone().retrieve_cached(async { Ok(None) }));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(first.as_mut().poll(&mut cx).is_pending());
+            assert!(second.as_mut().poll(&mut cx).is_pending());
+            drop(first);
+            assert!(second.await.unwrap().is_none());
+            assert!(
+                source
+                    .clone()
+                    .retrieve_cached(async { anyhow::bail!("read error") })
+                    .await
+                    .is_err()
+            );
+            assert!(!lock_render_cache().pending.contains_key(&source));
+            let image = test_image();
+            let loaded = source
+                .retrieve_cached(async { Ok(Some(image.clone())) })
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(Arc::ptr_eq(&loaded, &image));
+        });
+    }
+
     // 两个测试都修改进程共享的背景缓存，隔离并行测试中的收缩操作。
     static BACKDROP_CACHE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -1615,7 +1665,11 @@ mod tests {
 
             // 模拟前一条管线发布成图。空库里没有这张专辑，重读会得到 None。
             let ready = test_image();
-            backdrop_cache_insert(key(17, pack_backdrop_thumb(2, 2)), ready.clone());
+            lock_backdrop_cache().insert(
+                key(17, pack_backdrop_thumb(2, 2)),
+                ready.clone(),
+                BACKDROP_CACHE_CAP,
+            );
             drop(permit);
             let result = waiting.await.unwrap();
             backdrop_cache_shrink(0, None);
@@ -1948,15 +2002,15 @@ mod tests {
         let thumb = pack_backdrop_thumb(w, h);
         let displayed = ManagedImageKey::Album(1);
         let prefetched = ManagedImageKey::Album(2);
-        backdrop_cache_insert(key(1, thumb), test_image());
-        backdrop_cache_insert(key(2, thumb), test_image());
+        lock_backdrop_cache().insert(key(1, thumb), test_image(), BACKDROP_CACHE_CAP);
+        lock_backdrop_cache().insert(key(2, thumb), test_image(), BACKDROP_CACHE_CAP);
 
         backdrop_cache_shrink(1, Some((&displayed, w, h)));
         assert!(backdrop_cache_contains(&displayed, w, h));
         assert!(!backdrop_cache_contains(&prefetched, w, h));
 
         // 压力路径传 `None`：连当前这套一起逐出（元素自己持 Arc，显示不受影响）。
-        backdrop_cache_insert(key(1, thumb), test_image());
+        lock_backdrop_cache().insert(key(1, thumb), test_image(), BACKDROP_CACHE_CAP);
         backdrop_cache_shrink(0, None);
         assert_eq!(backdrop_cache_stats().0, 0);
     }
