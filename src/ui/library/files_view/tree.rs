@@ -131,10 +131,10 @@ impl FileTree {
         Some(node)
     }
 
-    pub(crate) fn loaded_dir_paths(&self, path: &Path) -> FxHashSet<PathBuf> {
+    pub(crate) fn cached_or_loading_dirs(&self, path: &Path) -> FxHashSet<PathBuf> {
         let mut out = FxHashSet::default();
         if let Some(node) = self.find_node(path) {
-            collect_loaded_dirs(node, &mut out);
+            collect_cached_or_loading_dirs(node, &mut out);
         }
         out
     }
@@ -198,14 +198,14 @@ fn flatten_node(node: &FileNode, depth: usize, rows: &mut Vec<FlatRow>) {
     }
 }
 
-fn collect_loaded_dirs(node: &FileNode, out: &mut FxHashSet<PathBuf>) {
-    if !node.entry.is_dir {
+fn collect_cached_or_loading_dirs(node: &FileNode, out: &mut FxHashSet<PathBuf>) {
+    if !node.entry.is_dir || matches!(node.children, ChildState::Unloaded) {
         return;
     }
+    out.insert(node.entry.path.to_path_buf());
     if let ChildState::Loaded(children) = &node.children {
-        out.insert(node.entry.path.to_path_buf());
         for c in children {
-            collect_loaded_dirs(c, out);
+            collect_cached_or_loading_dirs(c, out);
         }
     }
 }

@@ -48,9 +48,11 @@ impl super::FileBrowser {
     }
 
     fn unload_subtree_inner(&mut self, path: &Path) -> FxHashSet<PathBuf> {
-        let subtree_dirs = self.tree.loaded_dir_paths(path);
+        let subtree_dirs = self.tree.cached_or_loading_dirs(path);
 
         for dir_path in &subtree_dirs {
+            // 父目录刷新或被逐出后，同名子目录可能很快重新出现。旧请求不能写入新树。
+            self.pending.remove(dir_path);
             let count = self.dir_child_counts.remove(dir_path).unwrap_or(0);
             self.cached_node_count = self.cached_node_count.saturating_sub(count);
         }

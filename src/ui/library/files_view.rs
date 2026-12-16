@@ -122,6 +122,7 @@ impl FileBrowser {
         match &node.children {
             ChildState::Unloaded => {
                 self.start_loading(path, cx);
+                self.rebuild_flat(cx);
             }
             ChildState::Loading => {}
             ChildState::Loaded(_) => {
@@ -325,6 +326,9 @@ impl FileBrowser {
     }
 
     fn collapse_all(&mut self, cx: &mut Context<Self>) {
+        // 用户主动收起优先于导航恢复。仍在加载的结果可以缓存，但不能再次展开目录或跳转滚动。
+        self.restore_expanded.clear();
+        self.pending_scroll = None;
         self.tree.collapse_all();
         self.evict_lru();
         self.rebuild_flat(cx);
@@ -351,6 +355,7 @@ impl FileBrowser {
         }
         self.unload_subtree(&path);
         self.start_loading(path, cx);
+        self.rebuild_flat(cx);
     }
 
     fn get_scroll_offset(&self) -> f32 {
@@ -366,6 +371,7 @@ impl FileBrowser {
         out
     }
 
+    /// 只登记并发起请求。恢复时一次可发起多个同级请求，由调用方在批末重建列表。
     fn start_loading(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(node) = self.tree.find_node_mut(&path) else {
             return;
@@ -383,7 +389,6 @@ impl FileBrowser {
         self.load_token = self.load_token.wrapping_add(1);
         let token = self.load_token;
         self.pending.insert(path.clone(), token);
-        self.rebuild_flat(cx);
 
         cx.spawn(async move |this, cx| {
             let entries = handle.await.unwrap_or_default();
@@ -439,10 +444,9 @@ impl FileBrowser {
             return;
         }
 
-        let Some(node) = self.tree.find_node_mut(path) else {
+        let Some(node) = self.tree.find_node(path) else {
             return;
         };
-        node.expanded = true;
 
         let ChildState::Loaded(children) = &node.children else {
             return;
@@ -492,8 +496,11 @@ impl FileBrowser {
             })
             .map(|r| r.entry.path.to_path_buf())
             .collect();
-        for path in roots_to_load {
-            self.start_loading(path, cx);
+        if !roots_to_load.is_empty() {
+            for path in roots_to_load {
+                self.start_loading(path, cx);
+            }
+            self.rebuild_flat(cx);
         }
         self.finish_restore_if_done();
     }
@@ -506,11 +513,50 @@ impl FileBrowser {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileBrowser, FlatRow, TrackRef};
+    use super::{ChildState, FileBrowser, FileNode, FlatRow, RawEntry, TrackRef};
     use std::{
         path::{Path, PathBuf},
         sync::Arc,
     };
+
+    #[test]
+    fn unloading_parent_invalidates_pending_children_but_not_siblings() {
+        let dir = meliora_test_support::TestDir::new("files-refresh");
+        let root = dir.path();
+        let album = root.join("album");
+        let disc = album.join("disc");
+        let sibling = root.join("album-other");
+        let loading = |path: &Path| FileNode {
+            entry: RawEntry {
+                path: Arc::from(path),
+                name: "folder".into(),
+                is_dir: true,
+                is_audio: false,
+                track: None,
+            },
+            expanded: true,
+            children: ChildState::Loading,
+        };
+        let mut browser = FileBrowser::new(vec![root.to_path_buf()], vec![], None);
+        let mut parent = loading(&album);
+        parent.children = ChildState::Loaded(vec![loading(&disc)]);
+        browser.tree.roots[0].children = ChildState::Loaded(vec![parent, loading(&sibling)]);
+        browser.pending.insert(disc.clone(), 1);
+        browser.pending.insert(sibling.clone(), 2);
+        browser.touch_lru(album.clone());
+        browser.dir_child_counts.insert(album.clone(), 1);
+        browser.cached_node_count = 1;
+
+        browser.unload_subtree(&album);
+        assert!(!browser.pending.contains_key(&disc));
+        assert_eq!(browser.pending.get(&sibling), Some(&2));
+        assert_eq!(browser.cached_node_count, 0);
+        assert!(browser.loaded_dirs.is_empty());
+        assert!(matches!(
+            browser.tree.find_node(&album).unwrap().children,
+            ChildState::Unloaded
+        ));
+    }
 
     #[test]
     fn batch_menu_uses_visible_order_and_only_selected_audio() {
