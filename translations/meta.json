@@ -655,7 +655,7 @@
   },
   "IMMERSIVE_BACK_TO_POSTER_WALL": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:2077",
+    "definedIn": "src/ui/immersive.rs:2069",
     "plural": false,
     "description": null
   },
@@ -667,13 +667,13 @@
   },
   "IMMERSIVE_EXIT": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1404",
+    "definedIn": "src/ui/immersive.rs:1396",
     "plural": false,
     "description": null
   },
   "IMMERSIVE_QUEUE_EMPTY": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1060",
+    "definedIn": "src/ui/immersive.rs:1052",
     "plural": false,
     "description": null
   },
@@ -1555,7 +1555,7 @@
   },
   "POSTER_NOW_PLAYING": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1206",
+    "definedIn": "src/ui/immersive.rs:1198",
     "plural": false,
     "description": null
   },
@@ -2293,7 +2293,7 @@
   },
   "TRACK_NUMBER_FALLBACK": {
     "context": "immersive.rs",
-    "definedIn": "src/ui/immersive.rs:1112",
+    "definedIn": "src/ui/immersive.rs:1104",
     "plural": false,
     "description": null
   },
