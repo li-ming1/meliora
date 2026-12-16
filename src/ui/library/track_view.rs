@@ -1,10 +1,10 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
-use gpui::{prelude::FluentBuilder, *};
+use gpui::*;
 
 use crate::ui::library_table::TrackColumn;
 use crate::ui::{
-    components::table::{Table, table_data::capped_table_width},
+    components::table::Table,
     library::{
         context_menus::{TrackContextMenuContext, play_from_track},
         table_shell::TableShell,
@@ -97,29 +97,7 @@ impl TrackView {
 }
 
 impl Render for TrackView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let full_width = crate::ui::util::full_width_enabled(cx);
-
-        let (header, table) = {
-            let shell = self.shell.read(cx);
-            (shell.header().clone(), shell.table().clone())
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .h_full()
-            .when(!full_width, capped_table_width)
-            .child(
-                div()
-                    .pb(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .h_full()
-                    .child(header)
-                    .child(table),
-            )
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.shell.clone()
     }
 }

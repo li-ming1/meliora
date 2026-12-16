@@ -6,6 +6,7 @@ use std::{
 
 use cntp_i18n::tr;
 use gpui::*;
+use meliora_settings::SettingsGlobal;
 use rustc_hash::FxHashMap;
 
 use super::{
@@ -19,7 +20,7 @@ use crate::ui::{
         tooltip::build_tooltip,
     },
     design::SPACE_XS,
-    library::view_header::view_header,
+    library::{table_shell::library_setup, view_header::view_header},
     util::{create_or_retrieve_view, prune_views},
 };
 
@@ -37,7 +38,23 @@ impl FilesView {
         initial_scroll: Option<f32>,
     ) -> Entity<Self> {
         let roots = super::configured_root_paths(cx);
-        let browser = cx.new(|_| FileBrowser::new(roots, restore_expanded, initial_scroll));
+        let settings = cx.global::<SettingsGlobal>().model.clone();
+        let browser = cx.new(|cx| {
+            let mut previous = roots.clone();
+            cx.observe(&settings, move |browser: &mut FileBrowser, settings, cx| {
+                let paths = &settings.read(cx).scanning.paths;
+                if previous
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .ne(paths.iter().map(|path| path.as_std_path()))
+                {
+                    previous = super::configured_root_paths(cx);
+                    browser.refresh_all(cx);
+                }
+            })
+            .detach();
+            FileBrowser::new(roots, restore_expanded, initial_scroll)
+        });
         cx.new(|cx| {
             cx.observe(&browser, |_, _, cx| cx.notify()).detach();
             Self {
@@ -65,6 +82,17 @@ impl Render for FilesView {
             self.row_views.update(cx, |views, _| views.clear());
             self.render_counter.update(cx, |counter, _| *counter = 0);
             self.rendered_rows = rows;
+        }
+        if flat.is_empty()
+            && cx
+                .global::<SettingsGlobal>()
+                .model
+                .read(cx)
+                .scanning
+                .paths
+                .is_empty()
+        {
+            return library_setup(tr!("FILES"), cx);
         }
         let row_views = self.row_views.clone();
         let render_counter = self.render_counter.clone();
@@ -139,5 +167,6 @@ impl Render for FilesView {
                 .w_full()
                 .track_scroll(&scroll_handle),
             )
+            .into_any_element()
     }
 }

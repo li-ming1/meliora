@@ -1,19 +1,77 @@
+use cntp_i18n::tr;
 use gpui::{prelude::FluentBuilder, *};
+use meliora_settings::SettingsGlobal;
 
 use crate::ui::{
-    components::table::{
-        OnSelectHandler, Table, TableEvent,
-        table_data::{Column, TableData, capped_table_width},
+    components::{
+        button::{ButtonIntent, button},
+        icons::{FOLDER_SEARCH, SETTINGS, icon},
+        table::{
+            OnSelectHandler, Table, TableEvent,
+            table_data::{Column, TableData, capped_table_width},
+        },
     },
-    library::table_view_header::TableViewHeader,
+    design::{ICON_MD, ICON_XL, SPACE_LG, SPACE_XL},
+    library::{table_view_header::TableViewHeader, view_header::view_header},
     models::Models,
+    settings::{SettingsSectionKind, open_settings_window_with_section},
+    theme::Theme,
 };
+
+/// 首次使用时从空白库页直接进入现有的扫描目录设置。查询中或目录暂时离线时保留原视图。
+pub(super) fn library_setup(title: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let theme = cx.global::<Theme>();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(view_header(title))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .p(SPACE_XL)
+                .gap(SPACE_LG)
+                .child(
+                    div()
+                        .size(px(64.0))
+                        .rounded_full()
+                        .bg(theme.background_secondary)
+                        .border_1()
+                        .border_color(theme.border_color)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            icon(FOLDER_SEARCH)
+                                .size(ICON_XL)
+                                .text_color(theme.text_secondary),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_color(theme.text)
+                        .child(tr!("SCANNING_NO_FOLDERS")),
+                )
+                .child(
+                    button()
+                        .intent(ButtonIntent::Primary)
+                        .child(icon(SETTINGS).size(ICON_MD))
+                        .child(tr!("SETTINGS"))
+                        .id("open-library-settings")
+                        .on_click(|_, _, cx| {
+                            open_settings_window_with_section(cx, SettingsSectionKind::Library);
+                        }),
+                ),
+        )
+        .into_any_element()
+}
 
 /// 三个顶层库表格（专辑 / 艺术家 / 曲目）共享的骨架。持有表格实体及其视图模式头部，
 /// 恢复初始滚动偏移，接上扫描完成的刷新，并渲染标准的全宽/最大宽度页面列。
-/// 逐字抽取自 AlbumView/ArtistView（两者的 render 原本逐字节相同）；每个视图只保留
-/// 自己的行打开处理器与右键菜单上下文——曲目表还额外保留它自己的内层包装 div
-/// （该视图保留自己的 `Render` 实现，好让每个视图的元素树与之前完全一致）。
 pub struct TableShell<T, C>
 where
     T: TableData<C> + 'static,
@@ -50,6 +108,9 @@ where
             );
 
             Self::observe_refresh(cx, table.clone());
+            cx.observe(&table, |_, _, cx| cx.notify()).detach();
+            let settings = cx.global::<SettingsGlobal>().model.clone();
+            cx.observe(&settings, |_, _, cx| cx.notify()).detach();
 
             Self {
                 header: TableViewHeader::new(cx, table.clone()),
@@ -108,11 +169,6 @@ where
     pub fn table(&self) -> &Entity<Table<T, C>> {
         &self.table
     }
-
-    /// 被包装的视图模式头部实体（曲目视图自己的 render 包装会把它放进那个额外的 div 里）。
-    pub fn header(&self) -> &Entity<TableViewHeader<T, C>> {
-        &self.header
-    }
 }
 
 impl<T, C> Render for TableShell<T, C>
@@ -123,13 +179,27 @@ where
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let full_width = crate::ui::util::full_width_enabled(cx);
 
-        div()
+        let page = div()
             .flex()
             .flex_col()
             .w_full()
             .h_full()
-            .when(!full_width, capped_table_width)
-            .child(self.header.clone())
-            .child(self.table.clone())
+            .when(!full_width, capped_table_width);
+        if cx
+            .global::<SettingsGlobal>()
+            .model
+            .read(cx)
+            .scanning
+            .paths
+            .is_empty()
+            && self
+                .table
+                .read(cx)
+                .get_items()
+                .is_some_and(|items| items.is_empty())
+        {
+            return page.child(library_setup(T::get_table_name(), cx));
+        }
+        page.child(self.header.clone()).child(self.table.clone())
     }
 }
