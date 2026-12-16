@@ -1397,6 +1397,8 @@ impl Render for ImmersiveView {
 
         let exit_button = div()
             .id("immersive-exit")
+            // 退出键悬在海报之上，阻止同一次点击同时跳到下面的曲目。
+            .occlude()
             .absolute()
             .top(px(14.0))
             .right(px(14.0))
