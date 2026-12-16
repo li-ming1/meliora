@@ -428,20 +428,28 @@ fn main_window_bounds(cx: &mut App) -> WindowBounds {
         ));
     };
 
-    // 存下来的尺寸可能来自更大的显示器或全屏态：超出当前显示器工作区时按工作区
-    // 钳位，否则窗口底部（播放栏）会整条躲到任务栏下面（2026-12-03 实测：存
-    // 1536×864 逻辑尺寸，工作区只有 1536×816，客户区 1920×1077 物理而工作区高
-    // 1020，播放栏在屏幕外）。
-    let size = cx
+    // 持久化尺寸可能来自更大的显示器。按整屏中心放置工作区大小的窗口，
+    // 仍会把底部播放栏压到任务栏下，位置和尺寸都要以同一工作区为准。
+    let bounds = cx
         .primary_display()
-        .map(|display| window_information.size.min(&display.visible_bounds().size))
-        .unwrap_or(window_information.size);
-    let bounds = Bounds::centered(None, size, cx);
+        .map(|display| {
+            window_bounds_in_visible_area(window_information.size, display.visible_bounds())
+        })
+        .unwrap_or_else(|| Bounds::centered(None, window_information.size, cx));
     if window_information.maximized {
         WindowBounds::Maximized(bounds)
     } else {
         WindowBounds::Windowed(bounds)
     }
+}
+
+/// 让普通窗口完整留在可见工作区内，包括显示器本身不从原点开始的情况。
+fn window_bounds_in_visible_area(
+    requested_size: Size<Pixels>,
+    visible_bounds: Bounds<Pixels>,
+) -> Bounds<Pixels> {
+    let size = requested_size.min(&visible_bounds.size);
+    Bounds::centered_at(visible_bounds.center(), size)
 }
 
 fn main_window_options(window_bounds: WindowBounds) -> WindowOptions {
@@ -1459,6 +1467,31 @@ mod tests {
             assert_eq!(enter(false, maximized, true), None);
             assert_eq!(enter(true, maximized, true), None);
         }
+    }
+
+    #[test]
+    fn stored_window_bounds_are_centered_within_display_work_area() {
+        use gpui::{Bounds, point, px, size};
+
+        use super::window_bounds_in_visible_area;
+
+        let work_area = Bounds::new(point(px(-1600.0), px(40.0)), size(px(1536.0), px(816.0)));
+
+        assert_eq!(
+            window_bounds_in_visible_area(work_area.size, work_area),
+            work_area
+        );
+
+        let requested = size(px(1200.0), px(700.0));
+        let centered = window_bounds_in_visible_area(requested, work_area);
+        assert_eq!(centered.origin, point(px(-1432.0), px(98.0)));
+        assert_eq!(centered.size, requested);
+
+        let oversized = size(px(2000.0), px(1000.0));
+        assert_eq!(
+            window_bounds_in_visible_area(oversized, work_area),
+            work_area
+        );
     }
 
     /// 拖入过滤只认扩展名，不 stat：目录/截图/文本文件以前会以曲目身份进队列，

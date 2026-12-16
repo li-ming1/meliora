@@ -628,7 +628,7 @@ pub(crate) static PROCESS_START: std::sync::LazyLock<std::time::Instant> =
 pub(crate) static IMMERSIVE_TRANSITION_AT_MS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
-/// 登记一次全屏切换（`ui::app::set_main_window_fullscreen` 的进/出两条路径都调）。
+/// 在主窗实际调用 `toggle_fullscreen` 时登记一次全屏切换。
 pub(crate) fn note_immersive_transition() {
     IMMERSIVE_TRANSITION_AT_MS.store(
         PROCESS_START.elapsed().as_millis() as u64,
