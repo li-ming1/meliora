@@ -26,16 +26,6 @@ pub static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
         .unwrap()
 });
 
-/// purge-delay 覆盖是否生效；日志起来后由内存探针上报。
-#[cfg(not(test))]
-pub static MIMALLOC_PURGE_DELAY_APPLIED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// page-reset 覆盖是否生效（根 main.rs 的 `tune_mimalloc_page_reset` 维护）。
-#[cfg(not(test))]
-pub static MIMALLOC_PAGE_RESET_APPLIED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 pub mod atomic_file;
 pub mod devices;
 pub mod duration;

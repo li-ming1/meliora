@@ -68,72 +68,41 @@ use std::ffi::{c_int, c_long};
 
 #[cfg(not(test))]
 unsafe extern "C" {
+    fn mi_version() -> c_int;
     fn mi_option_get(option: c_int) -> c_long;
-    fn mi_option_set(option: c_int, value: c_long);
+    fn mi_option_set_default(option: c_int, value: c_long);
 }
 
-/// 读 mimalloc v3 的进程级选项。
 #[cfg(not(test))]
-fn mi_option_get_value(option: c_int) -> c_long {
-    // SAFETY: mimalloc v3 的选项访问器只接受表内固定整数下标，无指针/生命周期
-    // 前置条件；未知下标返回表内默认值，不会越界。
-    unsafe { mi_option_get(option) }
+#[derive(Default)]
+struct AllocatorSettings {
+    purge_delay_zero: bool,
+    page_commit_on_demand: bool,
 }
 
-/// 写 mimalloc v3 的进程级选项。
+/// libmimalloc-sys 0.1.49 内置的 mimalloc 3.3.2 只提供数字选项。升级后先核对
+/// `mi_option_e` 和平台行为，再开启覆盖。旧版 page_reset 等选项在此版本已经废弃。
 #[cfg(not(test))]
-fn mi_option_set_value(option: c_int, value: c_long) {
-    // SAFETY: 同上；下标与值都是表内合法整数，无指针前置条件。
-    unsafe { mi_option_set(option, value) }
-}
+fn configure_allocator() -> AllocatorSettings {
+    const MI_VERSION: c_int = 30302;
+    const PURGE_DELAY: c_int = 15;
+    const PAGE_COMMIT_ON_DEMAND: c_int = 40;
 
-/// 把 mimalloc 的 purge delay 设为程序默认 0：释放的页立即去提交，而不是等出厂
-/// 延迟，从而压低交互内存峰值（重度浏览点击会话实测 468 -> 407 MB）。该选项必须
-/// 经 C API 设置，因为进程启动后无法再注入环境变量。`purge_delay` 在内置 v3
-/// mimalloc 树（libmimalloc-sys 0.1.49）的枚举里位于下标 15；出厂默认 10 ms 兼作
-/// 合理性校验，这样未来枚举重排时会安全失败，而不是误改无关选项。
-#[cfg(not(test))]
-fn tune_mimalloc_purge_delay() {
-    const MI_OPTION_PURGE_DELAY: c_int = 15;
-    // 头注释声称默认 10 ms，但 v3 的 options.c 表实际发的是 1000 ms。
-    const PURGE_DELAY_FACTORY_DEFAULT: c_long = 1000;
-    if mi_option_get_value(MI_OPTION_PURGE_DELAY) != PURGE_DELAY_FACTORY_DEFAULT {
-        return;
+    // SAFETY: 启动时在创建工作线程前设置进程默认值。版本相符才使用对应的枚举下标，
+    // set_default 保留 mimalloc 已从环境变量读取的显式配置。两个接口只接受整数。
+    unsafe {
+        if mi_version() != MI_VERSION {
+            return AllocatorSettings::default();
+        }
+        mi_option_set_default(PURGE_DELAY, 0);
+        // Windows 批量解码封面时，按需提交可减少中大页尚未用到的提交量。
+        #[cfg(windows)]
+        mi_option_set_default(PAGE_COMMIT_ON_DEMAND, 1);
+        AllocatorSettings {
+            purge_delay_zero: mi_option_get(PURGE_DELAY) == 0,
+            page_commit_on_demand: mi_option_get(PAGE_COMMIT_ON_DEMAND) == 1,
+        }
     }
-    mi_option_set_value(MI_OPTION_PURGE_DELAY, 0);
-    let applied = mi_option_get_value(MI_OPTION_PURGE_DELAY);
-    meliora_core::MIMALLOC_PURGE_DELAY_APPLIED
-        .store(applied == 0, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// 让空闲页空间尽早去提交，而不是滞留在 arena 里：v3 的 `page_reset` 在每次释放时
-/// 把页空间重置给 OS，`abandoned_page_purge` 在线程抛弃某页的瞬间就 purge 它。只有
-/// `purge_delay = 0` 时，收集器仍只在 5 分钟一次的强制 collect 才 purge，于是两次
-/// collect 之间会停着几十 MB「已提交但空闲」的 arena。内置的 v3 树不导出
-/// `mi_option_get_name`，所以这两个选项只能按枚举下标寻址（v3 表里 page_reset = 10、
-/// abandoned_page_purge = 11；由 `tune_mimalloc_purge_delay` 的锚点间接验证：
-/// purge_delay 在下标 15、出厂默认 1000，据此钉死表布局）。故障安全：回读值不符就
-/// 把旗标置 off，并由探针上报。旗标本体住 meliora-core（R35 spike 随 RUNTIME 下沉）。
-#[cfg(not(test))]
-fn tune_mimalloc_page_reset() {
-    const MI_OPTION_PAGE_RESET: c_int = 10;
-    const MI_OPTION_ABANDONED_PAGE_PURGE: c_int = 11;
-    // 幂等闸：本函数设计为每进程一次（main_inner）；二次调用会把已置 1/1 的
-    // 选项回读判成「未应用」而把旗标打回 false（探针误报 page_reset0=false，
-    // R30 main.rs 深审）。旗标已真即幂等退出。
-    if meliora_core::MIMALLOC_PAGE_RESET_APPLIED.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
-    // 两者出厂都是禁用；回读非零说明表布局与预期不符，改动它会误伤无关选项。
-    let mut applied = mi_option_get_value(MI_OPTION_PAGE_RESET) == 0
-        && mi_option_get_value(MI_OPTION_ABANDONED_PAGE_PURGE) == 0;
-    if applied {
-        mi_option_set_value(MI_OPTION_PAGE_RESET, 1);
-        mi_option_set_value(MI_OPTION_ABANDONED_PAGE_PURGE, 1);
-        applied = mi_option_get_value(MI_OPTION_PAGE_RESET) == 1
-            && mi_option_get_value(MI_OPTION_ABANDONED_PAGE_PURGE) == 1;
-    }
-    meliora_core::MIMALLOC_PAGE_RESET_APPLIED.store(applied, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// 累计 kernel+user CPU 时间（100ns 单位）。与 `[mem]` 探针配套：跨采样
@@ -692,7 +661,7 @@ fn watchdog_should_collect(over_cap: bool, rising: bool, dry: bool, tick: u64) -
 }
 
 #[cfg(not(test))]
-fn spawn_memory_probe() {
+fn spawn_memory_probe(allocator: AllocatorSettings) {
     // 最近 10 分钟内的净提交增长被视为一次 "step"。
     const STEP_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
     const STEP_MIN_MB: i64 = 20;
@@ -1075,10 +1044,6 @@ fn spawn_memory_probe() {
                 tracing::error!("memory hard cap: replacement spawn failed; continuing degraded");
                 hard_cap_valve.reset();
             } else {
-                let purge0 =
-                    meliora_core::MIMALLOC_PURGE_DELAY_APPLIED.load(std::sync::atomic::Ordering::Relaxed);
-                let page_reset0 =
-                    meliora_core::MIMALLOC_PAGE_RESET_APPLIED.load(std::sync::atomic::Ordering::Relaxed);
                 // 只在 atlas-probe feature 打开时才会解析（本地打过补丁的 gpui
                 // checkout）；其余场合用 None，既保住日志字段形状，又不碰那个缺失
                 // 的 extern 符号。
@@ -1120,8 +1085,10 @@ fn spawn_memory_probe() {
                     tiles_kept_by_cache = funnel.3,
                     tiles_kept_holders = funnel.4,
                     tiles_leaked = funnel.5,
-                    purge_delay0 = purge0,
-                    page_reset0 = page_reset0,
+                    purge_delay0 = allocator.purge_delay_zero,
+                    // 旧日志消费者仍能读取该字段，废弃的 page_reset 始终关闭。
+                    page_reset0 = false,
+                    page_commit_on_demand = allocator.page_commit_on_demand,
                     "[mem] periodic"
                 );
             }
@@ -1284,9 +1251,7 @@ fn main_inner() -> anyhow::Result<()> {
     set_trace_enabled(false);
 
     #[cfg(not(test))]
-    tune_mimalloc_purge_delay();
-    #[cfg(not(test))]
-    tune_mimalloc_page_reset();
+    let allocator = configure_allocator();
 
     // 把遗留在旧名 `li-ming1/meliora` 与 `mailliw/hummingbird` 下的数据/日志目录
     // 迁移过来，让登录态和缓存在改名后仍然存活。必须跑在 logging::init 之前，
@@ -1319,7 +1284,7 @@ fn main_inner() -> anyhow::Result<()> {
     }
 
     #[cfg(not(test))]
-    spawn_memory_probe();
+    spawn_memory_probe(allocator);
 
     register_providers(vec![Box::new(LoftyProvider), Box::new(SymphoniaProvider)]);
 
