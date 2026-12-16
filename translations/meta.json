@@ -253,7 +253,7 @@
   },
   "ADD_N_TO_QUEUE": {
     "context": "file_row.rs",
-    "definedIn": "src/ui/library/files_view/file_row.rs:179",
+    "definedIn": "src/ui/library/files_view/file_row.rs:178",
     "plural": true,
     "description": null
   },
@@ -613,13 +613,13 @@
   },
   "FILES_COLLAPSE_ALL": {
     "context": "list.rs",
-    "definedIn": "src/ui/library/files_view/list.rs:84",
+    "definedIn": "src/ui/library/files_view/list.rs:112",
     "plural": false,
     "description": null
   },
   "FILES_REFRESH": {
     "context": "list.rs",
-    "definedIn": "src/ui/library/files_view/list.rs:91",
+    "definedIn": "src/ui/library/files_view/list.rs:119",
     "plural": false,
     "description": null
   },
@@ -1549,7 +1549,7 @@
   },
   "PLAY_N_NOW": {
     "context": "file_row.rs",
-    "definedIn": "src/ui/library/files_view/file_row.rs:152",
+    "definedIn": "src/ui/library/files_view/file_row.rs:151",
     "plural": true,
     "description": null
   },
