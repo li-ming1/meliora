@@ -329,9 +329,6 @@ pub struct ImmersiveView {
     /// 时更新）。纹素与屏幕逐像素对齐后 GPU 1:1 采样，消除非整数比例
     /// 双线性采样的半像素模糊（2026-09-29 取证定案的质量损失根源）。
     backdrop_target: Option<(u32, u32)>,
-    /// `activate` 早于首个沉浸页 render：目标尺寸未知时先记下，render
-    /// 拿到窗口尺寸后补一次布防。
-    backdrop_pending_arm: bool,
     /// crossfade 起点；`None` 表示没有过渡在进行。
     backdrop_fade_started: Option<Instant>,
     /// 背景解码任务及其布防键（未 detach：切歌/退出即取消；从未显示的
@@ -518,7 +515,6 @@ impl ImmersiveView {
                 backdrop_active: 0,
                 backdrop_gen: 0,
                 backdrop_target: None,
-                backdrop_pending_arm: false,
                 backdrop_fade_started: None,
                 backdrop_task: None,
                 prefetch: None,
@@ -576,9 +572,6 @@ impl ImmersiveView {
         // 需重解码（磁盘缓存命中）。
         render_cache_shrink(RENDER_CACHE_PRESSURE_KEEP);
         self.resolve_track_presentation(cx);
-        // 重进沉浸页：resolve 可能因签名守卫早退（同一首歌），这里兜底
-        // 重新布防背景 settle（退出时已失显/中止）。
-        self.arm_backdrop(cx);
         self.sync_lyrics(cx);
         self.sync_spectrum_viewers();
     }
@@ -608,7 +601,8 @@ impl ImmersiveView {
             .filter(|(key, _, _)| self.backdrop_key.as_ref() == Some(key));
         self.backdrop_key = None;
         self.backdrop_layers = [None, None];
-        self.backdrop_pending_arm = false;
+        // 普通模式期间可能更改窗口大小或全屏偏好，重进时应以新视口查缓存。
+        self.backdrop_target = None;
         self.backdrop_fade_started = None;
         // 歌词镜像一并归还：观察者在非激活态被短路，旧歌词 Arc 否则会挂到
         // 下次 activate 的 sync_lyrics（几十 KB 驻留）；重进时镜像无条件
@@ -786,10 +780,8 @@ impl ImmersiveView {
         // 设备像素目标尺寸由沉浸页 render 提供（activate 早于首个
         // render，先挂起，render 里补布防）。
         let Some((target_w, target_h)) = self.backdrop_target else {
-            self.backdrop_pending_arm = true;
             return;
         };
-        self.backdrop_pending_arm = false;
         let key = self.image_key.clone();
         if self.backdrop_key == key && key.is_some() {
             return; // 已在显示
@@ -1297,10 +1289,9 @@ impl Render for ImmersiveView {
             }
         }
 
-        // 背景重采样目标 = 背景 inset_0 元素的设备像素尺寸（本机
-        // 1920×1080@125% → 1920×1028）。长边超 2560 时等比缩界，把
+        // 背景重采样目标 = 背景 inset_0 元素的设备像素尺寸。长边超 2560 时等比缩界，把
         // 4K 屏的纹理驻留压回合理区间（放大交还 GPU，质量仍优于旧路径）。
-        {
+        if self.active {
             let dpr = window.scale_factor();
             let vp = window.viewport_size();
             let (mut tw, mut th) = (
@@ -1313,8 +1304,9 @@ impl Render for ImmersiveView {
                 tw = (tw * k).round().max(1.0);
                 th = (th * k).round().max(1.0);
             }
-            self.backdrop_target = Some((tw as u32, th as u32));
-            if self.backdrop_pending_arm {
+            // 每次进入仅在首帧布防，后续尺寸变化只影响下一张图。
+            let target = (tw as u32, th as u32);
+            if self.backdrop_target.replace(target).is_none() {
                 self.arm_backdrop(cx);
                 self.prefetch_next_track_art(cx);
             }
