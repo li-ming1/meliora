@@ -36,7 +36,7 @@
 //!   降级，而不是静默把 256px 缩略图铺满整屏。
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -78,7 +78,11 @@ use crate::ui::{
 };
 use meliora_core::duration::format as format_clock;
 use meliora_core::sync::RecoveredRwLock;
-use meliora_playback::{events::PlaybackState, interface::PlaybackInterface};
+use meliora_playback::{
+    events::PlaybackState,
+    interface::PlaybackInterface,
+    queue::{QueueItemData, QueueItemUIData},
+};
 
 /// 圆盘标签封面的解码尺寸——小图，走渲染缓存。
 const LABEL_THUMB_PX: u32 = 512;
@@ -109,6 +113,44 @@ pub enum ImmersiveStageMode {
 
 /// crossfade 槽位内容：`(封面键, 元素 id 代数, 该图解码时的设备像素目标尺寸)`。
 type BackdropLayer = (ManagedImageKey, u64, (u32, u32));
+
+/// 预取和实际显示必须使用同一档封面，才能命中同一缓存项。
+fn immersive_art_key(item: &QueueItemData, _data: Option<&QueueItemUIData>) -> ManagedImageKey {
+    #[cfg(feature = "online_sources")]
+    if let Some(url) = _data
+        .and_then(|data| data.cover_url.as_ref())
+        .filter(|url| !url.is_empty())
+    {
+        return ManagedImageKey::HttpCoverLarge(url.clone());
+    }
+    ManagedImageKey::track_file(item.get_path())
+}
+
+fn prefetch_candidate<'a>(
+    items: &'a [QueueItemData],
+    position: usize,
+    current: &Path,
+    playing: bool,
+) -> Option<&'a QueueItemData> {
+    // 切歌和队列位置更新可能先后到达，等两者一致再推断下一首。
+    if !playing || items.get(position)?.get_path() != current {
+        return None;
+    }
+    items.get(position + 1)
+}
+
+struct ArtPrefetch {
+    key: ManagedImageKey,
+    target: (u32, u32),
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for ArtPrefetch {
+    fn drop(&mut self) {
+        // Tokio 默认在丢弃句柄时分离任务，暂停、换曲和退出都需要取消它。
+        self.task.abort();
+    }
+}
 
 /// 海报墙最大列数与卡片间距（逻辑像素）。
 const POSTER_COLUMNS: usize = 6;
@@ -255,7 +297,6 @@ pub struct ImmersiveView {
     cached_badge_text: SharedString,
     /// 频谱柱元素的复用缓冲：每帧 clear 后保留容量。
     spectrum_bar_buffer: Vec<AnyElement>,
-    playback_state: Entity<PlaybackState>,
     /// 镜像 `*playback_state == Playing`，由 playback_state 观察者维护。
     playing: bool,
     /// 镜像当前播放进度（ms），由 position 观察者同步维护，供动感歌词动画帧停火判定使用。
@@ -297,14 +338,7 @@ pub struct ImmersiveView {
     /// 背景不进回收漏斗，零队列成本）。键随任务原子绑定，供同键在途
     /// 守卫判别"这条管线是为哪首歌布防的"。
     backdrop_task: Option<(ManagedImageKey, Task<()>)>,
-    /// 已预取的下一首封面记忆 `(键, 目标宽, 目标高)`：同键同尺寸只预取
-    /// 一次，重复 resolve / activate 直接跳过。
-    prefetched_art: Option<(ManagedImageKey, u32, u32)>,
-    /// 在途预取任务句柄：退出沉浸页时 abort，防预取完成后把下一首的
-    /// 背景大图写回刚收缩过的缓存（"退出界面即归还"契约的补口），也防
-    /// 重进时与补预取产生同键双解码。不 detach 的语义与 `backdrop_task`
-    /// 一致——置空即取消。
-    prefetch_task: Option<tokio::task::JoinHandle<()>>,
+    prefetch: Option<ArtPrefetch>,
     track_name: Option<SharedString>,
     artist_name: Option<SharedString>,
     meta_subscription: Option<Subscription>,
@@ -392,6 +426,7 @@ impl ImmersiveView {
                 // 泵判据是陈值）；notify 行为保持原样。
                 this.playing = *state.read(cx) == PlaybackState::Playing;
                 if this.active {
+                    this.prefetch_next_track_art(cx);
                     cx.notify();
                 }
             })
@@ -463,8 +498,7 @@ impl ImmersiveView {
                 cached_sample_rate: 0,
                 cached_badge_text: SharedString::default(),
                 spectrum_bar_buffer: Vec::new(),
-                playback_state: info.playback_state.clone(),
-                playing: false,
+                playing: *info.playback_state.read(cx) == PlaybackState::Playing,
                 current_position_ms: 0,
                 current_track: info.current_track.clone(),
                 queue,
@@ -487,8 +521,7 @@ impl ImmersiveView {
                 backdrop_pending_arm: false,
                 backdrop_fade_started: None,
                 backdrop_task: None,
-                prefetched_art: None,
-                prefetch_task: None,
+                prefetch: None,
             };
             if this.active {
                 this.activate(cx);
@@ -547,8 +580,6 @@ impl ImmersiveView {
         // 重新布防背景 settle（退出时已失显/中止）。
         self.arm_backdrop(cx);
         self.sync_lyrics(cx);
-        // 同首歌重进（resolve 早退）时 resolve 里的预取不会执行，这里补。
-        self.prefetch_next_track_art(cx);
         self.sync_spectrum_viewers();
     }
 
@@ -568,9 +599,7 @@ impl ImmersiveView {
         // 一首的大图写回刚被 shrink(1) 收缩的缓存（异步完成时序晚于本函数
         // 的同步收缩），"退出界面即归还"落空；重进 activate 补预取时还会
         // 与之同键双解码。
-        if let Some(task) = self.prefetch_task.take() {
-            task.abort();
-        }
+        self.prefetch = None;
         // 收缩时钉住正在显示的那套：`backdrop_key` + 它所在槽位的目标尺寸就是
         // 背景缓存键。不钉就是纯 LRU，会先扔掉它、留下预取图（见
         // `backdrop_cache_shrink` 的文档）。
@@ -581,7 +610,6 @@ impl ImmersiveView {
         self.backdrop_layers = [None, None];
         self.backdrop_pending_arm = false;
         self.backdrop_fade_started = None;
-        self.prefetched_art = None;
         // 歌词镜像一并归还：观察者在非激活态被短路，旧歌词 Arc 否则会挂到
         // 下次 activate 的 sync_lyrics（几十 KB 驻留）；重进时镜像无条件
         // 重建，清空零行为差。
@@ -612,6 +640,8 @@ impl ImmersiveView {
             .map(|track| track.get_path().clone());
         let signature = (position, track_path);
         if self.resolved_signature.as_ref() == Some(&signature) {
+            // 队列重排可以只改变下一首。
+            self.prefetch_next_track_art(cx);
             return;
         }
         let track_path = signature.1.clone();
@@ -627,37 +657,20 @@ impl ImmersiveView {
         // 上一首：这次 resolve 解析出的封面键属于旧曲目，只为名字/标签
         // 服务，绝不能据此布防背景解码（否则每首歌先为马上作废的键付
         // 一次 2048 解码再被取消）。
-        let resolved_slot_is_current = item.as_ref().is_none_or(|slot_item| {
-            let slot_path = slot_item.get_path().clone();
-            track_path.as_ref().is_some_and(|path| *path == slot_path)
-        });
+        let resolved_slot_is_current = item
+            .as_ref()
+            .is_none_or(|slot_item| track_path.as_ref() == Some(slot_item.get_path()));
         if let Some(item) = &item {
-            // 在线曲目的队列条目自带封面 URL；本地文件回退到内嵌封面 /
-            // sidecar 文件。
-            #[cfg(feature = "online_sources")]
-            if let Some(url) = queue_metadata::queue_ui_data(cx, item)
-                .read(cx)
-                .clone()
-                .and_then(|data| data.cover_url)
-                .filter(|url| !url.is_empty())
-            {
-                // 大屏显示档：队列里带的是 256px 缩略图，铺满全屏背景会糊成一团。
-                cover_key = Some(ManagedImageKey::HttpCoverLarge(url));
-            }
-            if cover_key.is_none() {
-                cover_key = Some(ManagedImageKey::track_file(item.get_path()));
-            }
-
             // 句柄来自元数据旁表（P2-B 第 4 步）：同一 uid 恒给出同一实体，
             // 所以下面的 `meta_subscription` 观察的正是数据所在的那个槽位。
             // `adopt_names` 不变——它消费实体的内容，只是订阅的来源换了。
             let data = queue_metadata::queue_ui_data(cx, item);
+            cover_key = Some(immersive_art_key(item, data.read(cx).as_ref()));
             let item_path = item.get_path().clone();
-            let is_current_slot = track_path.as_ref().is_some_and(|path| *path == item_path);
             // 名称只取自真正持有播放中曲目的那个槽位——陈旧槽位
             // （SongChanged 早于 QueuePositionChanged）绝不能锁死，
             // 改由位置变化那次 resolve 纠正。
-            if is_current_slot && let Some(ui_data) = data.read(cx).clone() {
+            if resolved_slot_is_current && let Some(ui_data) = data.read(cx).clone() {
                 self.adopt_names(ui_data);
             }
             self.meta_subscription = Some(cx.observe(&data, move |this, data, cx| {
@@ -687,79 +700,56 @@ impl ImmersiveView {
         if self.active {
             render_cache_shrink(RENDER_CACHE_PRESSURE_KEEP);
         }
-        // 当前曲目布防完成后，顺手把下一首的圆盘图与背景渲染进缓存：
-        // 切歌瞬间整条链路零解码（"切换不丝滑"的收尾一环）。仅沉浸页
-        // 激活时执行，关闭页面时不为看不见的背景烧 CPU/流量。
-        if resolved_slot_is_current || track_path.is_none() {
-            self.prefetch_next_track_art(cx);
-        }
+        self.prefetch_next_track_art(cx);
         cx.notify();
     }
 
-    /// 下一首曲目的封面键：与 `resolve_track_presentation` 同一构造（在
-    /// 线取 cover_url 的 Large 变体，本地回退 TrackFile），保证预取写入
-    /// 的正是切歌时元素查找的缓存键。队列末尾返回 None。
     fn next_track_art_key(&self, cx: &mut Context<Self>) -> Option<ManagedImageKey> {
-        let slot = {
-            let queue = self.queue.read(cx);
-            queue
-                .data
-                .read_recovered()
-                .get(queue.position + 1)
-                .cloned()?
-        };
-        #[cfg(feature = "online_sources")]
-        if let Some(url) = queue_metadata::queue_ui_data(cx, &slot)
-            .read(cx)
-            .clone()
-            .and_then(|data| data.cover_url)
-            .filter(|url| !url.is_empty())
-        {
-            return Some(ManagedImageKey::HttpCoverLarge(url));
+        if !self.active || memory_pressure() {
+            return None;
         }
-        Some(ManagedImageKey::track_file(slot.get_path()))
+        let queue = self.queue.read(cx);
+        let current = self.current_track.read(cx).as_ref()?.get_path();
+        let items = queue.data.read_recovered().clone();
+        let slot = prefetch_candidate(&items, queue.position, current, self.playing)?;
+        #[cfg(feature = "online_sources")]
+        let data = queue_metadata::queue_ui_data(cx, slot).read(cx).clone();
+        #[cfg(not(feature = "online_sources"))]
+        let data = None;
+        Some(immersive_art_key(slot, data.as_ref()))
     }
 
-    /// 预取下一首的 512 圆盘缩略图（RENDER_CACHE）与整幅背景
-    /// （Backdrop 缓存）：与真实切换的元素路径同键同模式，切歌时直接命
-    /// 中——圆盘与背景同时零解码换上。解码信号量天然让预取排在其后，不
-    /// 抢当前 swap 的道；`(键, 目标尺寸)` 记忆去重，队列末尾、下一首即
-    /// 当前曲目时跳过。
+    /// 暂停、停止、队列耗尽或下一首变化时，旧任务随原请求一起取消。
     fn prefetch_next_track_art(&mut self, cx: &mut Context<Self>) {
-        if !self.active {
-            return;
-        }
-        // 内存压力下不预取：省掉一整条 2048 源重管线 + 一个背景缓存槽。
-        // 切歌照常即时解码（arm_backdrop 不受压力旗标影响），代价只是
-        // 换歌瞬间多付 ~1s 解码——压力态下这是正确的取舍。不写预取记忆，
-        // 压力清除后下次 resolve 自然恢复预取。
-        if memory_pressure() {
-            return;
-        }
-        let Some((target_w, target_h)) = self.backdrop_target else {
+        let Some(target) = self.backdrop_target else {
             return;
         };
         let Some(next_key) = self.next_track_art_key(cx) else {
+            self.prefetch = None;
             return;
         };
-        if self.image_key.as_ref() == Some(&next_key)
-            || self.prefetched_art.as_ref() == Some(&(next_key.clone(), target_w, target_h))
-        {
+        if self.image_key.as_ref() == Some(&next_key) {
+            self.prefetch = None;
             return;
         }
-        if !backdrop_decode_allowed() {
-            return; // 背压饱和：不写记忆，下次 resolve 重试
+        let (target_w, target_h) = target;
+        if self.prefetch.as_ref().is_some_and(|request| {
+            request.key == next_key
+                && request.target == target
+                && (!request.task.is_finished()
+                    || backdrop_cache_contains(&next_key, target_w, target_h))
+        }) {
+            return;
         }
-        self.prefetched_art = Some((next_key.clone(), target_w, target_h));
+        self.prefetch = None;
         let pool = cx.global::<Pool>().0.clone();
-        // 快速切歌时旧预取的下一首已经失效：主动 abort 旧在途任务，避免多条废弃的
-        // 2048 源管线在后台并发解码与抢占 DECODE_PERMITS，导致内存瞬态爬坡。
-        if let Some(old_task) = self.prefetch_task.take() {
-            old_task.abort();
-        }
-        self.prefetch_task = Some(meliora_core::RUNTIME.spawn(async move {
-            // 开播 3 秒稳定播放防抖：快速切歌/试听期间直接 abort，不占用 CPU 与百兆内存管线。
+        let key = next_key.clone();
+        let task = meliora_core::RUNTIME.spawn(async move {
+            // 稳定播放后才检查实时背压，防抖期间可能已触发缓存收缩。
             tokio::time::sleep(BACKDROP_PREFETCH_DELAY).await;
+            if memory_pressure() || !backdrop_decode_allowed() {
+                return;
+            }
 
             // 背景先行：它是切歌丝滑的关键路径。两条预取各付一次完整
             // 2048 源解码，用户若在中间切歌，至少背景已就绪。
@@ -773,7 +763,8 @@ impl ImmersiveView {
             let _ = next_key
                 .retrieve(pool, LABEL_THUMB_PX, ImageCacheMode::RenderCache)
                 .await;
-        }));
+        });
+        self.prefetch = Some(ArtPrefetch { key, target, task });
     }
 
     /// 切歌即启动背景解码（切歌/退出时上一个任务随之取消——从未显示的
@@ -943,7 +934,7 @@ impl ImmersiveView {
             })
     }
 
-    fn adopt_names(&mut self, data: meliora_playback::queue::QueueItemUIData) {
+    fn adopt_names(&mut self, data: QueueItemUIData) {
         self.track_name = data.name.or(self.track_name.take());
         self.artist_name = data.artist_name.or(self.artist_name.take());
     }
@@ -1325,6 +1316,7 @@ impl Render for ImmersiveView {
             self.backdrop_target = Some((tw as u32, th as u32));
             if self.backdrop_pending_arm {
                 self.arm_backdrop(cx);
+                self.prefetch_next_track_art(cx);
             }
         }
 
@@ -1338,7 +1330,7 @@ impl Render for ImmersiveView {
         let position_ms = *self.position.read(cx);
         let duration_ms = *self.duration.read(cx);
         let sample_rate = *self.sample_rate.read(cx);
-        let playing = *self.playback_state.read(cx) == PlaybackState::Playing;
+        let playing = self.playing;
         let volume = *self.volume.read(cx);
 
         // 全屏底栏的时间/音量标签：整秒与整数百分比没跨档时复用已格式化的
@@ -1892,7 +1884,7 @@ impl Render for ImmersiveView {
                                     .when_some(self.image_key.clone(), |el, key| {
                                         el.child(
                                             managed_image(("stage-console-art", image_gen), key)
-                                                .thumb_max(512)
+                                                .thumb_max(LABEL_THUMB_PX)
                                                 .size_full()
                                                 .rounded(px(15.0))
                                                 .object_fit(ObjectFit::Cover),
@@ -2339,6 +2331,21 @@ impl Render for ImmersiveView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefetch_follows_only_a_playing_track_in_sync_with_the_queue() {
+        let items = [
+            QueueItemData::new("first.flac".into(), None, None),
+            QueueItemData::new("second.flac".into(), None, None),
+        ];
+        let first = items[0].get_path();
+        let second = items[1].get_path();
+        assert_eq!(prefetch_candidate(&items, 0, first, true), Some(&items[1]));
+        assert_eq!(prefetch_candidate(&items, 0, first, false), None);
+        assert_eq!(prefetch_candidate(&items, 0, second, true), None);
+        assert_eq!(prefetch_candidate(&items, 1, second, true), None);
+        assert_eq!(prefetch_candidate(&[], 0, first, true), None);
+    }
 
     #[test]
     fn narrow_wall_keeps_every_track_within_the_window() {

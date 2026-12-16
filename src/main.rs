@@ -887,8 +887,8 @@ fn spawn_memory_probe() {
                 );
             }
             // 压力 shed：软顶是硬阀门计数所依据的预警线（间隔 30 s 的连续两次采样）。
-            // 上升沿时让出通用图像缓存——render LRU 收到窗口的一半、backdrop LRU
-            // 只留当前曲目——并置起压力旗标，让沉浸页停止预取下一首（省掉一整条
+            // 上升沿时收缩通用封面缓存、清空背景缓存，同时置起压力旗标，
+            // 让沉浸页停止预取下一首（省掉一整条
             // 背景重管线）。持续越线时每第 4 次采样（~2 分钟）再 shed 一次，以覆盖
             // shed 之后的缓存回填。逐出走回收漏斗的正常年龄门（封面 5s / 大图 1s，
             // 2026-11-04 决议），因此驱动侧的提交缓解在秒量级落地——正是硬阀门要求
@@ -896,12 +896,12 @@ fn spawn_memory_probe() {
             // 时 shed 约 60 MB，比真正破线早两个采样。旗标只在 cap − margin 以下
             // 才清除（滞回）。
             if watchdog_purge {
+                use crate::ui::components::managed_image::RENDER_CACHE_PRESSURE_KEEP;
+
                 over_cap_streak += 1;
                 let rising = !was_over_cap;
                 if rising || over_cap_streak.is_multiple_of(4) {
-                    crate::ui::components::managed_image::render_cache_shrink(
-                        crate::ui::components::managed_image::RENDER_CACHE_PRESSURE_KEEP,
-                    );
+                    crate::ui::components::managed_image::render_cache_shrink(RENDER_CACHE_PRESSURE_KEEP);
                     // 背景缓存传 `None`（压力路径没有"正在显示"的键）：连当前那套一起逐出——
                     // 元素自己持 Arc，显示不受影响，而压力下唯一真能归还的是预取图。
                     crate::ui::components::managed_image::backdrop_cache_shrink(0, None);
@@ -915,8 +915,8 @@ fn spawn_memory_probe() {
                         render_cache_entries =
                             crate::ui::components::managed_image::render_cache_entries(),
                         funnel_pending_mb,
-                        "mem pressure: shedding image caches (render LRU → 12, \
-                         backdrop LRU → 1) and suspending next-track prefetch"
+                        "mem pressure: shedding image caches (render LRU → {RENDER_CACHE_PRESSURE_KEEP}, \
+                         backdrop LRU → 0) and suspending next-track prefetch"
                     );
                 }
                 crate::ui::components::managed_image::set_memory_pressure(true);
