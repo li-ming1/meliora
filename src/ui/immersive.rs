@@ -767,7 +767,7 @@ impl ImmersiveView {
                 .retrieve(
                     pool.clone(),
                     0,
-                    ImageCacheMode::Backdrop(Some((target_w, target_h))),
+                    ImageCacheMode::Backdrop(target_w, target_h),
                 )
                 .await;
             let _ = next_key
@@ -851,17 +851,13 @@ impl ImmersiveView {
                             let key = key.clone();
                             let pool = pool.clone();
                             // `thumb_size` 实参在 Backdrop 模式下被忽略（目标尺寸走
-                            // `ImageCacheMode::Backdrop(Some((w, h)))` 打包进缓存键），
+                            // `ImageCacheMode::Backdrop(w, h)` 打包进缓存键），
                             // 解码恒为全尺寸原图，分配上限由解码器的字节限阀兜底。
                             async move {
-                                key.retrieve(
-                                    pool,
-                                    0,
-                                    ImageCacheMode::Backdrop(Some((target_w, target_h))),
-                                )
-                                .await
-                                .ok()
-                                .flatten()
+                                key.retrieve(pool, 0, ImageCacheMode::Backdrop(target_w, target_h))
+                                    .await
+                                    .ok()
+                                    .flatten()
                             }
                         })
                         .await

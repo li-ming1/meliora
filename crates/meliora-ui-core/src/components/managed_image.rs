@@ -267,6 +267,15 @@ struct RenderCacheKey {
     thumb: u32,
 }
 
+impl RenderCacheKey {
+    fn backdrop(key: &ManagedImageKey, w: u32, h: u32) -> Self {
+        Self {
+            key: key.clone(),
+            thumb: pack_backdrop_thumb(w, h),
+        }
+    }
+}
+
 struct RenderCache {
     cache: FxHashMap<RenderCacheKey, (Arc<RenderImage>, u64)>,
     usage: VecDeque<RenderCacheKey>,
@@ -693,139 +702,70 @@ impl ManagedImageKey {
         thumb_size: u32,
         cache: ImageCacheMode,
     ) -> anyhow::Result<Option<Arc<RenderImage>>> {
-        let backdrop_target = match cache {
+        match cache {
+            ImageCacheMode::None => self.retrieve_uncached(pool, thumb_size).await,
             ImageCacheMode::RenderCache => {
-                // 硬不变量：RenderCache 模式必须带非零 thumb。构造器默认
-                // thumb_size=0 + RenderCache 是全管线最贵形态——每次渲染付
-                // 一次全尺寸解码（3000px 封面 ~36MB 瞬态）且零缓存条目、
-                // 全尺寸图集瓦片驻留到元素卸载；「可见元素必显式设
-                // .thumb()/.thumb_max()」此前只靠全部调用点的约定维持，漏
-                // 设 builder 即静默按最贵形态运行、[mem] 曲线只表现为
-                // non_heap 随滚动爬升而无 cache 条目对应。裸 assert! 而非
-                // debug_assert!：本仓 release-only、无 debug-assertions 开
-                // 关，后者永不触发。Backdrop 模式的 thumb=0 不受此断言约
-                // 束——那是「背景不封顶取阶梯最大档」的刻意设计；下方
-                // thumb_size > 0 门在此断言之后属纵深防御，保留。
+                // 默认值 0 会让列表静默走全尺寸解码，发布版也必须检查。
                 assert!(
                     thumb_size > 0,
-                    "RenderCache 模式 thumb_size=0：构造点漏设 .thumb()/.thumb_max()，\
-                     正按全尺寸解码 + 零缓存的最贵形态运行"
+                    "RenderCache 模式 thumb_size=0：构造点漏设 .thumb()/.thumb_max()"
                 );
-                if thumb_size > 0
-                    && let Some(image) = render_cache_lookup(self, thumb_size)
-                {
+                if let Some(image) = render_cache_lookup(self, thumb_size) {
                     return Ok(Some(image));
                 }
-                None
-            }
-            ImageCacheMode::Backdrop(target) => {
-                let thumb = match target {
-                    Some((w, h)) => pack_backdrop_thumb(w, h),
-                    None => thumb_size,
-                };
-                let cache_key = RenderCacheKey {
-                    key: self.clone(),
-                    thumb,
-                };
-                if let Some(image) = backdrop_cache_lookup(&cache_key) {
-                    return Ok(Some(image));
-                }
-                target
-            }
-            ImageCacheMode::None => None,
-        };
-        // 串行化整条背景重管线（见 [`BACKDROP_PIPELINE_GATE`]）：解码、
-        // 裁剪带与锐化全程只允许一条在飞。缓存命中的 retrieve 在上面就
-        // 返回了，不经过这里——预取命中/回跳不被排队的新管线拖住。
-        let backdrop_pipeline_gate = match cache {
-            ImageCacheMode::Backdrop(_) => Some(
-                BACKDROP_PIPELINE_GATE
-                    .clone()
-                    .acquire_owned()
-                    .await
-                    .expect("semaphore is never closed"),
-            ),
-            _ => None,
-        };
-
-        // 目标尺寸模式解码全尺寸原图（≥目标的源不被 thumbnail 压缩，裁剪
-        // 与重采样只做一次），旧路径按方阵 bound 解码。
-        let decode_bound = match backdrop_target {
-            Some(_) => 0,
-            None => thumb_size,
-        };
-        let decoded = self.retrieve_uncached(pool, decode_bound).await?;
-        let Some(decoded) = decoded else {
-            return Ok(None);
-        };
-        // 增强只属于背景两条路径：RenderCache（封面/标签）与 None（取色）
-        // 保持解码原样——否则 512px 标签会被放大成 1920² 条目挤占
-        // RENDER_CACHE，256px 取色图也白付一次全尺寸增强。
-        let image = match (cache, backdrop_target) {
-            (ImageCacheMode::Backdrop(Some((w, h))), _) if w > 0 && h > 0 => {
-                // 去噪+重采样是数百 ms 级同步 CPU（4096 源更高），必须在
-                // 阻塞线程池执行：内联在运行时 worker 上会与音频流/封面
-                // 下载等异步任务抢线程，切歌即卡顿（2026-09-29 "切换不
-                // 丝滑" 的根因之一）。
-                // decoded 按 move 交出所有权：4096² 全尺寸源（~67MB）只在
-                // 裁剪带搬运时有用了，sharp_fill 内部搬完即 drop——去噪/
-                // 重采样/锐化的数百 ms 里不再驻留，串行化后的单管线瞬态
-                // 峰值从 ~121MB 压到 ~105MB。
-                let src_size = decoded.size(0);
-                let rendered = meliora_core::RUNTIME.spawn_blocking({
-                    // gate permit 移入闭包（与 run_blocking_with_permit 同款
-                    // 取消防护）：帧在 await 点被 abort（切歌/退出沉浸页的
-                    // restart_image/on_release/prefetch abort）时，不可取消
-                    // 的 sharp_fill 继续持闸跑完——否则新管线立刻进闸，两条
-                    // ~105MB 管线叠加即 2026-10-02 硬阀门事故形态。解码段
-                    // 的 abort 只叠加解码瞬态（DECODE_PERMITS 闭包内持有
-                    // 封顶 4），闸门在帧丢弃时归还属可接受放宽。
-                    move || {
-                        let _backdrop_pipeline = backdrop_pipeline_gate;
-                        match backdrop_sharp_fill(decoded, w, h) {
-                            Ok(rendered) => rendered,
-                            Err(original) => original,
-                        }
-                    }
-                });
-                let resampled: Arc<RenderImage> = rendered.await?;
-                // 每首歌背景解码一次的唯一观测点：来源小图回退（大图变体
-                // 404 后阶梯取到的尺寸）或内嵌小封面在这里现形——
-                // 2026-09-29 "背景还是糊" 投诉的取证通道。
-                let size = resampled.size(0);
-                info!(
-                    target: "backdrop",
-                    key = ?self,
-                    source = format!("{}x{}", u32::from(src_size.width), u32::from(src_size.height)),
-                    width = u32::from(size.width),
-                    height = u32::from(size.height),
-                    "immersive backdrop decoded"
-                );
-                resampled
-            }
-            _ => decoded,
-        };
-        match cache {
-            ImageCacheMode::RenderCache => {
-                if thumb_size > 0 {
+                let image = self.retrieve_uncached(pool, thumb_size).await?;
+                if let Some(image) = &image {
                     render_cache_insert(self.clone(), thumb_size, image.clone());
                 }
+                Ok(image)
             }
-            ImageCacheMode::Backdrop(_) => {
-                let cache_thumb = match backdrop_target {
-                    Some((w, h)) => pack_backdrop_thumb(w, h),
-                    None => thumb_size,
-                };
-                backdrop_cache_insert(
-                    RenderCacheKey {
-                        key: self.clone(),
-                        thumb: cache_thumb,
-                    },
-                    image.clone(),
-                );
-            }
-            ImageCacheMode::None => {}
+            ImageCacheMode::Backdrop(w, h) => self.retrieve_backdrop(pool, w, h).await,
         }
+    }
+
+    /// 命中时直接交出成图。未命中时只允许一条背景管线解码、锐化并发布到缓存。
+    async fn retrieve_backdrop(
+        &self,
+        pool: SqlitePool,
+        w: u32,
+        h: u32,
+    ) -> anyhow::Result<Option<Arc<RenderImage>>> {
+        let cache_key = RenderCacheKey::backdrop(self, w, h);
+        if let Some(image) = backdrop_cache_lookup(&cache_key) {
+            return Ok(Some(image));
+        }
+        let permit = BACKDROP_PIPELINE_GATE
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("semaphore is never closed");
+        // 预取和当前曲目可能同时请求同一个键，排队期间前者已经发布成图。
+        if let Some(image) = backdrop_cache_lookup(&cache_key) {
+            return Ok(Some(image));
+        }
+        // 以原图做一次裁剪与重采样。缩略图上限只适用于普通封面与取色。
+        let Some(decoded) = self.retrieve_uncached(pool, 0).await? else {
+            return Ok(None);
+        };
+        let src_size = decoded.size(0);
+        // 阻塞任务在等待侧取消后仍会跑完，必须随身持有许可。正常完成时把许可
+        // 交回等待侧，直到写入缓存后才放行下一条管线。取消的预取不会回填缓存。
+        let (image, _permit) = meliora_core::RUNTIME
+            .spawn_blocking(move || {
+                let image = backdrop_sharp_fill(decoded, w, h).unwrap_or_else(|original| original);
+                (image, permit)
+            })
+            .await?;
+        let size = image.size(0);
+        info!(
+            target: "backdrop",
+            key = ?self,
+            source = format!("{}x{}", u32::from(src_size.width), u32::from(src_size.height)),
+            width = u32::from(size.width),
+            height = u32::from(size.height),
+            "immersive backdrop decoded"
+        );
+        backdrop_cache_insert(cache_key, image.clone());
         Ok(Some(image))
     }
 
@@ -910,7 +850,7 @@ impl ManagedImageKey {
                 let thumb = thumb_size > 0;
                 // `thumb` 列存的是扫描器的 70×70 BMP，为 72px 列表行准备。更大的上限
                 // （256px 网格瓦片、正在播放封面）必须解码完整封面再在这里缩小——
-                // `image::thumbnail` 从不放大，把 70px 源画进 192px+ 瓦片会明显发糊。
+                // 把 70px 源画进 192px+ 瓦片会明显发糊。
                 let stored_thumb_fits = thumb_size <= STORED_THUMB_PX;
                 let query = match (self, thumb) {
                     (ManagedImageKey::Album(_), true) if stored_thumb_fits => {
@@ -960,17 +900,8 @@ pub enum ImageCacheMode {
     /// 解码即弃：一次性图像（取色等从不绘制的用途）——像素只被调用方
     /// 短暂持有，零缓存条目、零图集瓦片。
     None,
-    /// 沉浸页全屏背景：独立的小容量 LRU（与 `RENDER_CACHE` 分开，避免
-    /// 14MB 级大图挤占封面条目）。`Some((w, h))` 携带背景元素的**设备像
-    /// 素目标尺寸**——解码后经 [`backdrop_sharp_fill`] 清晰裁剪带渲染到
-    /// 该尺寸（cover 裁剪 → 中值去噪 → 重采样 → 阈值 unsharp），缓
-    /// 存里永远是"拿来即绘"且与屏幕 1:1 的成图（2026-09-29 实测定案：
-    /// 2048 纹理按 0.94 非整数比例双线性采样本身就会带来半像素级模糊，
-    /// 唯一根治法是让纹理与屏幕逐像素对齐）；`None` 变体已无生产者
-    /// （定长兜底链的 `backdrop_cached` 自 8baa5d3263 起零调用点，2026-11-21
-    /// 随死代码清理移除），Option 形态仅为最小改动保留——若出现将走 `_`
-    /// 臂原样直通解码图。逐出走同一回收漏斗。
-    Backdrop(Option<(u32, u32)>),
+    /// 独立的沉浸页背景 LRU。宽高均为设备像素，缓存按目标尺寸裁剪和锐化后的成图。
+    Backdrop(u32, u32),
 }
 
 /// 把目标尺寸打包进缓存键的 thumb 字段（各 ≤65535，高 16 位宽、低 16 位高）。
@@ -1041,10 +972,7 @@ fn backdrop_cache_insert(key: RenderCacheKey, image: Arc<RenderImage>) {
 /// 退出后仍驻留 ~15MB 预取图，而"重进秒开"反而要重付整条管线）。压力路径传
 /// `None`（它没有键可钉，元素自己持 Arc，显示不受影响）。
 pub fn backdrop_cache_shrink(keep: usize, pin: Option<(&ManagedImageKey, u32, u32)>) {
-    let pinned = pin.map(|(key, w, h)| RenderCacheKey {
-        key: key.clone(),
-        thumb: pack_backdrop_thumb(w, h),
-    });
+    let pinned = pin.map(|(key, w, h)| RenderCacheKey::backdrop(key, w, h));
     let mut cache = lock_backdrop_cache();
     // 每个条目本轮最多考察一次：钉住的条目挪到队尾后不再被取到，不会死循环。
     let mut budget = cache.usage.len();
@@ -1113,10 +1041,7 @@ pub fn backdrop_decode_allowed() -> bool {
 /// 生新解码——`arm_backdrop` 据此绕过背压阀门直接交换，连跳时阀门排水
 /// （1s/套，2026-11-04 决议）不再拖住已经就绪的下一首。
 pub fn backdrop_cache_contains(key: &ManagedImageKey, w: u32, h: u32) -> bool {
-    let cache_key = RenderCacheKey {
-        key: key.clone(),
-        thumb: pack_backdrop_thumb(w, h),
-    };
+    let cache_key = RenderCacheKey::backdrop(key, w, h);
     lock_backdrop_cache().cache.contains_key(&cache_key)
 }
 
@@ -1293,7 +1218,7 @@ impl ManagedImage {
 
     /// 缩到 72×72 方形（小列表/播放栏封面）。
     pub fn thumb(mut self) -> Self {
-        self.thumb_size = 72;
+        self.thumb_size = STORED_THUMB_PX;
         self
     }
 
@@ -1316,7 +1241,7 @@ impl ManagedImage {
     /// 保证 keyed-state 取回与 on_release 的缓存键和视图侧 `arm_backdrop`
     /// 插入的键完全一致。
     pub fn backdrop_cached_target(mut self, w: u32, h: u32) -> Self {
-        self.cache = ImageCacheMode::Backdrop(Some((w, h)));
+        self.cache = ImageCacheMode::Backdrop(w, h);
         self.thumb_size = pack_backdrop_thumb(w, h);
         self
     }
@@ -1673,6 +1598,35 @@ mod tests {
         }
     }
 
+    // 两个测试都修改进程共享的背景缓存，隔离并行测试中的收缩操作。
+    static BACKDROP_CACHE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn queued_backdrop_reuses_image_published_while_waiting() {
+        let _guard = BACKDROP_CACHE_TEST.lock().unwrap();
+        meliora_core::RUNTIME.block_on(async {
+            let (_dir, pool) = meliora_library::testing::create_test_pool("backdrop-wait").await;
+            let permit = BACKDROP_PIPELINE_GATE.acquire().await.unwrap();
+            let source = ManagedImageKey::Album(17);
+            let mode = ImageCacheMode::Backdrop(2, 2);
+            let mut waiting = std::pin::pin!(source.retrieve(pool.clone(), 0, mode));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(waiting.as_mut().poll(&mut cx).is_pending());
+
+            // 模拟前一条管线发布成图。空库里没有这张专辑，重读会得到 None。
+            let ready = test_image();
+            backdrop_cache_insert(key(17, pack_backdrop_thumb(2, 2)), ready.clone());
+            drop(permit);
+            let result = waiting.await.unwrap();
+            backdrop_cache_shrink(0, None);
+            pool.close().await;
+            assert!(Arc::ptr_eq(
+                &result.expect("reuse the published image"),
+                &ready
+            ));
+        });
+    }
+
     /// `RENDER_CACHE` 的替身：把缓存键映射到它服务的 Arc。这里持有克隆是在模拟真实缓存——
     /// 它的条目同样计入 `Arc::strong_count`。
     #[derive(Default)]
@@ -1989,6 +1943,7 @@ mod tests {
     /// （2026-12-06 定案：退出后 ~15MB 不回，重进还要重付整条管线）。
     #[test]
     fn backdrop_shrink_pins_the_displayed_entry_and_drops_the_prefetch() {
+        let _guard = BACKDROP_CACHE_TEST.lock().unwrap();
         let (w, h) = (1920u32, 1080u32);
         let thumb = pack_backdrop_thumb(w, h);
         let displayed = ManagedImageKey::Album(1);
