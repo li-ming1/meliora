@@ -1,11 +1,11 @@
 //! 文件浏览的单行：行高固定（`ROW_HEIGHT` = 32）、选中态由 `FileBrowser` 拥有（行只读不写），
-//! 批量操作（入队/加入歌单等，`BatchAction`）只在行右键菜单里出现。
+//! 右键菜单只分派操作，批量入队与文件夹播放共用文件浏览器的后台任务。
 //!
 //! 行本身也实现 `HasLikedState`（与表格行一致），点赞图标不另开一套状态。`path_hash` 只用来
 //! 做元素 id / 缓存键，不参与相等判定。
 use std::{
     hash::{Hash, Hasher},
-    path::{Path, PathBuf},
+    path::Path,
     rc::Rc,
     sync::Arc,
 };
@@ -17,7 +17,7 @@ use smallvec::SmallVec;
 
 use crate::ui::design::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::ui::{
-    availability::{BATCH_ACTION_TICKET, available_paths, is_track_path_available},
+    availability::is_track_path_available,
     components::{
         context::context,
         icons::{
@@ -31,11 +31,11 @@ use crate::ui::{
     library::{
         add_to_playlist::open_add_to_playlist,
         context_menus::track::TrackContextMenu,
-        context_menus::{
-            TrackContextMenuContext, navigate_to_track_album_and_reveal, play_items_next,
-            play_items_now, queue_items,
+        context_menus::{TrackContextMenuContext, navigate_to_track_album_and_reveal},
+        files_view::{
+            AudioEntries, BatchAction, FileBrowser, FlatRow, file_context_menu::FileContextMenu,
+            queue_batch_items,
         },
-        files_view::{FileBrowser, FlatRow, TrackRef, file_context_menu::FileContextMenu},
     },
     library_access::LibraryAccess,
     models::{
@@ -46,7 +46,6 @@ use crate::ui::{
     util::two_column_enabled,
 };
 use meliora_library::types::Track;
-use meliora_playback::queue::QueueItemData;
 
 pub const ROW_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 14.0;
@@ -127,7 +126,7 @@ impl FileRowItem {
     }
 
     fn render_batch_menu(
-        audio_items: &Rc<Vec<(Arc<Path>, Option<TrackRef>)>>,
+        audio_items: &AudioEntries,
         track_ids: &Rc<Vec<i64>>,
         cx: &mut App,
     ) -> AnyElement {
@@ -142,7 +141,7 @@ impl FileRowItem {
         let any_liked = !liked_ids.is_empty();
         let count = audio_items.len();
 
-        let audio_items = Rc::clone(audio_items);
+        let audio_items = Arc::clone(audio_items);
 
         menu()
             .item(menu_item(
@@ -223,55 +222,6 @@ impl FileRowItem {
             })
             .into_any_element()
     }
-}
-
-enum BatchAction {
-    PlayNow,
-    PlayNext,
-    Enqueue,
-}
-
-/// 整个选区的可用性在一次 blocking-task 批次里解析：同步循环过去要在 UI 线程上
-/// 每个选中行 stat 一个文件，而失活网络挂载上单次 `Path::exists` 就能花掉几毫秒。
-/// 可用子集随后照旧排队，只是晚一个任务跳转。
-fn queue_batch_items(
-    items: Rc<Vec<(Arc<Path>, Option<TrackRef>)>>,
-    action: BatchAction,
-    cx: &mut App,
-) {
-    let ticket = BATCH_ACTION_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    cx.spawn(async move |cx| {
-        let paths: Vec<PathBuf> = items.iter().map(|(path, _)| path.to_path_buf()).collect();
-        let available = meliora_core::RUNTIME
-            .spawn_blocking(move || available_paths(paths))
-            .await
-            .unwrap_or_default();
-        // 更新的点击已取代这一次（后点击优先，见 BATCH_ACTION_TICKET）
-        if ticket != BATCH_ACTION_TICKET.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
-        }
-
-        cx.update(|cx| {
-            let data = items
-                .iter()
-                .filter(|(path, _)| available.contains(path.as_ref()))
-                .map(|(path, track)| {
-                    QueueItemData::new(
-                        path.to_path_buf(),
-                        track.as_ref().map(|track| track.id),
-                        track.as_ref().and_then(|track| track.album_id),
-                    )
-                })
-                .collect::<Vec<_>>();
-
-            match action {
-                BatchAction::PlayNow => play_items_now(cx, data),
-                BatchAction::PlayNext => play_items_next(cx, data),
-                BatchAction::Enqueue => queue_items(cx, data),
-            }
-        });
-    })
-    .detach();
 }
 
 impl HasLikedState for FileRowItem {

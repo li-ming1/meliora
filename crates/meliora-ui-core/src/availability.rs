@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU64;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -37,25 +36,6 @@ pub fn is_online_path(path: &Path) -> bool {
 pub fn is_track_available(track: &Track) -> bool {
     is_track_path_available(&track.location)
 }
-
-/// `paths` 中哪些可用（与 [`is_track_path_available`] 同一枚探针），每路径一次
-/// stat。写成纯函数，好让调用方把整个选区的 stat 合并进一次阻塞任务——
-/// `Path::exists` 是系统调用，必须留在 UI 线程之外。
-///
-/// 这里**刻意不用** `PathExistence` 的目录枚举探针：调用方是用户点击的少量路径
-/// （几个到几十个），枚举整个父目录可能列出上千条目，比直接 stat 这几个路径更贵。
-/// 目录枚举只在"整库快照"那种成千上万条路径、且同目录大量文件共享一次枚举时才划算。
-pub fn available_paths(paths: Vec<PathBuf>) -> FxHashSet<PathBuf> {
-    paths
-        .into_iter()
-        .filter(|path| is_track_path_available(path))
-        .collect()
-}
-
-/// 用一个单调 ticket 给文件视图的批量动作串行化：把它们的可用性 stat 挪出 UI
-/// 线程之后完成顺序就不确定了，所以每次点击取一张 ticket，异步应用发现自己
-/// 后面有更新的点击时就自我丢弃——同步时代的「最后一次点击为准」顺序就此恢复。
-pub static BATCH_ACTION_TICKET: AtomicU64 = AtomicU64::new(0);
 
 /// 路径 → 「它还存在吗」的探针，按父目录缓存一次枚举。
 /// 同一批可用性集合都从同一批曲目路径分组而来，同一父目录的条目共享

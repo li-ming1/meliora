@@ -24,16 +24,23 @@ fn entry_sort_group(entry: &RawEntry) -> u8 {
     }
 }
 
-pub(super) fn queue_items_from_entries(
-    entries: &[(PathBuf, Option<TrackRef>)],
+fn queue_item(path: PathBuf, track: Option<&TrackRef>) -> QueueItemData {
+    QueueItemData::new(
+        path,
+        track.map(|track| track.id),
+        track.and_then(|track| track.album_id),
+    )
+}
+
+/// 在同一个阻塞任务中检查可用性并构造队列。只为可用项复制一次路径，保持选区顺序。
+pub(super) fn available_queue_items(
+    entries: &[(Arc<Path>, Option<TrackRef>)],
 ) -> Vec<QueueItemData> {
     let mut items = Vec::with_capacity(entries.len());
     for (path, track) in entries {
-        items.push(QueueItemData::new(
-            path.clone(),
-            track.as_ref().map(|track| track.id),
-            track.as_ref().and_then(|track| track.album_id),
-        ));
+        if crate::ui::availability::is_track_path_available(path) {
+            items.push(queue_item(path.to_path_buf(), track.as_ref()));
+        }
     }
     items
 }
@@ -140,7 +147,7 @@ const RECURSIVE_COLLECT_CAP: usize = 2000;
 pub(super) async fn collect_audio_recursive(
     path: PathBuf,
     pool: sqlx::SqlitePool,
-) -> Vec<(PathBuf, Option<TrackRef>)> {
+) -> Vec<QueueItemData> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>, truncated: &mut bool) {
         if out.len() >= RECURSIVE_COLLECT_CAP {
             *truncated = true;
@@ -206,7 +213,41 @@ pub(super) async fn collect_audio_recursive(
         .zip(locs)
         .map(|(p, loc)| {
             let track = track_map.remove(loc.as_str());
-            (p, track)
+            queue_item(p, track.as_ref())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_keeps_available_order_duplicates_and_library_ids() {
+        let dir = meliora_test_support::TestDir::new("files-batch");
+        let local = dir.join("local.flac");
+        let loose = dir.join("loose.wav");
+        std::fs::write(&local, []).unwrap();
+        std::fs::write(&loose, []).unwrap();
+        let track = TrackRef {
+            id: 8,
+            album_id: Some(4),
+            liked: None,
+        };
+        let entries = [
+            (Arc::from(local.as_path()), Some(track.clone())),
+            (Arc::from(dir.join("missing.wav")), None),
+            (Arc::from(loose.as_path()), None),
+            (Arc::from(local.as_path()), Some(track)),
+        ];
+        let items = available_queue_items(&entries);
+        assert_eq!(
+            items.iter().map(|item| item.get_path()).collect::<Vec<_>>(),
+            [&local, &loose, &local]
+        );
+        assert_eq!(items[0].get_db_id(), Some(8));
+        assert_eq!(items[0].get_db_album_id(), Some(4));
+        assert_eq!(items[1].get_db_id(), None);
+        assert_ne!(items[0].uid(), items[2].uid());
+    }
 }

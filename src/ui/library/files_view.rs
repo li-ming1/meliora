@@ -16,7 +16,10 @@ use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use gpui::*;
@@ -25,16 +28,67 @@ use smallvec::SmallVec;
 
 use meliora_library::Pool;
 
-use crate::ui::availability::{BATCH_ACTION_TICKET, available_paths};
-use meliora_playback::interface::PlaybackInterface;
+use super::context_menus::{play_items_next, play_items_now, queue_items};
+use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData};
 use meliora_settings::SettingsGlobal;
 
-use loader::{collect_audio_recursive, load_dir_entries, queue_items_from_entries};
+use loader::{available_queue_items, collect_audio_recursive, load_dir_entries};
 use model::{FlatRow, RawEntry, TrackRef};
 use tree::{ChildState, FileNode, FileTree, collect_expanded_paths};
 
-/// 一次右键菜单的选区快照。只有菜单和它的播放、入队、收藏动作持有这些数据。
-type BatchItems = (Rc<Vec<(Arc<Path>, Option<TrackRef>)>>, Rc<Vec<i64>>);
+/// 双击与多选菜单共用路径快照，后台检查直接借用其中的路径。
+type AudioEntries = Arc<Vec<(Arc<Path>, Option<TrackRef>)>>;
+type BatchItems = (AudioEntries, Rc<Vec<i64>>);
+
+enum BatchAction {
+    PlayNow,
+    PlayNext,
+    Enqueue,
+    Replace,
+    ReplaceFrom(PathBuf),
+}
+
+/// 双击、选区和递归入队共用最后一次点击优先的约定，跨页面切换也要生效。
+fn apply_batch(
+    task: tokio::task::JoinHandle<Vec<QueueItemData>>,
+    action: BatchAction,
+    cx: &mut App,
+) {
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    let ticket = LATEST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+    cx.spawn(async move |cx| {
+        let items = match task.await {
+            Ok(items) => items,
+            Err(error) => {
+                tracing::warn!(%error, "file queue preparation failed");
+                return;
+            }
+        };
+        if ticket != LATEST.load(Ordering::Relaxed) || items.is_empty() {
+            return;
+        }
+        cx.update(|cx| match action {
+            BatchAction::PlayNow => play_items_now(cx, items),
+            BatchAction::PlayNext => play_items_next(cx, items),
+            BatchAction::Enqueue => queue_items(cx, items),
+            BatchAction::Replace => cx.global::<PlaybackInterface>().replace_queue(items),
+            BatchAction::ReplaceFrom(path) => {
+                let playback = cx.global::<PlaybackInterface>();
+                if let Some(idx) = items.iter().position(|item| item.get_path() == &path) {
+                    playback.replace_queue_with_index(items, idx);
+                } else {
+                    playback.replace_queue(items);
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+fn queue_batch_items(entries: AudioEntries, action: BatchAction, cx: &mut App) {
+    let task = meliora_core::RUNTIME.spawn_blocking(move || available_queue_items(&entries));
+    apply_batch(task, action, cx);
+}
 
 /// 设置里当前配置的扫描根路径。
 fn configured_root_paths(cx: &App) -> Vec<PathBuf> {
@@ -222,7 +276,7 @@ impl FileBrowser {
             }
         }
 
-        (!audio_items.is_empty()).then(|| (Rc::new(audio_items), Rc::new(track_ids)))
+        (!audio_items.is_empty()).then(|| (Arc::new(audio_items), Rc::new(track_ids)))
     }
 
     fn play_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -238,91 +292,28 @@ impl FileBrowser {
             return;
         };
 
-        let audio_entries: SmallVec<[(PathBuf, Option<TrackRef>); 16]> = entries
+        let audio_entries: Vec<_> = entries
             .iter()
-            .filter(|entry| entry.entry.is_audio)
-            .map(|entry| (entry.entry.path.to_path_buf(), entry.entry.track.clone()))
+            .filter(|node| node.entry.is_audio)
+            .map(|node| (node.entry.path.clone(), node.entry.track.clone()))
             .collect();
-
-        if audio_entries.is_empty() {
-            return;
+        if !audio_entries.is_empty() {
+            queue_batch_items(Arc::new(audio_entries), BatchAction::ReplaceFrom(path), cx);
         }
-
-        // 逐项可用性 stat 改在阻塞池上跑（见 available_paths），而不是在 UI 线程上
-        // 每个同级项 stat 一次；队列交换随后照旧发生，只是晚一个任务跳转。
-        let paths: Vec<PathBuf> = audio_entries
-            .iter()
-            .map(|(entry_path, _)| entry_path.clone())
-            .collect();
-        let ticket = BATCH_ACTION_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        cx.spawn(async move |_this, cx| {
-            let available = meliora_core::RUNTIME
-                .spawn_blocking(move || available_paths(paths))
-                .await
-                .unwrap_or_default();
-            // 更新的点击已取代这一次（后点击优先，见 BATCH_ACTION_TICKET）
-            if ticket != BATCH_ACTION_TICKET.load(std::sync::atomic::Ordering::Relaxed) {
-                return;
-            }
-
-            cx.update(|cx| {
-                let audio_entries: Vec<(PathBuf, Option<TrackRef>)> = audio_entries
-                    .into_iter()
-                    .filter(|(entry_path, _)| available.contains(entry_path.as_path()))
-                    .collect();
-
-                if audio_entries.is_empty() {
-                    return;
-                }
-
-                let items = queue_items_from_entries(&audio_entries);
-
-                let playback = cx.global::<PlaybackInterface>();
-                if let Some(idx) = audio_entries.iter().position(|(p, _)| *p == path) {
-                    playback.replace_queue_with_index(items, idx);
-                } else {
-                    playback.replace_queue(items);
-                }
-            });
-        })
-        .detach();
     }
 
     fn play_folder_recursive(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        Self::collect_folder_then(path, true, cx);
+        Self::collect_folder_then(path, BatchAction::Replace, cx);
     }
 
     fn queue_folder_recursive(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        Self::collect_folder_then(path, false, cx);
+        Self::collect_folder_then(path, BatchAction::Enqueue, cx);
     }
 
-    fn collect_folder_then(path: PathBuf, replace: bool, cx: &mut Context<Self>) {
+    fn collect_folder_then(path: PathBuf, action: BatchAction, cx: &mut Context<Self>) {
         let pool = cx.global::<Pool>().0.clone();
-        let ticket = BATCH_ACTION_TICKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        cx.spawn(async move |_this, cx| {
-            let collected = meliora_core::RUNTIME
-                .spawn(collect_audio_recursive(path, pool))
-                .await
-                .unwrap_or_default();
-            // 与 `play_folder` 同一纪律：更新的文件夹点击已取代这一次，
-            // 慢速递归的最后完成者不得覆盖用户后点的队列。
-            if ticket != BATCH_ACTION_TICKET.load(std::sync::atomic::Ordering::Relaxed) {
-                return;
-            }
-            if collected.is_empty() {
-                return;
-            }
-            cx.update(|cx| {
-                let items = queue_items_from_entries(&collected);
-                let playback = cx.global::<PlaybackInterface>();
-                if replace {
-                    playback.replace_queue(items);
-                } else {
-                    playback.queue_list(items);
-                }
-            });
-        })
-        .detach();
+        let task = meliora_core::RUNTIME.spawn(collect_audio_recursive(path, pool));
+        apply_batch(task, action, cx);
     }
 
     fn collapse_all(&mut self, cx: &mut Context<Self>) {
