@@ -277,7 +277,7 @@
   },
   "APP_NAME": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:675",
+    "definedIn": "src/ui/controls/info_section.rs:676",
     "plural": false,
     "description": "Use the english name everywhere unless this is strictly disagreeable.\n                                "
   },
@@ -307,7 +307,7 @@
   },
   "CLEAR_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1453",
+    "definedIn": "src/ui/queue.rs:1440",
     "plural": false,
     "description": null
   },
@@ -445,7 +445,7 @@
   },
   "DESKTOP_LYRICS": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:748",
+    "definedIn": "src/ui/controls.rs:753",
     "plural": false,
     "description": null
   },
@@ -625,13 +625,13 @@
   },
   "GO_TO_ALBUM": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:880",
+    "definedIn": "src/ui/queue.rs:867",
     "plural": false,
     "description": null
   },
   "GO_TO_ARTIST": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:899",
+    "definedIn": "src/ui/queue.rs:886",
     "plural": false,
     "description": null
   },
@@ -661,7 +661,7 @@
   },
   "IMMERSIVE_ENTER": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:756",
+    "definedIn": "src/ui/controls.rs:761",
     "plural": false,
     "description": null
   },
@@ -1253,6 +1253,18 @@
     "plural": false,
     "description": null
   },
+  "LIBRARY_NO_ALBUMS": {
+    "context": "table_shell.rs",
+    "definedIn": "src/ui/library/table_shell.rs:193",
+    "plural": false,
+    "description": null
+  },
+  "LIBRARY_NO_ARTISTS": {
+    "context": "table_shell.rs",
+    "definedIn": "src/ui/library/table_shell.rs:196",
+    "plural": false,
+    "description": null
+  },
   "LIBRARY_SHUFFLE_ALL": {
     "context": "library.rs",
     "definedIn": "src/ui/settings/library.rs:214",
@@ -1262,6 +1274,12 @@
   "LIBRARY_SHUFFLE_ALL_SUBTEXT": {
     "context": "library.rs",
     "definedIn": "src/ui/settings/library.rs:216",
+    "plural": false,
+    "description": null
+  },
+  "LIBRARY_VIEW_TRACKS": {
+    "context": "table_shell.rs",
+    "definedIn": "src/ui/library/table_shell.rs:212",
     "plural": false,
     "description": null
   },
@@ -1297,7 +1315,7 @@
   },
   "MUTE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:651",
+    "definedIn": "src/ui/controls.rs:656",
     "plural": false,
     "description": null
   },
@@ -1309,7 +1327,7 @@
   },
   "NEXT_TRACK": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:341",
+    "definedIn": "src/ui/controls.rs:336",
     "plural": false,
     "description": null
   },
@@ -1357,13 +1375,13 @@
   },
   "PAUSE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:301",
+    "definedIn": "src/ui/controls.rs:296",
     "plural": false,
     "description": null
   },
   "PLAY": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:309",
+    "definedIn": "src/ui/controls.rs:304",
     "plural": false,
     "description": null
   },
@@ -1561,25 +1579,25 @@
   },
   "PREVIOUS_TRACK": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:268",
+    "definedIn": "src/ui/controls.rs:263",
     "plural": false,
     "description": null
   },
   "QUEUE_REMOVE_CANCELLED_STALE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:997",
+    "definedIn": "src/ui/queue.rs:984",
     "plural": false,
     "description": null
   },
   "QUEUE_SUMMARY_TRACKS": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1374",
+    "definedIn": "src/ui/queue.rs:1361",
     "plural": true,
     "description": null
   },
   "QUEUE_TITLE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1438",
+    "definedIn": "src/ui/queue.rs:1425",
     "plural": false,
     "description": null
   },
@@ -1615,13 +1633,13 @@
   },
   "REMOVE_FROM_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:954",
+    "definedIn": "src/ui/queue.rs:941",
     "plural": false,
     "description": null
   },
   "REMOVE_N_FROM_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:823",
+    "definedIn": "src/ui/queue.rs:810",
     "plural": true,
     "description": null
   },
@@ -1639,19 +1657,19 @@
   },
   "REPEAT": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:420",
+    "definedIn": "src/ui/controls.rs:415",
     "plural": false,
     "description": null
   },
   "REPEAT_OFF": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:410",
+    "definedIn": "src/ui/controls.rs:405",
     "plural": false,
     "description": null
   },
   "REPEAT_ONE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:429",
+    "definedIn": "src/ui/controls.rs:424",
     "plural": false,
     "description": null
   },
@@ -1969,7 +1987,7 @@
   },
   "SHUFFLE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:256",
+    "definedIn": "src/ui/controls.rs:251",
     "plural": false,
     "description": null
   },
@@ -2191,19 +2209,19 @@
   },
   "STOP_AFTER_CURRENT_TOOLTIP": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:322",
+    "definedIn": "src/ui/controls.rs:317",
     "plural": false,
     "description": null
   },
   "STOP_REPEATING": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:388",
+    "definedIn": "src/ui/controls.rs:383",
     "plural": false,
     "description": null
   },
   "STOP_SHUFFLING": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:255",
+    "definedIn": "src/ui/controls.rs:250",
     "plural": false,
     "description": null
   },
@@ -2353,13 +2371,13 @@
   },
   "UNKNOWN_ARTIST": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:737",
+    "definedIn": "src/ui/controls/info_section.rs:738",
     "plural": false,
     "description": null
   },
   "UNKNOWN_TRACK": {
     "context": "info_section.rs",
-    "definedIn": "src/ui/controls/info_section.rs:704",
+    "definedIn": "src/ui/controls/info_section.rs:705",
     "plural": false,
     "description": null
   },
@@ -2377,7 +2395,7 @@
   },
   "UNMUTE": {
     "context": "controls.rs",
-    "definedIn": "src/ui/controls.rs:648",
+    "definedIn": "src/ui/controls.rs:653",
     "plural": false,
     "description": null
   },

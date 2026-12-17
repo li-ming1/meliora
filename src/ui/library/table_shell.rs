@@ -5,7 +5,7 @@ use meliora_settings::SettingsGlobal;
 use crate::ui::{
     components::{
         button::{ButtonIntent, button},
-        icons::{FOLDER_SEARCH, SETTINGS, icon},
+        icons::{DISC, FOLDER_SEARCH, MUSIC, SETTINGS, USERS, icon},
         table::{
             OnSelectHandler, Table, TableEvent,
             table_data::{Column, TableData, capped_table_width},
@@ -14,12 +14,36 @@ use crate::ui::{
     design::{ICON_MD, ICON_XL, SPACE_LG, SPACE_XL},
     library::{table_view_header::TableViewHeader, view_header::view_header},
     models::Models,
+    navigation::ViewSwitchMessage,
     settings::{SettingsSectionKind, open_settings_window_with_section},
     theme::Theme,
 };
 
 /// 首次使用时从空白库页直接进入现有的扫描目录设置。查询中或目录暂时离线时保留原视图。
 pub(super) fn library_setup(title: impl Into<SharedString>, cx: &App) -> AnyElement {
+    empty_library_page(
+        title,
+        FOLDER_SEARCH,
+        tr!("SCANNING_NO_FOLDERS"),
+        button()
+            .intent(ButtonIntent::Primary)
+            .child(icon(SETTINGS).size(ICON_MD))
+            .child(tr!("SETTINGS"))
+            .id("open-library-settings")
+            .on_click(|_, _, cx| {
+                open_settings_window_with_section(cx, SettingsSectionKind::Library);
+            }),
+        cx,
+    )
+}
+
+fn empty_library_page(
+    title: impl Into<SharedString>,
+    symbol: &'static str,
+    message: impl IntoElement,
+    action: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.global::<Theme>();
     div()
         .size_full()
@@ -45,27 +69,10 @@ pub(super) fn library_setup(title: impl Into<SharedString>, cx: &App) -> AnyElem
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            icon(FOLDER_SEARCH)
-                                .size(ICON_XL)
-                                .text_color(theme.text_secondary),
-                        ),
+                        .child(icon(symbol).size(ICON_XL).text_color(theme.text_secondary)),
                 )
-                .child(
-                    div()
-                        .text_color(theme.text)
-                        .child(tr!("SCANNING_NO_FOLDERS")),
-                )
-                .child(
-                    button()
-                        .intent(ButtonIntent::Primary)
-                        .child(icon(SETTINGS).size(ICON_MD))
-                        .child(tr!("SETTINGS"))
-                        .id("open-library-settings")
-                        .on_click(|_, _, cx| {
-                            open_settings_window_with_section(cx, SettingsSectionKind::Library);
-                        }),
-                ),
+                .child(div().text_color(theme.text).child(message))
+                .child(action),
         )
         .into_any_element()
 }
@@ -109,6 +116,9 @@ where
 
             Self::observe_refresh(cx, table.clone());
             cx.observe(&table, |_, _, cx| cx.notify()).detach();
+            // 初次扫描时空表和曲目可用性快照可能以任意顺序到达。
+            let tracks = cx.global::<Models>().available_tracks.clone();
+            cx.observe(&tracks, |_, _, cx| cx.notify()).detach();
             let settings = cx.global::<SettingsGlobal>().model.clone();
             cx.observe(&settings, |_, _, cx| cx.notify()).detach();
 
@@ -160,6 +170,54 @@ where
         }
     }
 
+    fn empty_page(&self, cx: &App) -> Option<AnyElement> {
+        if !self.table.read(cx).get_items()?.is_empty() {
+            return None;
+        }
+        if cx
+            .global::<SettingsGlobal>()
+            .model
+            .read(cx)
+            .scanning
+            .paths
+            .is_empty()
+        {
+            return Some(library_setup(T::get_table_name(), cx));
+        }
+
+        let models = cx.global::<Models>();
+        if models.available_tracks.read(cx).as_ref()?.is_empty() {
+            return None;
+        }
+        let (symbol, message) = match T::get_table_key() {
+            "albums" => (DISC, tr!("LIBRARY_NO_ALBUMS", "No album information found")),
+            "artists" => (
+                USERS,
+                tr!("LIBRARY_NO_ARTISTS", "No artist information found"),
+            ),
+            _ => return None,
+        };
+        let navigation = models.switcher_model.clone();
+        Some(empty_library_page(
+            T::get_table_name(),
+            symbol,
+            message,
+            button()
+                .intent(ButtonIntent::Primary)
+                .child(
+                    icon(MUSIC)
+                        .size(ICON_MD)
+                        .text_color(cx.global::<Theme>().button_primary_text),
+                )
+                .child(tr!("LIBRARY_VIEW_TRACKS", "View tracks"))
+                .id("view-library-tracks")
+                .on_click(move |_, _, cx| {
+                    navigation.update(cx, |_, cx| cx.emit(ViewSwitchMessage::Tracks));
+                }),
+            cx,
+        ))
+    }
+
     pub fn get_scroll_offset(&self, cx: &App) -> f32 {
         self.table.read(cx).get_scroll_offset(cx)
     }
@@ -185,20 +243,8 @@ where
             .w_full()
             .h_full()
             .when(!full_width, capped_table_width);
-        if cx
-            .global::<SettingsGlobal>()
-            .model
-            .read(cx)
-            .scanning
-            .paths
-            .is_empty()
-            && self
-                .table
-                .read(cx)
-                .get_items()
-                .is_some_and(|items| items.is_empty())
-        {
-            return page.child(library_setup(T::get_table_name(), cx));
+        if let Some(empty_page) = self.empty_page(cx) {
+            return page.child(empty_page);
         }
         page.child(self.header.clone()).child(self.table.clone())
     }

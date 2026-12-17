@@ -8,7 +8,8 @@ use super::table_data::{
     Column, GridContext, MIN_COLUMN_WIDTH, OnSelectHandler, TABLE_IMAGE_COLUMN_WIDTH, TableData,
     TableDragData, apply_row_selection, with_drag_handlers, wrap_with_context_menu,
 };
-use crate::design::SPACE_MD;
+use crate::components::icons::{DISC, icon};
+use crate::design::{ICON_SM, SPACE_MD};
 use crate::theme::Theme;
 
 /// 每个行单元格的固定高度；与表头高度一致。也是外壳在缓存本行视图时传进来的外部高度
@@ -164,10 +165,20 @@ where
                     .child(
                         div()
                             .m_auto()
+                            .relative()
                             .w(px(22.0))
                             .h(px(22.0))
                             .rounded(px(theme.radius_sm))
                             .bg(theme.album_art_background)
+                            // 扫描器写入不透明 RGB 缩略图，缺图时资产层返回透明占位图。
+                            .child(
+                                icon(DISC)
+                                    .absolute()
+                                    .top(px(4.0))
+                                    .left(px(4.0))
+                                    .size(ICON_SM)
+                                    .text_color(theme.text_secondary),
+                            )
                             .when_some(self.image_path.clone(), |div, image| {
                                 div.child(
                                     img(image)

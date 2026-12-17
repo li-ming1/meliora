@@ -630,27 +630,14 @@ impl Render for QueueItem {
                                 .child(
                                     div()
                                         .id("album-art")
-                                        .relative()
                                         .rounded(px(theme.radius_sm))
                                         .bg(theme.album_art_background)
                                         .shadow_sm()
                                         .size_full()
-                                        .child(
-                                            div()
-                                                .absolute()
-                                                .inset_0()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .child(
-                                                    icon(DISC)
-                                                        .size(px(18.0))
-                                                        .text_color(theme.text_secondary),
-                                                ),
-                                        )
                                         .when_some(image_key, |div, key| {
                                             div.child(
                                                 managed_image(("queue-art", idx), key)
+                                                    .disc_placeholder(!is_current)
                                                     .size_full()
                                                     .object_fit(ObjectFit::Fill)
                                                     .rounded(px(theme.radius_sm))

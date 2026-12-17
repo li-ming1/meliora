@@ -222,12 +222,8 @@ impl Render for PlaybackSection {
         };
 
         div()
-            .mr(auto())
-            .ml(auto())
-            .mt(px(5.0))
             .flex()
-            .w_full()
-            .absolute()
+            .flex_shrink_0()
             .child(
                 div()
                     .rounded(px(theme.radius_sm))
@@ -235,7 +231,6 @@ impl Render for PlaybackSection {
                     .h(px(25.0))
                     .mt(px(3.0))
                     .mr(px(6.0))
-                    .ml_auto()
                     .border_color(theme.playback_button_border)
                     .flex()
                     .items_center()
@@ -346,7 +341,7 @@ impl Render for PlaybackSection {
                     ),
             )
             .child(
-                div().mr_auto().child(
+                div().child(
                     context("repeat-context")
                         .with(
                             div()
@@ -485,7 +480,7 @@ impl Scrubber {
 }
 
 impl Render for Scrubber {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _render = crate::tally_render(crate::RenderedView::Scrubber);
         let theme = cx.global::<Theme>();
         let position_ms = *self.position.read(cx);
@@ -510,7 +505,18 @@ impl Render for Scrubber {
             },
         );
 
-        let window_width = window.viewport_size().width;
+        // 两侧等分按钮组以外的实际宽度。总时长放不下时整项换到裁切区，
+        // 拖动侧栏或播放栏分隔线也不会把时间文字压到按钮上。
+        let time_slot = || {
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_wrap()
+                .h(px(20.0))
+                .line_height(px(20.0))
+                .overflow_hidden()
+        };
 
         div()
             .pl(SPACE_LG)
@@ -525,39 +531,38 @@ impl Render for Scrubber {
                 div()
                     .w_full()
                     .flex()
-                    .relative()
                     .items_end()
                     .mt(px(6.0))
                     .mb(px(6.0))
                     .child(
-                        div()
-                            .mr(SPACE_SM)
-                            .line_height(rems(1.0))
-                            .text_color(theme.text)
-                            .child(position_text),
+                        time_slot()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .mr(SPACE_SM)
+                                    .text_color(theme.text)
+                                    .child(position_text),
+                            )
+                            .when(duration_ms > 0, |left| {
+                                left.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .pl(SPACE_SM)
+                                        .mr(SPACE_SM)
+                                        .border_l(px(1.0))
+                                        .border_color(theme.border_color)
+                                        .text_color(theme.text_secondary)
+                                        .child(duration_text),
+                                )
+                            }),
                     )
-                    .when(duration_ms > 0 && window_width > px(900.0), |this| {
-                        this.child(
-                            div()
-                                .line_height(rems(1.0))
-                                .pl(SPACE_SM)
-                                .border_l(px(1.0))
-                                .border_color(theme.border_color)
-                                .text_color(theme.text_secondary)
-                                .child(duration_text),
-                        )
-                    })
                     .child(self.playback_section.clone())
-                    .child(div().h(px(30.0)))
-                    .when(duration_ms > 0, |row| {
-                        row.child(
-                            div()
-                                .ml(auto())
-                                .line_height(rems(1.0))
-                                .text_color(theme.text_secondary)
-                                .child(remaining_text),
-                        )
-                    }),
+                    .child(
+                        time_slot()
+                            .justify_end()
+                            .text_color(theme.text_secondary)
+                            .when(duration_ms > 0, |right| right.child(remaining_text)),
+                    ),
             )
             .child(
                 slider()

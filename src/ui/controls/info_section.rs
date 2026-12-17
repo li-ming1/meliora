@@ -652,6 +652,7 @@ impl Render for InfoSection {
                                 })
                                 .child(
                                     managed_image(("album-art-thumb", image_element_key), key)
+                                        .disc_placeholder(true)
                                         .w(px(36.0))
                                         .h(px(36.0))
                                         .object_fit(ObjectFit::Fill)

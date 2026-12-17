@@ -15,14 +15,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(feature = "online_sources")]
-use gpui::SharedString;
 use gpui::{
     App, Bounds, Corners, Element, ElementId, GlobalElementId, ImageId, InspectorElementId,
-    IntoElement, LayoutId, ObjectFit, Pixels, Refineable, RenderImage, Style, StyleRefinement,
-    Styled, Window,
+    IntoElement, LayoutId, ObjectFit, Pixels, Refineable, RenderImage, SharedString, Style,
+    StyleRefinement, Styled, Window,
 };
 use image::{Frame, Pixel};
+use palette::IntoColor;
 use rustc_hash::FxHashMap;
 use smallvec::smallvec;
 use sqlx::SqlitePool;
@@ -1186,6 +1185,7 @@ pub struct ManagedImage {
     id: ElementId,
     style: StyleRefinement,
     object_fit: ObjectFit,
+    disc_placeholder: bool,
     /// 方形缩略图上限（像素）；`0` 表示源保持全尺寸。解码代价低，因此网格/列表封面绝不会
     /// 只为了画一个小瓦片而持有全分辨率 RGBA 缓冲（此前：GB 级工作集）。
     thumb_size: u32,
@@ -1206,6 +1206,12 @@ impl ManagedImage {
     /// 缩到 72×72 方形（小列表/播放栏封面）。
     pub fn thumb(mut self) -> Self {
         self.thumb_size = STORED_THUMB_PX;
+        self
+    }
+
+    /// 播放栏和队列的小封面缺图时显示唱片。当前队列行已有播放标记。
+    pub fn disc_placeholder(mut self, enabled: bool) -> Self {
+        self.disc_placeholder = enabled;
         self
     }
 
@@ -1364,7 +1370,7 @@ impl Element for ManagedImage {
         request_layout: &mut Self::RequestLayoutState,
         _: &mut Self::PrepaintState,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) {
         let image = match request_layout {
             ImageReady::Available(image) => Some(image.clone()),
@@ -1382,6 +1388,19 @@ impl Element for ManagedImage {
             if let Err(e) = window.paint_image(bounds, new_bounds, corner_radii, image, 0, false) {
                 error!("Failed to paint image: {:?}", e);
             }
+        } else if self.disc_placeholder {
+            // 互斥绘制，避免真实封面的透明像素露出占位图。
+            let color = cx.global::<crate::theme::Theme>().text_secondary;
+            if let Err(e) = window.paint_svg(
+                bounds.inset(bounds.size.width * 0.25),
+                SharedString::new_static(super::icons::DISC),
+                None,
+                Default::default(),
+                color.into_color(),
+                cx,
+            ) {
+                error!("Failed to paint cover placeholder: {e}");
+            }
         }
     }
 }
@@ -1392,6 +1411,7 @@ pub fn managed_image(id: impl Into<ElementId>, key: ManagedImageKey) -> ManagedI
         id: id.into(),
         style: StyleRefinement::default(),
         object_fit: ObjectFit::Cover,
+        disc_placeholder: false,
         thumb_size: 0,
         cache: ImageCacheMode::RenderCache,
     }
