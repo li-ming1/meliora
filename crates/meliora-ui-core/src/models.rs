@@ -693,17 +693,10 @@ impl AvailabilityPassState {
         }
     }
 
-    /// 结束当前趟并释放执行权。尾沿请求由下一趟重新申请。
+    /// 有尾沿请求就直接交给同一个任务补跑，直到没有积压才释放执行权。
     fn finish(&mut self) -> bool {
-        let rerun = self.pending;
-        self.running = false;
-        self.pending = false;
-        rerun
-    }
-
-    fn cancel(&mut self) {
-        self.running = false;
-        self.pending = false;
+        self.running = std::mem::take(&mut self.pending);
+        self.running
     }
 }
 
@@ -712,80 +705,70 @@ static AVAILABILITY_PASS_STATE: Mutex<AvailabilityPassState> = Mutex::new(Availa
     pending: false,
 });
 
-fn request_availability_pass() -> bool {
-    AVAILABILITY_PASS_STATE.lock_recovered().request()
-}
-
-fn finish_availability_pass() -> bool {
-    AVAILABILITY_PASS_STATE.lock_recovered().finish()
-}
-
-fn cancel_availability_pass() {
-    AVAILABILITY_PASS_STATE.lock_recovered().cancel();
-}
-
 pub fn availability_pass_in_flight() -> bool {
     AVAILABILITY_PASS_STATE.lock_recovered().running
 }
 
 /// 在途状态的守卫：async 任务被取消时同样会清掉运行和尾沿状态。
-struct AvailabilityPassGuard {
+struct AvailabilityPassGuard<'a> {
+    state: &'a Mutex<AvailabilityPassState>,
     finished: bool,
 }
 
-impl AvailabilityPassGuard {
-    fn new() -> Self {
-        Self { finished: false }
+impl<'a> AvailabilityPassGuard<'a> {
+    fn request(state: &'a Mutex<AvailabilityPassState>) -> Option<Self> {
+        if !state.lock_recovered().request() {
+            return None;
+        }
+        Some(Self {
+            state,
+            finished: false,
+        })
     }
 
-    fn finish(&mut self) -> bool {
-        self.finished = true;
-        finish_availability_pass()
+    fn finish_or_continue(&mut self) -> bool {
+        let rerun = self.state.lock_recovered().finish();
+        self.finished = !rerun;
+        rerun
     }
 }
 
-impl Drop for AvailabilityPassGuard {
+impl Drop for AvailabilityPassGuard<'_> {
     fn drop(&mut self) {
         if !self.finished {
-            cancel_availability_pass();
+            *self.state.lock_recovered() = AvailabilityPassState::default();
         }
     }
 }
 
 /// 在异步运行时上（重）加载专辑、艺人与曲目三份可用性快照：一次全量
 /// `(location, id, album_id)` 曲目扫描加一次纯整数的 `(track_id, artist_id)`
-/// 署名扫描，随后一趟阻塞处理，对每个不同的曲目路径只 stat 一次就得出全部
+/// 署名扫描，随后在阻塞任务里批量检查路径，得出全部
 /// 三个集合。基础行（未按专辑过滤的行）是唯一完整的来源——
 /// `find_album_availability` 会把没有专辑的曲目滤掉，而那些行绝不能被置灰——
 /// 且署名关联在 Rust 里对着基础行完成，所以没有任何查询需要再搬运一次路径
 /// 字符串。只在启动与扫描完成时调用。与 `reload_liked_ids` 同样是全有或全无：
 /// 查询或任务失败时三份旧快照原地保留，绝不发布空集合。
 ///
-/// 单飞 + 尾沿合并：启动首跑（首帧后立即开始）与首次扫描完成事件（扫描 1 s
-/// 后起跑）在 100k 级库上会落进同一段十几秒的 stat pass。在途期间再来的请求
-/// 只记录一次尾沿补跑，当前趟结束后接手执行权，而不是并发第二趟抢占同一批
-/// 磁盘与连接池。
+/// 启动首跑与扫描完成可能重叠。在途期间的请求合并为一次补跑，共用同一个前台任务。
 pub fn reload_availability(cx: &mut App) {
-    if !request_availability_pass() {
+    // 守卫随闭包捕获：即使任务在首次 poll 之前就被丢弃，Drop 也会放下旗标。
+    let Some(mut guard) = AvailabilityPassGuard::request(&AVAILABILITY_PASS_STATE) else {
         info!("availability pass coalesced into the in-flight pass");
         return;
-    }
+    };
 
-    spawn_availability_pass(cx);
-}
-
-fn spawn_availability_pass(cx: &mut App) {
     let pool = cx.global::<Pool>().0.clone();
     let albums = cx.global::<Models>().available_albums.clone();
     let artists = cx.global::<Models>().available_artists.clone();
     let tracks = cx.global::<Models>().available_tracks.clone();
-    // 守卫随闭包捕获：即使任务在首次 poll 之前就被丢弃，Drop 也会放下旗标。
-    let mut guard = AvailabilityPassGuard::new();
     cx.spawn(async move |cx| {
-        run_availability_pass(cx, &pool, &albums, &artists, &tracks).await;
-        if guard.finish() {
+        loop {
+            run_availability_pass(cx, &pool, &albums, &artists, &tracks).await;
+            if !guard.finish_or_continue() {
+                break;
+            }
             info!("availability pass re-running for a request coalesced while in flight");
-            cx.update(reload_availability);
         }
     })
     .detach();
@@ -906,7 +889,7 @@ pub fn cached_album(cx: &mut App, album_id: i64) -> Option<Arc<Album>> {
 
 #[cfg(test)]
 mod tests {
-    use super::AvailabilityPassState;
+    use super::{AvailabilityPassGuard, AvailabilityPassState, Mutex};
 
     #[test]
     fn availability_pass_state_coalesces_tail_run_without_releasing_ownership() {
@@ -914,24 +897,38 @@ mod tests {
 
         assert!(state.request());
         assert!(!state.request());
+        assert!(!state.request());
         assert!(state.finish());
-        assert!(!state.running);
-        assert!(state.request());
+        assert!(state.running);
+        assert!(!state.pending);
+        assert!(!state.request());
+        assert!(state.finish());
         assert!(!state.finish());
         assert!(!state.running);
     }
 
     #[test]
-    fn availability_pass_state_cancellation_discards_pending_request() {
-        let mut state = AvailabilityPassState::default();
+    fn cancelling_an_unpolled_availability_pass_discards_the_pending_request() {
+        let state = Mutex::new(AvailabilityPassState::default());
+        let guard = AvailabilityPassGuard::request(&state).unwrap();
+        let task = async move { drop(guard) };
+        assert!(AvailabilityPassGuard::request(&state).is_none());
+        drop(task);
 
-        assert!(state.request());
-        assert!(!state.request());
-        state.cancel();
+        let mut next = AvailabilityPassGuard::request(&state).unwrap();
+        assert!(!next.finish_or_continue());
+    }
 
-        assert!(!state.running);
-        assert!(!state.pending);
-        assert!(state.request());
-        assert!(!state.finish());
+    #[test]
+    fn availability_pass_only_releases_its_own_run() {
+        let state = Mutex::new(AvailabilityPassState::default());
+        let mut first = AvailabilityPassGuard::request(&state).unwrap();
+        assert!(!first.finish_or_continue());
+        let mut second = AvailabilityPassGuard::request(&state).unwrap();
+        drop(first);
+        assert!(AvailabilityPassGuard::request(&state).is_none());
+        assert!(second.finish_or_continue());
+        drop(second);
+        assert!(AvailabilityPassGuard::request(&state).is_some());
     }
 }
