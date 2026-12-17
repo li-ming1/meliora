@@ -247,7 +247,7 @@ impl Render for LibrarySettings {
             .child(
                 section_header(tr!(
                     "SCANNING",
-                    "Scanning",
+                    "Scanning settings",
                     #description="This is the header of the \"Scanning\" category in the library \
                         settings - it does NOT indicate that scanning is currently in progress."
                 ))

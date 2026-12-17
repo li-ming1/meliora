@@ -306,7 +306,7 @@
   "RG_PREAMP_LABEL": "Pre-amp",
   "RG_TRACK": "Track",
   "SCAN": "Scan",
-  "SCANNING": "Scanning",
+  "SCANNING": "Scanning settings",
   "SCANNING_ADD_FOLDERS": "Add Folders",
   "SCANNING_MISSING_DIALOG_BODY": "One or more folders in your library are missing. What would you like to do with the items in those folders?",
   "SCANNING_MISSING_DIALOG_DELETE": "Delete items",

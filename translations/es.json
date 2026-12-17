@@ -138,7 +138,7 @@
   "RG_PREAMP_LABEL": "Preamp",
   "RG_TRACK": "Pista",
   "SCAN": "Escanea",
-  "SCANNING": "Escaneando",
+  "SCANNING": "Configuración del escaneo",
   "SCANNING_ADD_FOLDERS": "Añadir carpetas",
   "SCANNING_MISSING_DIALOG_BODY": "Una o mas de las carpetas en tu biblioteca no han sido encontradas. Qué te gustaría hacer con los archivos?",
   "SCANNING_MISSING_DIALOG_DELETE": "Eliminar elementos",

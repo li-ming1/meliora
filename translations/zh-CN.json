@@ -222,7 +222,7 @@
   "RG_PREAMP_LABEL": "前置增益",
   "RG_TRACK": "曲目",
   "SCAN": "扫描",
-  "SCANNING": "正在扫描",
+  "SCANNING": "扫描设置",
   "SCANNING_ADD_FOLDERS": "添加文件夹",
   "SCANNING_MISSING_DIALOG_BODY": "音乐库中有一个或多个文件夹缺失。你想如何处理这些文件夹中的项目？",
   "SCANNING_MISSING_DIALOG_DELETE": "删除项目",

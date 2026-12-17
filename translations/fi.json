@@ -147,7 +147,7 @@
   "RG_PREAMP_LABEL": "Esivahvistus",
   "RG_TRACK": "Kappale",
   "SCAN": "Skannaa",
-  "SCANNING": "Skannaus",
+  "SCANNING": "Skannausasetukset",
   "SCANNING_ADD_FOLDERS": "Lisää kansioita",
   "SCANNING_MISSING_DIALOG_BODY": "Yhtä tai useampaa kansiota kirjastostasi ei löydy. Mitä näiden kansioiden sisältämille kappaleille tehdään?",
   "SCANNING_MISSING_DIALOG_DELETE": "Poista",

@@ -144,7 +144,7 @@
   "RG_PREAMP_LABEL": "プリアンプ",
   "RG_TRACK": "曲",
   "SCAN": "スキャン",
-  "SCANNING": "スキャン",
+  "SCANNING": "スキャン設定",
   "SCANNING_ADD_FOLDERS": "フォルダーを追加",
   "SCANNING_MISSING_DIALOG_BODY": "ライブラリーの何数のフォルダーが無くなってしまいました。あのフォルダーの内容にどうしますか？",
   "SCANNING_MISSING_DIALOG_DELETE": "ライブラリーから削除",
