@@ -693,15 +693,12 @@ impl AvailabilityPassState {
         }
     }
 
-    /// 结束当前趟。若有尾沿请求，保留 running，把执行权交给下一趟。
+    /// 结束当前趟并释放执行权。尾沿请求由下一趟重新申请。
     fn finish(&mut self) -> bool {
-        if self.pending {
-            self.pending = false;
-            true
-        } else {
-            self.running = false;
-            false
-        }
+        let rerun = self.pending;
+        self.running = false;
+        self.pending = false;
+        rerun
     }
 
     fn cancel(&mut self) {
@@ -742,11 +739,8 @@ impl AvailabilityPassGuard {
     }
 
     fn finish(&mut self) -> bool {
-        let rerun = finish_availability_pass();
-        if !rerun {
-            self.finished = true;
-        }
-        rerun
+        self.finished = true;
+        finish_availability_pass()
     }
 }
 
@@ -791,8 +785,7 @@ fn spawn_availability_pass(cx: &mut App) {
         run_availability_pass(cx, &pool, &albums, &artists, &tracks).await;
         if guard.finish() {
             info!("availability pass re-running for a request coalesced while in flight");
-            cx.update(spawn_availability_pass);
-            guard.finished = true;
+            cx.update(reload_availability);
         }
     })
     .detach();
@@ -922,7 +915,8 @@ mod tests {
         assert!(state.request());
         assert!(!state.request());
         assert!(state.finish());
-        assert!(state.running);
+        assert!(!state.running);
+        assert!(state.request());
         assert!(!state.finish());
         assert!(!state.running);
     }

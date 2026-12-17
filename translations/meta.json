@@ -307,7 +307,7 @@
   },
   "CLEAR_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1439",
+    "definedIn": "src/ui/queue.rs:1453",
     "plural": false,
     "description": null
   },
@@ -625,13 +625,13 @@
   },
   "GO_TO_ALBUM": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:866",
+    "definedIn": "src/ui/queue.rs:880",
     "plural": false,
     "description": null
   },
   "GO_TO_ARTIST": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:885",
+    "definedIn": "src/ui/queue.rs:899",
     "plural": false,
     "description": null
   },
@@ -1567,19 +1567,19 @@
   },
   "QUEUE_REMOVE_CANCELLED_STALE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:983",
+    "definedIn": "src/ui/queue.rs:997",
     "plural": false,
     "description": null
   },
   "QUEUE_SUMMARY_TRACKS": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1360",
+    "definedIn": "src/ui/queue.rs:1374",
     "plural": true,
     "description": null
   },
   "QUEUE_TITLE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1424",
+    "definedIn": "src/ui/queue.rs:1438",
     "plural": false,
     "description": null
   },
@@ -1615,13 +1615,13 @@
   },
   "REMOVE_FROM_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:940",
+    "definedIn": "src/ui/queue.rs:954",
     "plural": false,
     "description": null
   },
   "REMOVE_N_FROM_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:809",
+    "definedIn": "src/ui/queue.rs:823",
     "plural": true,
     "description": null
   },

@@ -275,7 +275,7 @@ impl RenderOnce for SidebarItem {
                 this.bg(theme.nav_button_active)
                     .border_1()
                     .border_color(theme.nav_button_active_border)
-                    .text_color(theme.button_primary)
+                    .text_color(theme.text)
                     .font_weight(FontWeight::SEMIBOLD)
                     .shadow_sm()
                     // 左侧精致发光微条（3px 品牌亮条）
