@@ -9,10 +9,7 @@
 //! 持续重绘”压到 4Hz（视觉无差）。
 use std::{
     collections::HashSet,
-    sync::{
-        Arc, RwLock,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex, RwLock},
     time::Instant,
 };
 
@@ -32,6 +29,7 @@ use crate::storage_data::{
     DEFAULT_QUEUE_WIDTH, DEFAULT_SIDEBAR_WIDTH, StorageData, TableSettings,
 };
 use meliora_core::media::metadata::Metadata;
+use meliora_core::sync::RecoveredMutex;
 use meliora_library::{
     Pool,
     db::{self, LikedTrackSortMethod, PlaylistTrackSortMethod},
@@ -675,23 +673,88 @@ pub fn is_track_available_snapshot(cx: &App, track: &Track) -> bool {
     }
 }
 
-/// 在途的可用性重算趟数。扫描完成事件会触发整库 stat pass：启动时一次、
-/// 首次扫描完成后又一次。100k 级库上单趟可达十几秒，两趟重叠会同时压满
-/// CPU、瞬时内存与 3 条连接的池。这里只做观测（不改行为），用来回答
-/// "启动期到底有没有重叠"这个此前只能靠推断的问题。
-static AVAILABILITY_PASSES: AtomicUsize = AtomicUsize::new(0);
-
-pub fn availability_pass_in_flight() -> bool {
-    AVAILABILITY_PASSES.load(Ordering::Relaxed) > 0
+/// 可用性重算的单飞状态。running 与 pending 必须在同一临界区内交接，
+/// 否则请求可能刚读到运行状态就被当前趟清掉，随后留下无人消费的 pending。
+#[derive(Default)]
+struct AvailabilityPassState {
+    running: bool,
+    pending: bool,
 }
 
-/// 在途计数的守卫：async 任务被取消或实体被 drop 时同样会递减，
-/// 不会把计数永久钉高。
-struct AvailabilityPassGuard;
+impl AvailabilityPassState {
+    /// 返回 true 表示调用方拿到这一趟的执行权，否则只合并一次尾沿补跑。
+    fn request(&mut self) -> bool {
+        if self.running {
+            self.pending = true;
+            false
+        } else {
+            self.running = true;
+            true
+        }
+    }
+
+    /// 结束当前趟。若有尾沿请求，保留 running，把执行权交给下一趟。
+    fn finish(&mut self) -> bool {
+        if self.pending {
+            self.pending = false;
+            true
+        } else {
+            self.running = false;
+            false
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.running = false;
+        self.pending = false;
+    }
+}
+
+static AVAILABILITY_PASS_STATE: Mutex<AvailabilityPassState> = Mutex::new(AvailabilityPassState {
+    running: false,
+    pending: false,
+});
+
+fn request_availability_pass() -> bool {
+    AVAILABILITY_PASS_STATE.lock_recovered().request()
+}
+
+fn finish_availability_pass() -> bool {
+    AVAILABILITY_PASS_STATE.lock_recovered().finish()
+}
+
+fn cancel_availability_pass() {
+    AVAILABILITY_PASS_STATE.lock_recovered().cancel();
+}
+
+pub fn availability_pass_in_flight() -> bool {
+    AVAILABILITY_PASS_STATE.lock_recovered().running
+}
+
+/// 在途状态的守卫：async 任务被取消时同样会清掉运行和尾沿状态。
+struct AvailabilityPassGuard {
+    finished: bool,
+}
+
+impl AvailabilityPassGuard {
+    fn new() -> Self {
+        Self { finished: false }
+    }
+
+    fn finish(&mut self) -> bool {
+        let rerun = finish_availability_pass();
+        if !rerun {
+            self.finished = true;
+        }
+        rerun
+    }
+}
 
 impl Drop for AvailabilityPassGuard {
     fn drop(&mut self) {
-        AVAILABILITY_PASSES.fetch_sub(1, Ordering::Relaxed);
+        if !self.finished {
+            cancel_availability_pass();
+        }
     }
 }
 
@@ -703,7 +766,45 @@ impl Drop for AvailabilityPassGuard {
 /// 且署名关联在 Rust 里对着基础行完成，所以没有任何查询需要再搬运一次路径
 /// 字符串。只在启动与扫描完成时调用。与 `reload_liked_ids` 同样是全有或全无：
 /// 查询或任务失败时三份旧快照原地保留，绝不发布空集合。
+///
+/// 单飞 + 尾沿合并：启动首跑（首帧后立即开始）与首次扫描完成事件（扫描 1 s
+/// 后起跑）在 100k 级库上会落进同一段十几秒的 stat pass。在途期间再来的请求
+/// 只记录一次尾沿补跑，当前趟结束后接手执行权，而不是并发第二趟抢占同一批
+/// 磁盘与连接池。
 pub fn reload_availability(cx: &mut App) {
+    if !request_availability_pass() {
+        info!("availability pass coalesced into the in-flight pass");
+        return;
+    }
+
+    spawn_availability_pass(cx);
+}
+
+fn spawn_availability_pass(cx: &mut App) {
+    let pool = cx.global::<Pool>().0.clone();
+    let albums = cx.global::<Models>().available_albums.clone();
+    let artists = cx.global::<Models>().available_artists.clone();
+    let tracks = cx.global::<Models>().available_tracks.clone();
+    // 守卫随闭包捕获：即使任务在首次 poll 之前就被丢弃，Drop 也会放下旗标。
+    let mut guard = AvailabilityPassGuard::new();
+    cx.spawn(async move |cx| {
+        run_availability_pass(cx, &pool, &albums, &artists, &tracks).await;
+        if guard.finish() {
+            info!("availability pass re-running for a request coalesced while in flight");
+            cx.update(spawn_availability_pass);
+            guard.finished = true;
+        }
+    })
+    .detach();
+}
+
+async fn run_availability_pass(
+    cx: &mut AsyncApp,
+    pool: &sqlx::SqlitePool,
+    albums: &Entity<Option<Arc<FxHashSet<i64>>>>,
+    artists: &Entity<Option<Arc<FxHashSet<i64>>>>,
+    tracks: &Entity<Option<Arc<FxHashSet<i64>>>>,
+) {
     // 只有派生的查询完全成功时才交出这些行；每次失败都会被记录，好让调用方
     // 保留上一次的快照。每步单独计时：这一趟的冷启动成本（建连/首查准备）
     // 与真正的 stat pass 差两个数量级，不分步就永远不知道 480ms 花在哪。
@@ -731,82 +832,68 @@ pub fn reload_availability(cx: &mut App) {
         rows
     }
 
-    let pool = cx.global::<Pool>().0.clone();
-    let albums = cx.global::<Models>().available_albums.clone();
-    let artists = cx.global::<Models>().available_artists.clone();
-    let tracks = cx.global::<Models>().available_tracks.clone();
     let started = Instant::now();
-    let concurrent = AVAILABILITY_PASSES.fetch_add(1, Ordering::Relaxed) + 1;
-    if concurrent > 1 {
-        warn!("availability pass started while {concurrent} passes are in flight");
-    }
-    let guard = AvailabilityPassGuard;
-    cx.spawn(async move |cx| {
-        let _guard = guard;
-        let Some(track_rows) = query_rows(
-            "track rows",
-            meliora_core::RUNTIME.spawn({
-                let pool = pool.clone();
-                async move { db::list_all_tracks(&pool).await }
-            }),
-        )
+    let Some(track_rows) = query_rows(
+        "track rows",
+        meliora_core::RUNTIME.spawn({
+            let pool = pool.clone();
+            async move { db::list_all_tracks(&pool).await }
+        }),
+    )
+    .await
+    else {
+        return;
+    };
+    let track_count = track_rows.len();
+    let Some(artist_credits) = query_rows(
+        "track artist credits",
+        meliora_core::RUNTIME.spawn({
+            let pool = pool.clone();
+            async move { db::list_track_artist_credits(&pool).await }
+        }),
+    )
+    .await
+    else {
+        return;
+    };
+    let (album_set, artist_set, track_set) = match meliora_core::RUNTIME
+        .spawn_blocking(move || {
+            let started = Instant::now();
+            let sets = compute_availability_from_tracks(track_rows, artist_credits);
+            info!(
+                step = "stat pass",
+                elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+                "availability pass step"
+            );
+            sets
+        })
         .await
-        else {
+    {
+        Ok(sets) => sets,
+        Err(err) => {
+            warn!(
+                "availability stat pass task failed: {err}, keeping previous availability snapshots"
+            );
             return;
-        };
-        let track_count = track_rows.len();
-        let Some(artist_credits) = query_rows(
-            "track artist credits",
-            meliora_core::RUNTIME.spawn({
-                let pool = pool.clone();
-                async move { db::list_track_artist_credits(&pool).await }
-            }),
-        )
-        .await
-        else {
-            return;
-        };
-        let (album_set, artist_set, track_set) = match meliora_core::RUNTIME
-            .spawn_blocking(move || {
-                let started = Instant::now();
-                let sets = compute_availability_from_tracks(track_rows, artist_credits);
-                info!(
-                    step = "stat pass",
-                    elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-                    "availability pass step"
-                );
-                sets
-            })
-            .await
-        {
-            Ok(sets) => sets,
-            Err(err) => {
-                warn!(
-                    "availability stat pass task failed: {err}, keeping previous availability snapshots"
-                );
-                return;
-            }
-        };
-        albums.update(cx, |slot, cx| {
-            *slot = Some(Arc::new(album_set));
-            cx.notify();
-        });
-        artists.update(cx, |slot, cx| {
-            *slot = Some(Arc::new(artist_set));
-            cx.notify();
-        });
-        tracks.update(cx, |slot, cx| {
-            *slot = Some(Arc::new(track_set));
-            cx.notify();
-        });
-        info!(
-            tracks = track_count,
-            concurrent,
-            elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-            "availability pass finished"
-        );
-    })
-    .detach();
+        }
+    };
+    albums.update(cx, |slot, cx| {
+        *slot = Some(Arc::new(album_set));
+        cx.notify();
+    });
+    artists.update(cx, |slot, cx| {
+        *slot = Some(Arc::new(artist_set));
+        cx.notify();
+    });
+    tracks.update(cx, |slot, cx| {
+        *slot = Some(Arc::new(track_set));
+        cx.notify();
+    });
+    info!(
+        tracks = track_count,
+        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+        "availability pass finished"
+    );
 }
 
 /// 供行构建使用的专辑元数据：缓存热的时候走缓存（只有扫描——它的唯一写入方——
@@ -822,4 +909,35 @@ pub fn cached_album(cx: &mut App, album_id: i64) -> Option<Arc<Album>> {
         cache.insert(album_id, album.clone());
     });
     Some(album)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AvailabilityPassState;
+
+    #[test]
+    fn availability_pass_state_coalesces_tail_run_without_releasing_ownership() {
+        let mut state = AvailabilityPassState::default();
+
+        assert!(state.request());
+        assert!(!state.request());
+        assert!(state.finish());
+        assert!(state.running);
+        assert!(!state.finish());
+        assert!(!state.running);
+    }
+
+    #[test]
+    fn availability_pass_state_cancellation_discards_pending_request() {
+        let mut state = AvailabilityPassState::default();
+
+        assert!(state.request());
+        assert!(!state.request());
+        state.cancel();
+
+        assert!(!state.running);
+        assert!(!state.pending);
+        assert!(state.request());
+        assert!(!state.finish());
+    }
 }
