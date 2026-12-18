@@ -31,6 +31,7 @@ use crate::ui::{
     },
     design::{ICON_MD, ICON_SM},
     models::{Models, POSITION_DISPLAY_QUANTUM_MS, PlaybackInfo},
+    right_sidebar::set_panels,
     theme::Theme,
     util::{CachedTimeText, format_duration, seek_to_fraction, volume_toggle_target},
 };
@@ -599,6 +600,8 @@ impl SecondaryControls {
         cx.new(|cx| {
             let info = cx.global::<PlaybackInfo>().clone();
             cx.observe(&info.volume, |_, _, cx| cx.notify()).detach();
+            cx.observe(&show_queue, |_, _, cx| cx.notify()).detach();
+            cx.observe(&show_lyrics, |_, _, cx| cx.notify()).detach();
 
             let immersive = cx.global::<Models>().immersive.clone();
             cx.observe(&immersive, |_, _, cx| cx.notify()).detach();
@@ -622,8 +625,6 @@ impl Render for SecondaryControls {
         // 静音切换的判定（图标 + 目标音量）与沉浸播放卡共用；下面的 tooltip
         // 仍留在本地。
         let (volume_target, volume_icon) = volume_toggle_target(volume, prev_volume);
-        let show_queue = self.show_queue.clone();
-        let show_lyrics = self.show_lyrics.clone();
         let lyrics_active = *self.show_lyrics.read(cx);
         let queue_active = *self.show_queue.read(cx);
         let immersive_active = *self.immersive.read(cx);
@@ -704,42 +705,20 @@ impl Render for SecondaryControls {
                         .mx(px(6.0))
                         .bg(theme.border_color),
                 )
-                .child({
-                    let show_queue_for_lyrics = self.show_queue.clone();
+                .child(
                     sidebar_toggle_button("lyrics-button", LYRICS, lyrics_active, theme)
                         .on_click(move |_, _, cx| {
-                            let next = !*show_lyrics.read(cx);
-                            show_lyrics.update(cx, |m, cx| {
-                                *m = next;
-                                cx.notify();
-                            });
-                            if next {
-                                show_queue_for_lyrics.update(cx, |m, cx| {
-                                    *m = false;
-                                    cx.notify();
-                                });
-                            }
+                            set_panels(cx, lyrics_active && queue_active, !lyrics_active)
                         })
-                        .tooltip(build_tooltip(tr!("LYRICS")))
-                })
-                .child({
-                    let show_lyrics_for_queue = self.show_lyrics.clone();
+                        .tooltip(build_tooltip(tr!("LYRICS"))),
+                )
+                .child(
                     sidebar_toggle_button("queue-button", MENU, queue_active, theme)
                         .on_click(move |_, _, cx| {
-                            let next = !*show_queue.read(cx);
-                            show_queue.update(cx, |m, cx| {
-                                *m = next;
-                                cx.notify();
-                            });
-                            if next {
-                                show_lyrics_for_queue.update(cx, |m, cx| {
-                                    *m = false;
-                                    cx.notify();
-                                });
-                            }
+                            set_panels(cx, !queue_active, lyrics_active && queue_active)
                         })
-                        .tooltip(build_tooltip(tr!("QUEUE_TITLE")))
-                })
+                        .tooltip(build_tooltip(tr!("QUEUE_TITLE"))),
+                )
                 .child(
                     sidebar_toggle_button(
                         "desktop-lyrics-button",

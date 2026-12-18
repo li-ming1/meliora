@@ -9,7 +9,9 @@ use super::table_data::{
     TableDragData, apply_row_selection, with_drag_handlers, wrap_with_context_menu,
 };
 use crate::components::icons::{DISC, icon};
+use crate::components::tooltip::title_with_tooltip;
 use crate::design::{ICON_SM, SPACE_MD};
+use crate::models::PlaybackInfo;
 use crate::theme::Theme;
 
 /// 每个行单元格的固定高度；与表头高度一致。也是外壳在缓存本行视图时传进来的外部高度
@@ -30,6 +32,7 @@ where
     id: Option<ElementId>,
     image_path: Option<SharedString>,
     is_available: bool,
+    is_current: bool,
     /// 预先构建一次；`on_drag` 每帧按值取走载荷，所以 render 里克隆这份而不是重跑
     /// `get_drag_data`。
     drag_data: Option<TableDragData>,
@@ -61,6 +64,28 @@ where
         let is_available = row.as_ref().is_some_and(|row| row.is_available(cx));
         let drag_data = row.as_ref().and_then(|row| row.get_drag_data());
         cx.new(|cx| {
+            let mut is_current = false;
+            if let Some(path) = row.as_ref().and_then(|row| row.track_path()) {
+                let current = cx.global::<PlaybackInfo>().current_track.clone();
+                is_current = current
+                    .read(cx)
+                    .as_ref()
+                    .is_some_and(|t| t.matches_path(path));
+                // 行视图会缓存，切歌仅让旧行和新行重绘。停止事件将 current 置空。
+                cx.observe(&current, |this: &mut Self, current, cx| {
+                    let active = current.read(cx).as_ref().is_some_and(|t| {
+                        this.row
+                            .as_ref()
+                            .and_then(|row| row.track_path())
+                            .is_some_and(|path| t.matches_path(path))
+                    });
+                    if this.is_current != active {
+                        this.is_current = active;
+                        cx.notify();
+                    }
+                })
+                .detach();
+            }
             cx.observe(columns, |this: &mut TableItem<T, C>, m, cx| {
                 // 列宽通知（拖拽）远多于结构变化；get_column 取值只依赖列
                 // 身份，仅结构变化（hide/show/reorder）才重快照单元格，
@@ -91,6 +116,7 @@ where
                 id,
                 row,
                 is_available,
+                is_current,
                 drag_data,
             }
         })
@@ -142,6 +168,7 @@ where
         let row = div()
             .w_full()
             .flex()
+            .when(self.is_current, |row| row.bg(theme.queue_item_current))
             .id(self.id.clone().unwrap_or("bad".into()));
 
         let mut row =
@@ -156,9 +183,19 @@ where
                     .h(px(ROW_HEIGHT))
                     .text_sm()
                     .pl(px(11.0))
+                    .when(self.is_current, |cell| {
+                        cell.relative().child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .h_full()
+                                .w(px(3.0))
+                                .bg(theme.button_primary),
+                        )
+                    })
                     .flex_shrink_0()
                     .text_ellipsis()
-                    //.border_r_1()
                     .border_b_1()
                     .border_color(theme.border_color)
                     .flex()
@@ -217,7 +254,14 @@ where
                         .border_b_1()
                         .border_color(theme.border_color)
                         .when_some(column_data.as_ref(), |div, string| {
-                            div.child(string.clone())
+                            if column.ident() == "title" {
+                                div.when(self.is_current, |cell| {
+                                    cell.font_weight(FontWeight::SEMIBOLD)
+                                })
+                                .child(title_with_tooltip("table-title", string.clone()))
+                            } else {
+                                div.child(string.clone())
+                            }
                         }),
                 );
             }

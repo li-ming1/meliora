@@ -14,7 +14,7 @@ use crate::ui::{
         context::context,
         icons::{STAR, STAR_FILLED, icon},
         managed_image::{ManagedImageKey, managed_image},
-        tooltip::build_tooltip,
+        tooltip::{build_tooltip, title_with_tooltip},
     },
     design::ICON_SM,
     library::context_menus::{
@@ -701,9 +701,12 @@ impl Render for InfoSection {
                                                 navigate_to_track_album_and_reveal(cx, &track);
                                             })
                                         })
-                                        .child(self.track_name.clone().unwrap_or_else(|| {
-                                            tr!("UNKNOWN_TRACK", "Unknown Track").into()
-                                        })),
+                                        .child(title_with_tooltip(
+                                            "playing-title",
+                                            self.track_name.clone().unwrap_or_else(|| {
+                                                tr!("UNKNOWN_TRACK", "Unknown Track").into()
+                                            }),
+                                        )),
                                 )
                                 .child(
                                     div()

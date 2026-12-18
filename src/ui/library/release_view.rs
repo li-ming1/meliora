@@ -517,12 +517,11 @@ impl ReleaseView {
             .current_track
             .read(cx)
             .as_ref()
-            .map(|current| current.get_path().as_path())
             .is_some_and(|current| {
                 self.tracks
                     .iter()
                     .zip(self.tracks_available.iter())
-                    .any(|(track, &available)| available && current == track.location.as_path())
+                    .any(|(track, &available)| available && current.matches_path(&track.location))
             })
     }
 

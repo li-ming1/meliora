@@ -195,6 +195,7 @@
   "QUEUE_SUMMARY_TRACKS": {
     "other": "{{count}} 首歌曲"
   },
+  "SIDEBAR_BOTH": "同看",
   "QUEUE_TITLE": "播放队列",
   "QUEUE_REMOVE_CANCELLED_STALE": "队列已变化——移除已取消",
   "QUIT": "退出 Meliora",

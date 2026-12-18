@@ -20,9 +20,8 @@ use crate::ui::{
         icons::{CROSS, DISC, FOLDER_SEARCH, PLAYLIST_ADD, STAR, STAR_FILLED, TRASH, USERS, icon},
         managed_image::{ManagedImageKey, managed_image},
         menu::{menu, menu_item, menu_separator},
-        nav_button::nav_button,
         scrollbar::{ScrollableHandle, floating_scrollbar},
-        tooltip::build_tooltip,
+        tooltip::title_with_tooltip,
     },
     library::{add_to_playlist::open_add_to_playlist, context_menus::navigate_to_artists},
     library_access::LibraryAccess,
@@ -451,14 +450,11 @@ impl Render for QueueItem {
                         .when(is_selected && !item_state.is_being_dragged, |div| {
                             div.bg(theme.queue_item_selected)
                         })
-                        .when(
-                            !is_selected && is_current && !item_state.is_being_dragged,
-                            |div| {
-                                div.bg(theme.queue_item_current)
-                                    .border_l(px(3.0))
-                                    .border_color(theme.button_primary)
-                            },
-                        )
+                        .when(is_current && !item_state.is_being_dragged, |div| {
+                            div.when(!is_selected, |div| div.bg(theme.queue_item_current))
+                                .border_l(px(3.0))
+                                .border_color(theme.button_primary)
+                        })
                         .when(is_available, |div| {
                             div.on_click(move |event: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
@@ -696,7 +692,7 @@ impl Render for QueueItem {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         // 复用上面算好的每帧 `track_name`，
                                         // 不再每帧调一次 tr!
-                                        .child(track_name),
+                                        .child(title_with_tooltip("queue-title", track_name)),
                                 )
                                 .child(
                                     div()
@@ -1405,57 +1401,34 @@ impl Render for Queue {
             .child(
                 div()
                     .w_full()
-                    .py(px(11.0))
-                    .pl(px(18.0))
-                    .pr(SPACE_MD)
+                    .py(px(5.0))
+                    .px(SPACE_MD)
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
                     .border_b_1()
                     .border_color(theme.border_color)
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .line_height(rems(1.1))
-                            .child(
-                                div()
-                                    .line_height(px(26.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(22.0))
-                                    .child(tr!("QUEUE_TITLE", "Queue")),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.text_secondary)
-                                    .child(queue_summary),
-                            ),
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_sm()
+                            .text_color(theme.text_secondary)
+                            .child(queue_summary),
                     )
                     .child(
                         button()
                             .ml_auto()
                             .style(ButtonStyle::Minimal)
-                            .size(ButtonSize::Large)
+                            .size(ButtonSize::Regular)
                             .child(icon(TRASH).size(ICON_SM).my_auto())
                             .child(tr!("CLEAR_QUEUE", "Clear"))
                             .id("clear-queue")
                             .on_click(|_, _, cx| {
                                 cx.global::<PlaybackInterface>().clear_queue();
                             }),
-                    )
-                    .child(
-                        nav_button("close", CROSS)
-                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.show_queue.update(cx, |v, _| {
-                                    *v = !(*v);
-                                    crate::log_mem_event(if *v {
-                                        "sidebar: queue show"
-                                    } else {
-                                        "sidebar: queue hide"
-                                    });
-                                })
-                            }))
-                            .tooltip(build_tooltip(tr!("CLOSE"))),
                     ),
             )
             .child(

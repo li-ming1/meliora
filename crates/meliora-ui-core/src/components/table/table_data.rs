@@ -307,6 +307,11 @@ where
     /// 取行的表格 ID。
     fn get_table_id(&self) -> Self::Identifier;
 
+    /// 曲目列表用本地路径匹配播放镜像，其他表无需订阅切歌事件。
+    fn track_path(&self) -> Option<&std::path::Path> {
+        None
+    }
+
     /// 返回该行当前是否可交互。
     fn is_available(&self, _cx: &mut App) -> bool {
         true

@@ -47,6 +47,21 @@ pub fn build_tooltip(
     move |_, cx| cx.new(|_| TooltipContent { text: text.clone() }).into()
 }
 
+/// 复用 GPUI 实际排版的文字，只有悬停时才检查省略结果。
+/// 省略号和被替换的汉字可能恰好等长，不能只比较 UTF-8 字节数。
+pub fn title_with_tooltip(id: &'static str, title: SharedString) -> InteractiveText {
+    let text = StyledText::new(title.clone());
+    let layout = text.layout().clone();
+    InteractiveText::new(id, text).tooltip(move |_, _, cx| {
+        (layout.text() != title.as_str()).then(|| {
+            cx.new(|_| TooltipContent {
+                text: title.clone(),
+            })
+            .into()
+        })
+    })
+}
+
 type ComplexTooltipBuildFn = Rc<dyn Fn(&mut Window, &mut App) -> Div + 'static>;
 
 /// 子内容由调用方提供的构建器在每次渲染时生成的 tooltip 视图；由

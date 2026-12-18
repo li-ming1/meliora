@@ -5,7 +5,7 @@
 //! 互不影响，合并前先要产品裁决。
 //! 内联上限（`MAX_VISIBLE_TRACK_ROWS` = 12 行 / `ALBUM_GRID_MAX_INLINE_ITEMS` = 24 项、2 行可见）
 //! 决定“展开全部”阈值的观感，改数字要连带看布局空档。
-use std::{path::Path, rc::Rc, sync::Arc};
+use std::{rc::Rc, sync::Arc};
 
 use cntp_i18n::tr;
 use gpui::*;
@@ -34,7 +34,8 @@ use crate::ui::{
         view_header::detail_close_button,
     },
     models::{
-        LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent, is_track_available_snapshot,
+        CurrentTrack, LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent,
+        is_track_available_snapshot,
     },
     theme::Theme,
     util::{create_or_retrieve_view, prune_views},
@@ -89,15 +90,15 @@ fn make_track_item(
 
 /// 当前播放路径属于 `tracks` 时为真（可用性快照判定为不可用的行不算在播）。
 fn contains_current_track(
-    current_path: Option<&Path>,
+    current_track: Option<&CurrentTrack>,
     tracks: &[Track],
     available: &[bool],
 ) -> bool {
-    current_path.is_some_and(|current| {
+    current_track.is_some_and(|current| {
         tracks
             .iter()
             .zip(available.iter())
-            .any(|(track, &is_available)| is_available && current == track.location.as_path())
+            .any(|(track, &is_available)| is_available && current.matches_path(&track.location))
     })
 }
 
@@ -646,26 +647,21 @@ impl Render for ArtistDetailView {
 
         // 当前曲目的路径只借用一次：下面三次归属判断只拿每行自身的 location 比较
         // （不 clone），可用性则来自预先算好的逐曲目映射表。
-        let current_path = cx
-            .global::<PlaybackInfo>()
-            .current_track
-            .read(cx)
-            .as_ref()
-            .map(|current| current.get_path().as_path());
+        let current_track = cx.global::<PlaybackInfo>().current_track.read(cx).as_ref();
 
         let current_track_in_artist =
-            contains_current_track(current_path, &self.all_tracks, &self.all_tracks_available);
+            contains_current_track(current_track, &self.all_tracks, &self.all_tracks_available);
         let has_available_artist_tracks = self.all_tracks_available.iter().any(|&a| a);
 
         let current_track_in_liked = contains_current_track(
-            current_path,
+            current_track,
             &self.liked_tracks,
             &self.liked_tracks_available,
         );
         let has_available_liked_tracks = self.liked_tracks_available.iter().any(|&a| a);
 
         let current_track_in_standalone = contains_current_track(
-            current_path,
+            current_track,
             &self.standalone_tracks,
             &self.standalone_tracks_available,
         );

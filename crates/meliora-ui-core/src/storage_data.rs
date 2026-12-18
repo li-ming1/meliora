@@ -5,7 +5,10 @@
 //! `capture_storage_data` 留在根 crate——后者读根侧 `Models`/`PlaybackInfo`
 //! 两个 Global，且固有方法无法在类型定义 crate 之外补写（孤儿规则）。
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use gpui::{Pixels, Size, px, size};
 use serde::{Deserialize, Serialize};
@@ -56,11 +59,30 @@ impl CurrentTrack {
     pub fn get_path(&self) -> &PathBuf {
         &self.0
     }
+
+    /// 扫描器可能存入 Windows 扩展路径，恢复播放时则拿到普通路径。
+    /// 只在内存中比较，不在列表渲染时访问文件系统。
+    pub fn matches_path(&self, path: &Path) -> bool {
+        if self.0 == path {
+            return true;
+        }
+        #[cfg(windows)]
+        {
+            use meliora_core::paths::{strip_verbatim_prefix, strip_verbatim_prefix_path};
+            if let (Some(current), Some(candidate)) = (self.0.to_str(), path.to_str()) {
+                return Path::new(strip_verbatim_prefix(current).as_ref())
+                    == Path::new(strip_verbatim_prefix(candidate).as_ref());
+            }
+            strip_verbatim_prefix_path(&self.0) == strip_verbatim_prefix_path(path)
+        }
+        #[cfg(not(windows))]
+        false
+    }
 }
 
 impl PartialEq<std::path::PathBuf> for CurrentTrack {
     fn eq(&self, other: &std::path::PathBuf) -> bool {
-        &self.0 == other
+        self.matches_path(other)
     }
 }
 
@@ -276,6 +298,19 @@ impl Default for StorageData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn restored_track_matches_scanned_drive_and_unc_paths() {
+        for (plain, scanned) in [
+            (r"C:\Music\晚风.wav", r"\\?\C:\Music\晚风.wav"),
+            (r"\\server\share\晚风.wav", r"\\?\UNC\server\share\晚风.wav"),
+        ] {
+            let restored = CurrentTrack::new(plain.into());
+            assert_eq!(restored, PathBuf::from(scanned));
+            assert_ne!(restored, PathBuf::from(r"C:\Other\晚风.wav"));
+        }
+    }
 
     /// 属性一：`{}` 能载入且等于默认值 ⇔ `StorageData` 每个字段都有 `#[serde(default…)]`。
     #[test]

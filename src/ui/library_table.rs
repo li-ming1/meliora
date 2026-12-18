@@ -790,12 +790,16 @@ impl TableData<TrackColumn> for Track {
         )
     }
 
+    fn track_path(&self) -> Option<&std::path::Path> {
+        Some(&self.location)
+    }
+
     fn default_columns() -> IndexMap<TrackColumn, f32, FxBuildHasher> {
         default_column_widths([
             (TrackColumn::TrackNumber, 75.0),
-            (TrackColumn::Title, 350.0),
-            (TrackColumn::Album, 250.0),
-            (TrackColumn::Artist, 225.0),
+            (TrackColumn::Title, 425.0),
+            (TrackColumn::Album, 210.0),
+            (TrackColumn::Artist, 190.0),
             (TrackColumn::Length, 100.0),
         ])
     }
