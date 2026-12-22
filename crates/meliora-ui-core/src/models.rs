@@ -421,15 +421,30 @@ pub trait HasLikedState {
     fn set_liked(&mut self, item_id: Option<i64>);
 }
 
-/// 后台点赞/取消点赞 DB 任务的共用结果处理：成功返回 true；查询失败或任务
-/// panic 时打出调用方给的消息并返回 false（调用方随后跳过它的后续 notify）。
-fn like_task_succeeded<T, E: std::fmt::Debug>(
-    result: Result<sqlx::Result<T>, E>,
+// 行实体和播放栏共用一种后台任务。行显示、失败回滚与广播顺序由各入口负责。
+fn spawn_set_track_liked(
+    pool: sqlx::SqlitePool,
+    track_id: i64,
+    liked: bool,
+) -> tokio::task::JoinHandle<sqlx::Result<()>> {
+    meliora_core::RUNTIME.spawn(async move {
+        if liked {
+            db::add_playlist_item(&pool, LIKED_SONGS_PLAYLIST_ID, track_id)
+                .await
+                .map(|_| ())
+        } else {
+            db::remove_tracks_from_playlist(&pool, LIKED_SONGS_PLAYLIST_ID, &[track_id]).await
+        }
+    })
+}
+
+fn like_task_succeeded(
+    result: Result<sqlx::Result<()>, tokio::task::JoinError>,
     failure_log: &str,
     panic_log: &str,
 ) -> bool {
     match result {
-        Ok(Ok(_)) => true,
+        Ok(Ok(())) => true,
         Ok(Err(err)) => {
             tracing::error!("{failure_log}: {err:?}");
             false
@@ -448,9 +463,7 @@ pub async fn like_track<E: HasLikedState + 'static>(
     pool: sqlx::SqlitePool,
     cx: &mut AsyncApp,
 ) {
-    let task = meliora_core::RUNTIME.spawn(async move {
-        db::add_playlist_item(&pool, LIKED_SONGS_PLAYLIST_ID, track_id).await
-    });
+    let task = spawn_set_track_liked(pool, track_id, true);
 
     if !like_task_succeeded(task.await, "could not like song", "like task panicked") {
         return;
@@ -474,10 +487,7 @@ pub async fn unlike_track<E: HasLikedState + 'static>(
     pool: sqlx::SqlitePool,
     cx: &mut AsyncApp,
 ) {
-    let task = meliora_core::RUNTIME.spawn(async move {
-        let track_ids = [track_id];
-        db::remove_tracks_from_playlist(&pool, LIKED_SONGS_PLAYLIST_ID, &track_ids).await
-    });
+    let task = spawn_set_track_liked(pool, track_id, false);
 
     if !like_task_succeeded(task.await, "could not unlike song", "unlike task panicked") {
         // 失败即回滚：查询报错或任务 panic 时事务都没落下，收藏仍在；而调用方
@@ -539,18 +549,7 @@ pub fn toggle_like_by_id_with_result(
     let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
 
     cx.spawn(async move |cx| {
-        let task = meliora_core::RUNTIME.spawn(async move {
-            match is_liked {
-                Some(_) => {
-                    let track_ids = [track_id];
-                    db::remove_tracks_from_playlist(&pool, LIKED_SONGS_PLAYLIST_ID, &track_ids)
-                        .await
-                }
-                None => db::add_playlist_item(&pool, LIKED_SONGS_PLAYLIST_ID, track_id)
-                    .await
-                    .map(|_| ()),
-            }
-        });
+        let task = spawn_set_track_liked(pool, track_id, is_liked.is_none());
 
         let succeeded = like_task_succeeded(
             task.await,

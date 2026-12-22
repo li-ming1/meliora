@@ -14,6 +14,7 @@ use gpui::{
 };
 use tracing::error;
 
+use crate::ui::library::playlist_write_succeeded;
 use crate::ui::{
     components::{
         button::{ButtonIntent, button},
@@ -370,19 +371,13 @@ fn spawn_add_missing_tracks(
 
     cx.spawn(async move |_, cx| {
         let task = meliora_core::RUNTIME.spawn(async move {
-            db::add_tracks_to_playlist_if_missing(&pool, pl_id, &track_ids).await
+            db::add_tracks_to_playlist_if_missing(&pool, pl_id, &track_ids)
+                .await
+                .map(|_| true)
         });
 
-        match task.await {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                error!("could not add {what} to playlist: {err:?}");
-                return;
-            }
-            Err(err) => {
-                error!("add {what} to playlist task panicked: {err:?}");
-                return;
-            }
+        if !playlist_write_succeeded(task, what).await {
+            return;
         }
 
         announce_playlist_update(&playlist_tracker, cx, pl_id);
@@ -402,21 +397,13 @@ fn spawn_add_album_tracks(pl_id: i64, album_id: i64, cx: &mut Context<PlaylistLi
             if track_ids.is_empty() {
                 return Ok(false);
             }
-            db::add_tracks_to_playlist_if_missing(&pool, pl_id, &track_ids).await?;
-            Ok::<_, sqlx::Error>(true)
+            db::add_tracks_to_playlist_if_missing(&pool, pl_id, &track_ids)
+                .await
+                .map(|_| true)
         });
 
-        match task.await {
-            Ok(Ok(true)) => {}
-            Ok(Ok(false)) => return,
-            Ok(Err(err)) => {
-                error!("could not add album tracks to playlist: {err:?}");
-                return;
-            }
-            Err(err) => {
-                error!("add album tracks to playlist task panicked: {err:?}");
-                return;
-            }
+        if !playlist_write_succeeded(task, "album tracks").await {
+            return;
         }
 
         announce_playlist_update(&playlist_tracker, cx, pl_id);

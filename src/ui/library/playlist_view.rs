@@ -26,6 +26,7 @@ use gpui::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::error;
 
+use crate::ui::library::playlist_write_succeeded;
 use crate::ui::{
     caching::meliora_cache,
     command_palette::{CommandCategory, CommandManager, CommandSpec},
@@ -736,20 +737,13 @@ impl PlaylistView {
             let task = meliora_core::RUNTIME.spawn(async move {
                 let tracks = db::list_tracks_in_album(&pool, album_id).await?;
                 let track_ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
-                db::add_playlist_items(&pool, playlist_id, &track_ids, target_position).await
+                db::add_playlist_items(&pool, playlist_id, &track_ids, target_position)
+                    .await
+                    .map(|inserted| !inserted.is_empty())
             });
 
-            match task.await {
-                Ok(Ok(inserted)) if inserted.is_empty() => return,
-                Ok(Ok(_)) => {}
-                Ok(Err(err)) => {
-                    error!("could not add album tracks to playlist: {err:?}");
-                    return;
-                }
-                Err(err) => {
-                    error!("add album tracks to playlist task panicked: {err:?}");
-                    return;
-                }
+            if !playlist_write_succeeded(task, "album tracks").await {
+                return;
             }
 
             announce_playlist_update(&playlist_tracker, cx, playlist_id);
@@ -771,20 +765,13 @@ impl PlaylistView {
             // 一次批量调用完成追加与可选搬移（单事务），取代逐首
             // add_playlist_item + 逐首 move_playlist_item 的 N 次事务
             let task = meliora_core::RUNTIME.spawn(async move {
-                db::add_playlist_items(&pool, playlist_id, &track_ids, target_position).await
+                db::add_playlist_items(&pool, playlist_id, &track_ids, target_position)
+                    .await
+                    .map(|inserted| !inserted.is_empty())
             });
 
-            match task.await {
-                Ok(Ok(inserted)) if inserted.is_empty() => return,
-                Ok(Ok(_)) => {}
-                Ok(Err(err)) => {
-                    error!("could not add tracks to playlist: {err:?}");
-                    return;
-                }
-                Err(err) => {
-                    error!("add tracks to playlist task panicked: {err:?}");
-                    return;
-                }
+            if !playlist_write_succeeded(task, "tracks").await {
+                return;
             }
 
             announce_playlist_update(&playlist_tracker, cx, playlist_id);

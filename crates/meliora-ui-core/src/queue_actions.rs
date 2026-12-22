@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use gpui::{App, Global};
 use meliora_playback::interface::PlaybackInterface;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum QueueIntent {
@@ -170,6 +170,13 @@ impl QueueIntent {
     }
 }
 
+// 各种任务结果和回调共用一份日志代码，避免随 await_action 的每个实例展开。
+#[cold]
+#[inline(never)]
+fn log_preparation_failure(error: &JoinError) {
+    tracing::warn!(%error, "queue preparation task failed");
+}
+
 fn await_action<T: 'static>(
     cx: &mut App,
     id: u64,
@@ -182,7 +189,7 @@ fn await_action<T: 'static>(
         let action: Option<Apply> = match task.await {
             Ok(result) => Some(Box::new(move |cx: &mut App| apply(cx, result))),
             Err(error) => {
-                tracing::warn!(%error, "queue preparation task failed");
+                log_preparation_failure(&error);
                 None
             }
         };
