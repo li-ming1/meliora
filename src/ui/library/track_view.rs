@@ -9,6 +9,7 @@ use crate::ui::{
         context_menus::{TrackContextMenuContext, play_from_track},
         table_shell::TableShell,
     },
+    queue_actions::QueueIntent,
 };
 use meliora_library::types::Track;
 use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData};
@@ -57,9 +58,11 @@ impl TrackView {
 
             let queue_items = queue_items_from_rows(&items);
 
-            let playback = cx.global::<PlaybackInterface>();
-            playback.replace_queue_with_index(queue_items, index);
-            playback.play();
+            QueueIntent::Play.run(cx, move |cx| {
+                let playback = cx.global::<PlaybackInterface>();
+                playback.replace_queue_with_index(queue_items, index);
+                playback.play();
+            });
         });
 
         let context_menu_context = TrackContextMenuContext {

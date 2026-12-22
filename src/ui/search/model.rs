@@ -45,9 +45,9 @@ pub struct SearchModel {
     kugou_query_generation: u64,
 }
 
-/// 在后台 runtime 上载入全库搜索索引：三次全表查询外加每个不同曲目路径一次
-/// `exists()` 统计，在 10 万条的库上要花好几秒，而它过去是在第一次打开面板的那一帧
-/// 里同步跑的。
+/// 在后台 runtime 上载入全库搜索索引：并发执行三次全表查询（专辑/艺人/曲目）
+/// 加上索引条目构建；可用性集合优先复用调用方传入的快照，缺失时本函数计算一次。
+/// 它过去是在第一次打开面板的那一帧里同步跑的。
 ///
 /// 三次核心表查询里的错误会让本次重建中止（返回 `Err`），好让调用方保留上一份索引
 /// 而不是换上一个空索引；可用性只是逐专辑的装饰，它失败时仍退回空集合。
@@ -75,8 +75,13 @@ async fn load_search_items_off_thread(
         }
     };
 
-    let albums = db::list_albums_search(&pool)
-        .await
+    let (albums, artists, tracks) = tokio::join!(
+        db::list_albums_search(&pool),
+        db::list_artists_search(&pool),
+        db::list_tracks_search(&pool)
+    );
+
+    let albums = albums
         .map_err(|e| format!("albums query failed: {e:?}"))?
         .into_iter()
         .map(|(id, title, artist_override, artists)| {
@@ -90,13 +95,9 @@ async fn load_search_items_off_thread(
         })
         .collect();
 
-    let artists = db::list_artists_search(&pool)
-        .await
-        .map_err(|e| format!("artists query failed: {e:?}"))?;
+    let artists = artists.map_err(|e| format!("artists query failed: {e:?}"))?;
 
-    let tracks = db::list_tracks_search(&pool)
-        .await
-        .map_err(|e| format!("tracks query failed: {e:?}"))?;
+    let tracks = tracks.map_err(|e| format!("tracks query failed: {e:?}"))?;
 
     Ok(SearchPaletteItem::from_search_results(
         albums, artists, tracks,
@@ -179,7 +180,7 @@ impl SearchModel {
             }
 
             // 首次打开搜索面板时在后台构建本地索引并推给调色板（按需构建，避免
-            // 启动即常驻，也避免打开面板那一帧被三个全表查询 + 逐路径 stat 卡死）
+            // 启动即常驻，也避免打开面板那一帧被三个全表查询 + 可用性集合计算卡死）
             let show_for_load = show.clone();
             cx.observe(&show_for_load, move |this, show, cx| {
                 if *show.read(cx) && !this.local_items_loaded && !this.local_items_loading {
@@ -207,9 +208,9 @@ impl SearchModel {
                     //
                     // 成功才交换：这里**不**清空上一份索引——它保持安装状态，直到新
                     // 重建落地并整体交换 `Arc`（见 `load_local_items_async`）。
-                    // 过去先清空会让本地那一段在整个数秒的重建期保持空着，于是那段
+                    // 过去先清空会让本地那一段在整个重建期保持空着，于是那段
                     // 时间搜索只浮现在线结果。代价是：重建落地前，结果可能短暂引用
-                    // 这次重扫刚删掉的文件——几条过期命中好过本地结果全黑好几秒。
+                    // 这次重扫刚删掉的文件——几条过期命中好过本地结果在整个重建期全黑。
                     // 重建失败（DB 错误）现在同样保留旧索引；旧的"先清空再失败"路径
                     // 会让它一直空到下一次
                     // 成功重建之后。

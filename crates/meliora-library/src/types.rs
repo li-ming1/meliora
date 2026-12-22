@@ -139,6 +139,20 @@ impl Playlist {
     }
 }
 
+/// 歌单选择器只需展示的轻量字段，不计算歌单曲目数和总时长。
+#[derive(sqlx::FromRow, Clone, Debug, PartialEq)]
+pub struct PlaylistTarget {
+    pub id: i64,
+    pub name: DBString,
+    pub playlist_type: PlaylistType,
+}
+
+impl PlaylistTarget {
+    pub fn is_liked_songs(&self) -> bool {
+        self.playlist_type == PlaylistType::System && self.name.0.as_str() == "Liked Songs"
+    }
+}
+
 #[derive(sqlx::FromRow, Clone, Debug, PartialEq)]
 pub struct PlaylistItem {
     pub id: i64,

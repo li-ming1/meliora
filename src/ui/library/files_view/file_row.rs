@@ -31,9 +31,9 @@ use crate::ui::{
     library::{
         add_to_playlist::open_add_to_playlist,
         context_menus::track::TrackContextMenu,
-        context_menus::{TrackContextMenuContext, navigate_to_track_album_and_reveal},
+        context_menus::{BatchAction, TrackContextMenuContext, navigate_to_album_and_reveal},
         files_view::{
-            AudioEntries, BatchAction, FileBrowser, FlatRow, file_context_menu::FileContextMenu,
+            AudioEntries, FileBrowser, FlatRow, file_context_menu::FileContextMenu,
             queue_batch_items,
         },
     },
@@ -411,10 +411,10 @@ impl Render for FileRowItem {
 
                     if !is_dir
                         && two_column
-                        && track_ref_for_click.is_some()
-                        && let Ok(Some(track)) = cx.get_track_by_path(&click_path)
+                        && let Some(track) = track_ref_for_click.as_ref()
+                        && let Some(album_id) = track.album_id
                     {
-                        navigate_to_track_album_and_reveal(cx, &track);
+                        navigate_to_album_and_reveal(cx, album_id, track.id);
                     }
                 }
             })

@@ -444,6 +444,7 @@ impl PlaybackThread {
                 PlaybackCommand::Queue(v) => self.queue_item(&v),
                 PlaybackCommand::QueueList(v) => self.queue_list(v),
                 PlaybackCommand::QueueAndPlay(v) => self.queue_and_play(v),
+                PlaybackCommand::InsertNext(items) => self.insert_next(items),
                 PlaybackCommand::InsertAt { item, position } => self.insert_at(&item, position),
                 PlaybackCommand::InsertListAt { items, position } => {
                     self.insert_list_at(items, position)
@@ -1318,6 +1319,20 @@ impl PlaybackThread {
         }
     }
 
+    /// 连续提交替换与「下一首」时，UI 可能还持有旧位置。用上一条命令执行后的
+    /// 实际游标决定插入点；停止态即使保留了旧游标也从队头插入。
+    fn insert_next(&mut self, items: Vec<QueueItemData>) {
+        let position = if self.state() == PlaybackState::Stopped {
+            0
+        } else {
+            self.queue.current_position().map_or(0, |index| index + 1)
+        };
+        match items.as_slice() {
+            [item] => self.insert_at(item, position),
+            _ => self.insert_list_at(items, position),
+        }
+    }
+
     /// 在队列的指定位置插入一个 [`QueueItemData`]。若当前没在播任何东西，就开始播放它。
     fn insert_at(&mut self, item: &QueueItemData, position: usize) {
         info!(
@@ -1991,6 +2006,41 @@ mod tests {
             assert_eq!(thread.no_progress_cycles, expected, "attempt {attempt}");
         }
         assert_eq!(thread.consecutive_open_failures, 4);
+    }
+
+    #[test]
+    fn insert_next_uses_the_new_cursor_before_the_ui_has_seen_it() {
+        register_test_media_providers();
+        let (_dir, items) = wav_dir_items("hb-thread-insert-next", 3);
+        let (mut thread, _events_rx) = thread_with_queue(items);
+        let (_added, mut batch) = wav_dir_items("hb-thread-insert-next-batch", 3);
+        let single = batch.pop().unwrap();
+        let first_path = batch[0].get_path().clone();
+
+        thread.jump(1);
+        thread.insert_next(batch);
+        assert_eq!(thread.queue.peek_next_path(), Some(first_path));
+        thread.insert_next(vec![single.clone()]);
+        assert_eq!(
+            thread.queue.peek_next_path().as_ref(),
+            Some(single.get_path())
+        );
+        assert_eq!(thread.queue.current_position(), Some(1));
+        assert_eq!(thread.queue.len(), 6);
+    }
+
+    #[test]
+    fn insert_next_while_stopped_ignores_a_retained_cursor() {
+        register_test_media_providers();
+        let (_dir, items) = wav_dir_items("hb-thread-insert-stopped", 2);
+        let (mut thread, _events_rx) = thread_with_queue(items);
+        thread.queue.set_position(1);
+        let (_added, batch) = wav_dir_items("hb-thread-insert-stopped-batch", 1);
+        let first_path = batch[0].get_path().clone();
+
+        thread.insert_next(batch);
+        assert_eq!(thread.queue.first_playable_path(), Some((first_path, 0)));
+        assert_eq!(thread.queue.current_position(), Some(0));
     }
 
     /// 「立即播放」的原子命令：停止态下追加并只 open 一次。旧 UI 流程

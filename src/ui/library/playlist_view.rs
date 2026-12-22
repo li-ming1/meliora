@@ -9,7 +9,9 @@
 use crate::ui::navigation::ViewSwitchMessage;
 
 use std::{
+    borrow::Cow,
     cell::Cell,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex},
 };
@@ -49,7 +51,7 @@ use crate::ui::{
     library_table::{
         RowCache, cached_row, clear_row_cache, insert_cached_row, row_cache_generation,
     },
-    models::{LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent},
+    models::{CurrentTrack, LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent},
     theme::Theme,
     util::{create_or_retrieve_view, prune_views, reduced_motion_enabled},
 };
@@ -59,7 +61,7 @@ use meliora_library::{
     playlist::{announce_playlist_update, export_playlist},
     types::{DBString, Playlist, PlaylistType, Track},
 };
-use meliora_playback::queue::QueueItemData;
+use meliora_playback::events::PlaybackState;
 
 use super::track_item::TrackPlaylistInfo;
 use crate::ui::design::{ICON_LG, SPACE_MD};
@@ -277,6 +279,9 @@ pub struct PlaylistView {
     /// （预先算好的字段，与 `ReleaseView` 同法）。
     collection_summary: SharedString,
     playlist_track_ids: Arc<Vec<PlaylistTrackRow>>,
+    /// 歌单路径的规范化集合：换曲回调 O(1) 判断当前曲目是否在歌单内。
+    playlist_paths: FxHashSet<PathBuf>,
+    current_track_in_playlist: bool,
     /// 每次加载都自增，使晚于新一轮完成的慢加载不能把它覆盖（与
     /// `Table::reload_rows` 同一个守卫）。
     load_generation: u64,
@@ -294,6 +299,24 @@ pub struct PlaylistView {
     track_row_cache: PlaylistRowCache,
     /// 上一次安排的行预取：（缓存世代号，可见中心）。见 `schedule_row_prefetch`。
     prefetch_state: Rc<Cell<(u64, usize)>>,
+}
+
+fn normalize_playlist_path(path: &Path) -> Cow<'_, Path> {
+    meliora_core::paths::strip_verbatim_prefix_path(path)
+}
+
+fn playlist_path_set(rows: &[PlaylistTrackRow]) -> FxHashSet<PathBuf> {
+    rows.iter()
+        .map(|row| normalize_playlist_path(Path::new(&row.location)).into_owned())
+        .collect()
+}
+
+fn playlist_has_current_track(
+    paths: &FxHashSet<PathBuf>,
+    current_track: Option<&CurrentTrack>,
+) -> bool {
+    current_track
+        .is_some_and(|current| paths.contains(normalize_playlist_path(current.get_path()).as_ref()))
 }
 
 /// 后台加载落地前显示的占位：id 此刻已知，而「我喜欢的」歌单是固定的系统歌单
@@ -357,7 +380,18 @@ impl PlaylistView {
             // SongChanged 级事件频次低，虚拟化钳住重渲成本）。
             if cx.has_global::<PlaybackInfo>() {
                 let current_track = cx.global::<PlaybackInfo>().current_track.clone();
-                cx.observe(&current_track, |_, _, cx| cx.notify()).detach();
+                cx.observe(&current_track, |this, current_track, cx| {
+                    this.current_track_in_playlist = playlist_has_current_track(
+                        &this.playlist_paths,
+                        current_track.read(cx).as_ref(),
+                    );
+                    cx.notify();
+                })
+                .detach();
+                // 头部主按钮的 Play/Pause 图标由播放态驱动：换曲会被上面那条覆盖，
+                // 但暂停/继续不会，缺这条观察就会停在旧图标。
+                let playback_state = cx.global::<PlaybackInfo>().playback_state.clone();
+                cx.observe(&playback_state, |_, _, cx| cx.notify()).detach();
             }
 
             cx.register_command(
@@ -389,6 +423,8 @@ impl PlaylistView {
                 playlist: placeholder,
                 collection_summary,
                 playlist_track_ids: Arc::new(Vec::new()),
+                playlist_paths: FxHashSet::default(),
+                current_track_in_playlist: false,
                 load_generation: 0,
                 views,
                 render_counter,
@@ -443,20 +479,33 @@ impl PlaylistView {
         cx.spawn(async move |this, cx| {
             let loaded = meliora_core::RUNTIME
                 .spawn(async move {
-                    // 查询失败按原样降级为 None（视图保留旧数据），但不静默：照
-                    // sidebar 先例记 warn，使 Err 与 Ok(None) 在日志里可分辨。
-                    let playlist = db::get_playlist(&pool, playlist_id)
-                        .await
-                        .inspect_err(
-                            |err| tracing::warn!(error = %err, "playlist header query failed"),
-                        )
-                        .ok();
-                    let tracks = db::list_playlist_tracks_sorted(&pool, playlist_id, sort_method)
-                        .await
-                        .inspect_err(
-                            |err| tracing::warn!(error = %err, "playlist tracks query failed"),
-                        )
-                        .ok();
+                    // 头部与曲目查询互不依赖，并发发出；查询失败按原样降级为 None
+                    // （视图保留旧数据），但不静默：照 sidebar 先例记 warn，使 Err
+                    // 与 Ok(None) 在日志里可分辨。
+                    let (playlist, tracks) = tokio::join!(
+                        async {
+                            db::get_playlist(&pool, playlist_id)
+                                .await
+                                .inspect_err(|err| {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "playlist header query failed"
+                                    )
+                                })
+                                .ok()
+                        },
+                        async {
+                            db::list_playlist_tracks_sorted(&pool, playlist_id, sort_method)
+                                .await
+                                .inspect_err(|err| {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "playlist tracks query failed"
+                                    )
+                                })
+                                .ok()
+                        },
+                    );
                     (playlist, tracks)
                 })
                 .await
@@ -475,8 +524,12 @@ impl PlaylistView {
                     this.playlist = playlist;
                 }
                 if let Some(tracks) = loaded.1 {
+                    this.playlist_paths = playlist_path_set(tracks.as_slice());
                     this.playlist_track_ids = tracks;
                 }
+                let current_track = cx.global::<PlaybackInfo>().current_track.read(cx);
+                this.current_track_in_playlist =
+                    playlist_has_current_track(&this.playlist_paths, current_track.as_ref());
                 this.views = cx.new(|_| FxHashMap::default());
                 this.render_counter = cx.new(|_| 0);
                 // 缓存行绝不得比 reload 活得更久：曲目列表（连同每一个 track_id）
@@ -669,6 +722,41 @@ impl PlaylistView {
         })
     }
 
+    fn add_album_tracks_to_playlist(
+        &mut self,
+        album_id: i64,
+        target_position: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        let playlist_id = self.playlist.id;
+        let pool = cx.global::<Pool>().0.clone();
+        let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
+
+        cx.spawn(async move |_, cx| {
+            let task = meliora_core::RUNTIME.spawn(async move {
+                let tracks = db::list_tracks_in_album(&pool, album_id).await?;
+                let track_ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
+                db::add_playlist_items(&pool, playlist_id, &track_ids, target_position).await
+            });
+
+            match task.await {
+                Ok(Ok(inserted)) if inserted.is_empty() => return,
+                Ok(Ok(_)) => {}
+                Ok(Err(err)) => {
+                    error!("could not add album tracks to playlist: {err:?}");
+                    return;
+                }
+                Err(err) => {
+                    error!("add album tracks to playlist task panicked: {err:?}");
+                    return;
+                }
+            }
+
+            announce_playlist_update(&playlist_tracker, cx, playlist_id);
+        })
+        .detach();
+    }
+
     fn add_tracks_to_playlist(
         &mut self,
         track_ids: Vec<i64>,
@@ -687,6 +775,7 @@ impl PlaylistView {
             });
 
             match task.await {
+                Ok(Ok(inserted)) if inserted.is_empty() => return,
                 Ok(Ok(_)) => {}
                 Ok(Err(err)) => {
                     error!("could not add tracks to playlist: {err:?}");
@@ -843,8 +932,10 @@ impl Render for PlaylistView {
                                             .child(playback_controls(
                                                 "playlist",
                                                 !self.playlist_track_ids.is_empty(),
-                                                false,
-                                                false,
+                                                // 播放状态和歌单行变化时更新；render 只读取缓存值。
+                                                self.current_track_in_playlist,
+                                                cx.global::<PlaybackInfo>().playback_state.read(cx)
+                                                    == &PlaybackState::Playing,
                                                 {
                                                     // 点击时按屏上快照建队列（所见即所得）：
                                                     // 播放的顺序正是用户看到的顺序，而不是在
@@ -1071,11 +1162,11 @@ impl Render for PlaylistView {
                                 move |this: &mut PlaylistView, drag_data: &AlbumDragData, _, cx| {
                                     let drop_target = this.drag_drop_manager.read(cx).state.drop_target;
                                     let target_position = this.resolve_target_position(drop_target, cx);
-
-                                    if let Ok(tracks) = cx.list_tracks_in_album(drag_data.album_id) {
-                                        let track_ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
-                                        this.add_tracks_to_playlist(track_ids, target_position, cx);
-                                    }
+                                    this.add_album_tracks_to_playlist(
+                                        drag_data.album_id,
+                                        target_position,
+                                        cx,
+                                    );
 
                                     this.drag_drop_manager.update(cx, |m, _| m.state.end_drag());
                                     cx.notify();
@@ -1245,14 +1336,28 @@ impl Render for PlaylistView {
     }
 }
 
-/// `None` = 查询失败（DB 错误），调用方按「失败保留旧快照」惯例处理——
-/// 绝不能把 Err 吞成空表再去替换队列（bd71f6e0ec 同型：静默清空队列）。
-pub fn find_playlist_tracks(cx: &mut App, playlist_id: i64) -> Option<Vec<QueueItemData>> {
-    match cx.list_playlist_tracks(playlist_id) {
-        Ok(rows) => Some(queue_items_from_playlist_rows(&rows)),
-        Err(err) => {
-            tracing::warn!("playlist {playlist_id}: could not load tracks: {err}");
-            None
-        }
+#[cfg(test)]
+mod tests {
+    use super::{playlist_has_current_track, playlist_path_set};
+    use crate::ui::models::CurrentTrack;
+    use meliora_library::db::PlaylistTrackRow;
+    use std::path::PathBuf;
+
+    #[test]
+    fn playlist_membership_matches_current_path_and_handles_empty_state() {
+        let path = PathBuf::from("music/current-track.flac");
+        let rows = [PlaylistTrackRow {
+            playlist_item_id: 1,
+            track_id: 7,
+            album_id: 2,
+            location: path.to_string_lossy().into_owned(),
+        }];
+        let current = CurrentTrack::new(path);
+        let outside = CurrentTrack::new(PathBuf::from("music/other-track.flac"));
+        let paths = playlist_path_set(&rows);
+
+        assert!(playlist_has_current_track(&paths, Some(&current)));
+        assert!(!playlist_has_current_track(&paths, Some(&outside)));
+        assert!(!playlist_has_current_track(&paths, None));
     }
 }

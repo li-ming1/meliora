@@ -111,6 +111,9 @@ pub struct InfoSection {
     like_request: LikeRequest,
     queue_item_data: Option<Entity<Option<QueueItemUIData>>>,
     queue_item_subscription: Option<Subscription>,
+    /// 当前订阅对应的队列条目（uid + 路径）：同一条目在队列其他变更通知下
+    /// 不必反复拆装观察者，只有条目身份或路径变化才重订。
+    queue_item_key: Option<(u64, PathBuf)>,
 }
 
 impl HasLikedState for InfoSection {
@@ -209,6 +212,7 @@ impl InfoSection {
                 like_request: LikeRequest::default(),
                 queue_item_data: None,
                 queue_item_subscription: None,
+                queue_item_key: None,
             };
             info_section.update_track_metadata(&initial_metadata);
             #[cfg(feature = "kugou")]
@@ -250,49 +254,58 @@ impl InfoSection {
 
     /// 把队列条目的订阅重新接到当前队列位置上的那个条目，并采用它已持有的展示数据。
     fn resolve_queue_item_metadata(&mut self, cx: &mut Context<Self>) {
-        // drop 会取消订阅；detach 则让整个会话期间旧队列条目实体上仍挂着一个活跃
-        // 观察者（还让它继续触发）。
-        drop(self.queue_item_subscription.take());
-        self.queue_item_data = None;
-
         let queue = cx.global::<Models>().queue.read(cx);
         let position = queue.position;
         let item = queue.data.read_recovered().get(position).cloned();
 
-        let Some(item) = item else { return };
+        let Some(item) = item else {
+            drop(self.queue_item_subscription.take());
+            self.queue_item_data = None;
+            self.queue_item_key = None;
+            return;
+        };
 
         // 队列位置是"什么在播放"的唯一真相源；这里以 `current_track_path` 为准会让
         // 路径落后于队列时（例如会话恢复之后才刷新的在线 URL）封面必坏，出现队列条目
         // 有图而本区缩略图空白的状态。句柄来自 UI 侧的元数据旁表（P2-B 第 4 步）：
         // 同一 uid 恒解析到同一实体，而当前曲目的 uid 在队列里是活的，所以保留的句柄
         // 与下面的订阅都不可能过期。
-        let data = queue_metadata::queue_ui_data(cx, &item);
-        self.queue_item_data = Some(data.clone());
+        let key = (item.uid(), item.get_path().to_path_buf());
+        if self.queue_item_key.as_ref() != Some(&key) {
+            // drop 会取消订阅；detach 则让整个会话期间旧队列条目实体上仍挂着一个活跃
+            // 观察者（还让它继续触发）。
+            drop(self.queue_item_subscription.take());
+            let data = queue_metadata::queue_ui_data(cx, &item);
+            self.queue_item_data = Some(data.clone());
 
-        // SongChanged 先于 QueuePositionChanged 广播，所以这段可能在 UI 位置还指向
-        // 上一首时运行。只从真正装着那首刚开始曲目的槽位填名字——从过期槽位填会把
-        // 错误曲目的名字锁住（随后的"仅在缺失时填"策略又会挡住位置变化那次解析去纠正）。
+            // SongChanged 先于 QueuePositionChanged 广播，所以这段可能在 UI 位置还指向
+            // 上一首时运行。只从真正装着那首刚开始曲目的槽位填名字——从过期槽位填会把
+            // 错误曲目的名字锁住（随后的"仅在缺失时填"策略又会挡住位置变化那次解析去纠正）。
+            let item_path = key.1.clone();
+            let subscription = cx.observe(&data, move |this: &mut Self, data, cx| {
+                let data = data.read(cx).clone();
+                if let Some(data) = data
+                    && this
+                        .current_track_path
+                        .as_ref()
+                        .is_some_and(|path| *path == item_path)
+                {
+                    this.fill_missing_names(data);
+                    cx.notify();
+                }
+            });
+            self.queue_item_subscription = Some(subscription);
+            self.queue_item_key = Some(key);
+        }
+
         let slot_is_current = self
             .current_track_path
             .as_ref()
             .is_some_and(|path| path == item.get_path());
-
-        let item_path = item.get_path().clone();
-        let subscription = cx.observe(&data, move |this: &mut Self, data, cx| {
-            let data = data.read(cx).clone();
-            if let Some(data) = data
-                && this
-                    .current_track_path
-                    .as_ref()
-                    .is_some_and(|path| *path == item_path)
-            {
-                this.fill_missing_names(data);
-                cx.notify();
-            }
-        });
-        self.queue_item_subscription = Some(subscription);
-
-        let data = data.read(cx).clone();
+        let data = self
+            .queue_item_data
+            .as_ref()
+            .and_then(|data| data.read(cx).clone());
         if slot_is_current && let Some(data) = data {
             self.fill_missing_names(data);
             cx.notify();
@@ -501,19 +514,17 @@ impl InfoSection {
                         .ok()
                         .flatten();
                     let track = track?;
-                    let can_navigate_to_artist =
-                        meliora_library::db::artist_ids_for_track(&pool, track.id)
-                            .await
-                            .map(|v| !v.is_empty())
-                            .unwrap_or(false);
-                    let is_liked = meliora_library::db::playlist_has_track(
-                        &pool,
-                        LIKED_SONGS_PLAYLIST_ID,
-                        track.id,
-                    )
-                    .await
-                    .ok()
-                    .flatten();
+                    // 艺人关联与点赞状态只依赖 track.id，互不依赖：并发查询。
+                    let (artist_ids, is_liked) = tokio::join!(
+                        meliora_library::db::artist_ids_for_track(&pool, track.id),
+                        meliora_library::db::playlist_has_track(
+                            &pool,
+                            LIKED_SONGS_PLAYLIST_ID,
+                            track.id,
+                        ),
+                    );
+                    let can_navigate_to_artist = artist_ids.map(|v| !v.is_empty()).unwrap_or(false);
+                    let is_liked = is_liked.ok().flatten();
 
                     Some(((*track).clone(), can_navigate_to_artist, is_liked))
                 })

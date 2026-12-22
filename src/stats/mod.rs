@@ -138,40 +138,52 @@ pub fn song_info(
 
     #[cfg(feature = "online_sources")]
     {
-        let item = queue.update(cx, |q, _| {
-            q.data
-                .read()
-                .ok()
-                .and_then(|items| items.iter().find(|item| item.get_path() == path).cloned())
-        });
+        // 正常在线播放的 URL 已在流注册表里：直接按注册表身份出键，
+        // 省掉 SongChanged 时对整条队列的线性查找（大队列下是 O(n) 路径比较）。
+        let identified = identify_path(path);
+        let (key, fallback_meta) = if let Some(matched) = &identified {
+            let key = match &matched.identity {
+                OnlineIdentity::Kugou { mix_song_id, .. } => format!("kugou:{mix_song_id}"),
+            };
+            (key, None)
+        } else {
+            let found = queue.update(cx, |q, _| {
+                let items = q.data.read().ok()?;
+                let item = items.iter().find(|item| item.get_path() == path)?;
+                match item.online_identity() {
+                    // 已知口径限制：mix_song_id=0（端点省略 id 的哨兵，见 online_sources/kugou.rs
+                    // 的注册表守卫）的曲目全部并进 kugou:0 一个键——去重侧已加 0 守卫（ui/kugou.rs），
+                    // 统计侧改键会制造历史孤儿行，维持现状。
+                    Some(OnlineIdentity::Kugou { mix_song_id, .. }) => {
+                        let meta = item
+                            .persisted_display()
+                            .map(|(name, artist, _, _)| TrackMeta {
+                                title: name.unwrap_or_default(),
+                                artist: artist.unwrap_or_default(),
+                                album: String::new(),
+                            });
+                        Some((format!("kugou:{mix_song_id}"), meta))
+                    }
+                    None => None,
+                }
+            });
 
-        let identity = item.as_ref().and_then(|item| item.online_identity());
-        // 已知口径限制：mix_song_id=0（端点省略 id 的哨兵，见 online_sources/kugou.rs
-        // 的注册表守卫）的曲目全部并进 kugou:0 一个键——去重侧已加 0 守卫（ui/kugou.rs），
-        // 统计侧改键会制造历史孤儿行，维持现状。
-        let key = match identity {
-            Some(OnlineIdentity::Kugou { mix_song_id, .. }) => format!("kugou:{mix_song_id}"),
-            None => return (format!("hash:{}", url_hash(path)), None),
+            let Some((key, fallback_meta)) = found else {
+                return (format!("hash:{}", url_hash(path)), None);
+            };
+            (key, fallback_meta)
         };
 
         // 编译期注册表会查每个已编译进来 provider 的流映射；命中就意味着这个身份
         // （URL 只存在于产生它的那个服务的映射里）。注册表不认识该 URL 时，退回
         // 队列条目已持久化的展示元数据。
-        let meta = identify_path(path)
+        let meta = identified
             .map(|m| TrackMeta {
                 title: m.title,
                 artist: m.artist,
                 album: m.album,
             })
-            .or_else(|| {
-                item.as_ref().and_then(|item| item.persisted_display()).map(
-                    |(name, artist, _, _)| TrackMeta {
-                        title: name.unwrap_or_default(),
-                        artist: artist.unwrap_or_default(),
-                        album: String::new(),
-                    },
-                )
-            });
+            .or(fallback_meta);
         (key, meta)
     }
 

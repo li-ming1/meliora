@@ -35,8 +35,8 @@ use crate::ui::{
         view_header::detail_close_button,
     },
     models::{
-        LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, is_track_available_snapshot,
-        toggle_album_like,
+        LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, availability_flags,
+        is_track_available_snapshot, toggle_album_like,
     },
     scroll_follow::{FollowTarget, SmoothScrollFollow},
     theme::Theme,
@@ -360,24 +360,28 @@ impl ReleaseView {
         cx.spawn(async move |this, cx| {
             let loaded = meliora_core::RUNTIME
                 .spawn(async move {
-                    // 三条查询各自降级：失败保留上一份可见数据（不静默：照 sidebar
-                    // 先例记 warn，使 Err 与正常空结果在日志里可分辨）。
-                    let album = db::get_album_by_id(&pool, album_id)
-                        .await
-                        .inspect_err(
-                            |err| tracing::warn!(error = %err, "album header query failed"),
-                        )
-                        .ok();
-                    // 查询失败不把可见专辑清空（与 playlist_view 的「失败保留旧快照」
-                    // 同口径）：tracks/all_liked 用 Option 把 Err 与合法的空结果分开，
-                    // 落地时只覆盖成功的那一半。
-                    let tracks = match db::list_tracks_in_album(&pool, album_id).await {
-                        Ok(tracks) => Some(tracks),
-                        Err(err) => {
-                            tracing::warn!(error = %err, "album tracks query failed");
-                            None
-                        }
-                    };
+                    // 头部与曲目查询互不依赖，并发发出；各自降级：失败保留上一份
+                    // 可见数据（不静默：照 sidebar 先例记 warn，使 Err 与正常空结果
+                    // 在日志里可分辨）。
+                    let (album, tracks) = tokio::join!(
+                        async {
+                            db::get_album_by_id(&pool, album_id)
+                                .await
+                                .inspect_err(
+                                    |err| tracing::warn!(error = %err, "album header query failed"),
+                                )
+                                .ok()
+                        },
+                        async {
+                            match db::list_tracks_in_album(&pool, album_id).await {
+                                Ok(tracks) => Some(tracks),
+                                Err(err) => {
+                                    tracing::warn!(error = %err, "album tracks query failed");
+                                    None
+                                }
+                            }
+                        },
+                    );
                     // 与 `compute_all_liked` 完全相同的已点赞专辑检查（含它的空列表
                     // 提前返回），但挪出 UI 线程：这些 id 只在曲目列表加载完后才存在，
                     // 所以检查就搭在这里跑。检查失败保留旧值，不把星标错误地熄灭。
@@ -456,12 +460,7 @@ impl ReleaseView {
         }
         if let Some(tracks) = tracks {
             self.track_ids = tracks.iter().map(|track| track.id).collect();
-            let new_available = Arc::new(
-                tracks
-                    .iter()
-                    .map(|track| is_track_available_snapshot(cx, track))
-                    .collect(),
-            );
+            let new_available = availability_flags(cx, &tracks);
             // 行装配守卫（album_ids 式，先例 artist_detail_view.rs / Table 的
             // clear_row_views）：曲目内容、可用性、艺人名可见性与 vinyl 模式全部未变
             // 时保留行实体缓存与列表状态——`reset_with_uniform_height` 会丢掉滚动

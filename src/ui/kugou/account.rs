@@ -4,13 +4,19 @@ use std::sync::Arc;
 use gpui::{App, Context};
 
 use super::{KugouPlaylistInfo, KugouTrackInfo};
-use crate::ui::online_common::RootCache;
+use crate::ui::{
+    online_common::{RootCache, write_pending_fetches},
+    queue_actions,
+};
 
 pub(crate) static CACHED_PLAYLISTS: RootCache<Vec<KugouPlaylistInfo>> = RootCache::new();
 pub(crate) static CACHED_RECOMMEND: RootCache<Vec<Arc<KugouTrackInfo>>> = RootCache::new();
 
 /// 账号身份变了（登录/登出或换了一个账号）：丢掉所有以登录用户为键的会话缓存。
 pub(crate) fn invalidate_online_account_caches(cx: &mut App) {
+    // 先撤销取流请求和已就绪的待入队结果，释放抓取标记，再清掉旧账号的点击冷却。
+    queue_actions::cancel_online(cx);
+    write_pending_fetches().recent.clear();
     CACHED_PLAYLISTS.clear();
     CACHED_RECOMMEND.clear();
     // 喜欢缓存（星标 + unlike 用的 fileid）同属账号键：登录成功（on_login）与登出

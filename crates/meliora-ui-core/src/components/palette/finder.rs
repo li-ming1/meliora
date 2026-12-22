@@ -1573,7 +1573,7 @@ mod tests {
 // 规则下实现必须落在 trait 所在 crate。TrackList 随迁（bin 的对话框逻辑经
 // import 使用），方法可见性放宽 pub。
 use crate::components::icons::{PLAYLIST, STAR_FILLED};
-use meliora_library::types::{Playlist, PlaylistType};
+use meliora_library::types::{Playlist, PlaylistTarget, PlaylistType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackList {
@@ -1614,7 +1614,7 @@ impl TrackList {
     }
 }
 
-impl PaletteItem for (TrackList, Playlist, bool) {
+impl PaletteItem for (TrackList, PlaylistTarget, bool) {
     fn left_content(&self, cx: &mut App) -> Option<FinderItemLeft> {
         self.1.left_content(cx)
     }
@@ -1657,6 +1657,23 @@ impl PaletteItem for Playlist {
             name = self.name.0.as_str()
         )
         .into()
+    }
+
+    fn right_content(&self, _: &mut App) -> Option<SharedString> {
+        None
+    }
+}
+
+impl PaletteItem for PlaylistTarget {
+    fn left_content(&self, _: &mut App) -> Option<FinderItemLeft> {
+        Some(FinderItemLeft::Icon(match self.playlist_type {
+            PlaylistType::User => PLAYLIST.into(),
+            PlaylistType::System => STAR_FILLED.into(),
+        }))
+    }
+
+    fn middle_content(&self, _: &mut App) -> SharedString {
+        tr!("UPDATE_PLAYLIST", name = self.name.0.as_str()).into()
     }
 
     fn right_content(&self, _: &mut App) -> Option<SharedString> {

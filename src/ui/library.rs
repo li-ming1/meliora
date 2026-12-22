@@ -502,9 +502,30 @@ impl Library {
                 .global::<meliora_settings::SettingsGlobal>()
                 .model
                 .clone();
+            let mut last_layout = {
+                let settings = settings.read(cx);
+                (
+                    settings.interface.full_width_library,
+                    settings.interface.two_column_library,
+                )
+            };
             cx.observe(&settings, {
                 let switcher_model = switcher_model.clone();
                 move |this: &mut Library, _, cx| {
+                    let layout = {
+                        let settings = cx
+                            .global::<meliora_settings::SettingsGlobal>()
+                            .model
+                            .read(cx);
+                        (
+                            settings.interface.full_width_library,
+                            settings.interface.two_column_library,
+                        )
+                    };
+                    if layout == last_layout {
+                        return;
+                    }
+                    last_layout = layout;
                     this.sync_visible_views(&switcher_model, cx);
                     cx.notify();
                 }

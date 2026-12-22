@@ -9,6 +9,7 @@ use tracing::{debug, info, warn};
 
 use crate::ui::{
     actions::*,
+    queue_actions::QueueIntent,
     settings::{SettingsSectionKind, open_settings_window, open_settings_window_with_section},
     troubleshooting::{copy_troubleshooting_info, open_log},
 };
@@ -235,46 +236,26 @@ fn issues(_: &Issues, cx: &mut App) {
 }
 
 fn shuffle_all(_: &ShuffleAll, cx: &mut App) {
-    // 全库查询与逐曲目的条目构建过去跑在 UI 线程上；10 万曲目的库里那会把主线程
-    // 冻住几百 ms。条目携带的是纯数据——逐行的 UI 元数据住在 queue_metadata 旁表里，
-    // 首次使用时才在 UI 线程上解析——所以线程外不会构建任何 GPUI 拥有的东西。
+    // 全库查询与逐曲目的条目构建跑在运行时上（不在 UI 线程）；10 万曲目的库里
+    // 那会把主线程冻住几百 ms。条目携带的是纯数据——逐行的 UI 元数据住在
+    // queue_metadata 旁表里，首次使用时才在 UI 线程上解析——线程外不构建任何
+    // GPUI 拥有的东西。
     let pool = cx.global::<Pool>().0.clone();
-    cx.spawn(async move |cx| {
-        // 失败保留旧队列（"失败保留旧快照"惯例）：查询失败若吞错为空表，下面
-        // 会 replace_queue(空) 把队列直接清空。空库（Ok(空 vec)）是合法状态，
-        // 维持"替换为空"的现有行为。
-        let tracks = match meliora_core::RUNTIME
-            .spawn(async move { db::list_all_tracks(&pool).await })
-            .await
-        {
-            // JoinError：RUNTIME 任务级失败（阻塞池关闭/任务 panic）
-            Err(join_err) => {
-                warn!("shuffle all: track list task failed: {join_err}, keeping previous queue");
-                return;
-            }
-            // DB 错误：不开 shuffle、不 replace，保留旧队列
-            Ok(Err(db_err)) => {
-                warn!("shuffle all: could not load tracks: {db_err}, keeping previous queue");
-                return;
-            }
-            Ok(Ok(tracks)) => tracks,
-        };
-
-        let items: Vec<QueueItemData> = tracks
-            .into_iter()
-            .map(|(path, id, album_id)| QueueItemData::new(path.into(), Some(id), Some(album_id)))
-            .collect();
-
-        cx.update(|cx| {
-            let interface = cx.global::<PlaybackInterface>();
-
-            if !(*cx.global::<PlaybackInfo>().shuffling.read(cx)) {
-                interface.toggle_shuffle();
-            }
-            interface.replace_queue(items);
-        });
-    })
-    .detach();
+    let task = meliora_core::RUNTIME.spawn(async move {
+        db::list_all_tracks(&pool).await.map(|tracks| {
+            tracks
+                .into_iter()
+                .map(|(path, id, album_id)| {
+                    QueueItemData::new(path.into(), Some(id), Some(album_id))
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+    // 空库可以替换为空队列，查询失败则保留原队列和随机播放状态。
+    QueueIntent::Play.after(cx, task, |cx, result| match result {
+        Ok(items) => cx.global::<PlaybackInterface>().shuffle_queue(items),
+        Err(err) => warn!("shuffle all: could not load tracks: {err}, keeping previous queue"),
+    });
 }
 
 fn undo(_: &Undo, cx: &mut App) {

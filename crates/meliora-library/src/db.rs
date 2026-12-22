@@ -7,7 +7,7 @@
 //! 分块绑定上限 `SQL_BIND_CHUNK`（900）与 `in_placeholders` 是同一口径：任何手拼
 //! `IN (?,?,...)` 的地方必须经它，否则歌单规模到千级时会撞后端参数上限。
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -24,7 +24,9 @@ use sqlx::{
 };
 use tracing::{debug, info, warn};
 
-use super::types::{Album, Artist, ArtistWithCounts, Playlist, PlaylistItem, Track};
+use super::types::{
+    Album, Artist, ArtistWithCounts, Playlist, PlaylistItem, PlaylistTarget, Track,
+};
 
 /// 迁移版本中记录的校验和可能只因旧版 Windows 数据库以不同行尾写入才对不上的那些；
 /// 打开路径会重写这些校验和并重试，而不是直接失败。
@@ -636,73 +638,52 @@ pub async fn add_playlist_item(
         .last_insert_rowid())
 }
 
-/// 批量追加曲目进歌单并可选搬到目标位，返回新条目的 item_id。逐条仍跑同一
-/// add_track.sql，位置语义与循环调用 add_playlist_item 完全一致；区别在于
-/// 整批共享一次连接租借与一次 commit，取代每首歌一次 autocommit 往返
-/// （同 add_tracks_to_playlist_if_missing 的批量理由）。target_position 命中
-/// 时在同一事务内一次区间平移让位 + 逐条定位块内条目，全部生效或全部回滚。
+/// 已在歌单中的曲目保留原位，批内重复只取第一次，按输入顺序返回新增条目的 id。
+/// 指定落点时只给实际新增的曲目腾位置。整批同事务提交，失败全回滚。
 pub async fn add_playlist_items(
     pool: &SqlitePool,
     playlist_id: i64,
     track_ids: &[i64],
     target_position: Option<i64>,
 ) -> sqlx::Result<Vec<i64>> {
-    let insert_query = include_str!("../../../queries/playlist/add_track.sql");
-    let max_position_query = include_str!("../../../queries/playlist/playlist_max_position.sql");
-
-    let mut tx = pool.begin().await?;
-
-    // 追加块的起始 position：add_track.sql 恒取 MAX+1，块内逐条 +1 连续排布
-    let first_position: Option<i64> = match target_position {
-        Some(_) => {
-            let max: i64 = sqlx::query_scalar(max_position_query)
-                .bind(playlist_id)
-                .fetch_one(&mut *tx)
-                .await?;
-            Some(max + 1)
-        }
-        None => None,
-    };
-
-    let mut item_ids = Vec::with_capacity(track_ids.len());
-    for &track_id in track_ids {
-        let item_id = sqlx::query(insert_query)
-            .bind(playlist_id)
-            .bind(track_id)
-            .execute(&mut *tx)
-            .await?
-            .last_insert_rowid();
-        item_ids.push(item_id);
+    if track_ids.is_empty() {
+        return Ok(Vec::new());
     }
 
-    // 目标位取自既有条目的 position（或其 +1），不会大于追加块首（MAX+1），
-    // 故只需上移分支。一次平移（position >= 目标位整体 +块长）让既有行与刚
-    // 追加的块同时让位，再逐条定位到目标位 + offset：O(受让行数+块长) 行更新，
-    // 避免逐条「区间上移+定位」的 O(块长×区间) 写放大（15 曲专辑拖到 3000 曲
-    // 歌单顶由 ~4.5 万行降为 ~3 千行）。(playlist_id, position) 仅普通索引
-    // （idx_playlist_item_playlist_position），平移中间态无唯一约束冲突。
-    // 等于块顶即已在目标位，跳过（对齐 move_playlist_item 的同位早退）。
-    if let (Some(new_position), Some(first_position)) = (target_position, first_position)
-        && new_position < first_position
+    // 查重前先拿写锁。否则两批都把同一首歌判为缺失，后写者撞唯一索引时，
+    // 本批独有的曲目也会一起回滚。所有分块都使用这一个连接和事务。
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let missing = missing_playlist_track_ids(&mut tx, playlist_id, track_ids).await?;
+    if missing.is_empty() {
+        tx.commit().await?;
+        return Ok(Vec::new());
+    }
+
+    // 单条追加按 MAX(position) + 1 定位。批量路径只查一次最大值，再给每行绑定连续位置。
+    // 目标位早于尾部时先整体后移，再从目标位直接插入。
+    let max_position_query = include_str!("../../../queries/playlist/playlist_max_position.sql");
+    let max_position: i64 = sqlx::query_scalar(max_position_query)
+        .bind(playlist_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let insert_base_position = if let Some(new_position) = target_position
+        && new_position <= max_position
     {
+        // 先挪开既有行，再把新块直接插入腾出的区间，省去逐行 UPDATE 新条目的回写。
         sqlx::query(include_str!(
             "../../../queries/playlist/shift_positions_up.sql"
         ))
-        .bind(item_ids.len() as i64)
+        .bind(missing.len() as i64)
         .bind(playlist_id)
         .bind(new_position)
         .execute(&mut *tx)
         .await?;
-        for (offset, &item_id) in item_ids.iter().enumerate() {
-            sqlx::query(include_str!(
-                "../../../queries/playlist/set_item_position.sql"
-            ))
-            .bind(new_position + offset as i64)
-            .bind(item_id)
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
+        new_position - 1
+    } else {
+        max_position
+    };
+    let item_ids =
+        insert_playlist_items_in_tx(&mut tx, playlist_id, insert_base_position, &missing).await?;
 
     tx.commit().await?;
     Ok(item_ids)
@@ -742,6 +723,12 @@ pub async fn list_all_playlists(pool: &SqlitePool) -> sqlx::Result<Arc<Vec<Playl
     let query = include_str!("../../../queries/playlist/get_all_playlists.sql");
 
     Ok(Arc::new(sqlx::query_as(query).fetch_all(pool).await?))
+}
+
+pub async fn list_playlist_targets(pool: &SqlitePool) -> sqlx::Result<Vec<PlaylistTarget>> {
+    let query = include_str!("../../../queries/playlist/list_playlist_targets.sql");
+
+    sqlx::query_as(query).fetch_all(pool).await
 }
 
 pub async fn get_playlist(pool: &SqlitePool, playlist_id: i64) -> sqlx::Result<Arc<Playlist>> {
@@ -1026,33 +1013,75 @@ pub async fn add_tracks_to_playlist_if_missing(
     playlist_id: i64,
     track_ids: &[i64],
 ) -> sqlx::Result<()> {
-    // 一次整歌单 SELECT 取代逐曲目的「先查再插」那一对（对上千家曲的专辑就是 3000 次
-    // 往返）；唯一 (playlist_id, track_id) 索引仍作最后防线，且每次插入都跑同一条
-    // add_track.sql 位置查询，位置语义因此不变。整批共用单个事务，而不是每曲目一次
-    // autocommit 往返（形态与 `playlist::replace_playlist_tracks` 相同）
-    let query = include_str!("../../../queries/playlist/playlist_track_ids.sql");
-    let existing: HashSet<i64> = sqlx::query_scalar(query)
-        .bind(playlist_id)
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .collect();
+    add_playlist_items(pool, playlist_id, track_ids, None)
+        .await
+        .map(|_| ())
+}
 
-    let insert_query = include_str!("../../../queries/playlist/add_track.sql");
-    let mut tx = pool.begin().await?;
+async fn missing_playlist_track_ids(
+    connection: &mut SqliteConnection,
+    playlist_id: i64,
+    track_ids: &[i64],
+) -> sqlx::Result<Vec<i64>> {
+    let mut existing = HashSet::new();
+    for chunk in track_ids.chunks(SQL_BIND_CHUNK) {
+        let sql = format!(
+            include_str!("../../../queries/playlist/playlist_existing_track_ids_for_batch.sql"),
+            in_placeholders(chunk.len())
+        );
+        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql)).bind(playlist_id);
+        for &track_id in chunk {
+            query = query.bind(track_id);
+        }
+        existing.extend(query.fetch_all(&mut *connection).await?);
+    }
 
+    let mut missing = Vec::with_capacity(track_ids.len());
     for &track_id in track_ids {
-        if !existing.contains(&track_id) {
-            sqlx::query(insert_query)
-                .bind(playlist_id)
-                .bind(track_id)
-                .execute(&mut *tx)
-                .await?;
+        if existing.insert(track_id) {
+            missing.push(track_id);
         }
     }
 
-    tx.commit().await?;
-    Ok(())
+    Ok(missing)
+}
+
+/// 在调用方事务中从 base_position 后开始分块插入曲目，并按输入顺序返回新条目 id。
+/// SQLite 的 RETURNING 输出顺序未定义，因此每块按 track_id 建映射后恢复调用顺序。
+pub(crate) async fn insert_playlist_items_in_tx(
+    connection: &mut SqliteConnection,
+    playlist_id: i64,
+    base_position: i64,
+    track_ids: &[i64],
+) -> sqlx::Result<Vec<i64>> {
+    let mut item_ids = Vec::with_capacity(track_ids.len());
+    for (chunk_index, chunk) in track_ids.chunks(SQL_BIND_CHUNK).enumerate() {
+        let encoded_ids = serde_json::to_string(chunk)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let query = sqlx::query_as::<_, (i64, i64)>(include_str!(
+            "../../../queries/playlist/insert_playlist_items_chunk.sql"
+        ))
+        .bind(encoded_ids)
+        .bind(playlist_id)
+        .bind(base_position + (chunk_index * SQL_BIND_CHUNK) as i64);
+
+        let inserted: HashMap<i64, i64> = query
+            .fetch_all(&mut *connection)
+            .await?
+            .into_iter()
+            .map(|(item_id, track_id)| (track_id, item_id))
+            .collect();
+
+        for track_id in chunk {
+            let Some(item_id) = inserted.get(track_id) else {
+                return Err(sqlx::Error::Protocol(
+                    "bulk playlist insert did not return every inserted track".into(),
+                ));
+            };
+            item_ids.push(*item_id);
+        }
+    }
+    Ok(item_ids)
 }
 
 pub async fn remove_tracks_from_playlist(

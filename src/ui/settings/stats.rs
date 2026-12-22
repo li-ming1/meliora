@@ -368,21 +368,27 @@ impl StatsSettings {
             let base = meliora_core::RUNTIME
                 .spawn(async move {
                     let since = crate::stats::epoch_ts();
-                    let daily = match queries::daily_sums(&pool, since).await {
-                        Ok(rows) => rows,
-                        Err(err) => {
-                            tracing::warn!(?err, "stats: daily sums query failed");
-                            return None;
-                        }
-                    };
-                    let hours = match queries::hour_histogram(&pool, since).await {
-                        Ok(rows) => rows,
-                        Err(err) => {
-                            tracing::warn!(?err, "stats: hour histogram query failed");
-                            return None;
-                        }
-                    };
-                    Some((daily, hours))
+                    let (daily, hours) = tokio::join!(
+                        async {
+                            match queries::daily_sums(&pool, since).await {
+                                Ok(rows) => Some(rows),
+                                Err(err) => {
+                                    tracing::warn!(?err, "stats: daily sums query failed");
+                                    None
+                                }
+                            }
+                        },
+                        async {
+                            match queries::hour_histogram(&pool, since).await {
+                                Ok(rows) => Some(rows),
+                                Err(err) => {
+                                    tracing::warn!(?err, "stats: hour histogram query failed");
+                                    None
+                                }
+                            }
+                        },
+                    );
+                    Some((daily?, hours?))
                 })
                 .await;
             if let Ok(Some((daily, hours))) = base {

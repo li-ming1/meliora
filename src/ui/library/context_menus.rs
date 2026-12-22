@@ -13,8 +13,9 @@ use crate::ui::{
     components::icons::{STAR, STAR_FILLED},
     library::add_to_playlist::{open_add_album_to_playlist, open_add_to_playlist},
     library_access::LibraryAccess,
-    models::{Models, PlaybackInfo, PlaylistInfoTransfer},
+    models::{Models, PlaylistInfoTransfer},
     navigation::ViewSwitchMessage,
+    queue_actions::QueueIntent,
 };
 use meliora_library::{
     db::{self},
@@ -22,11 +23,7 @@ use meliora_library::{
     scan::ScanInterface,
     types::{Album, Track},
 };
-use meliora_playback::{
-    events::PlaybackState,
-    interface::{PlaybackInterface, replace_queue},
-    queue::QueueItemData,
-};
+use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData};
 
 #[derive(Clone, Copy)]
 pub struct PlaylistMenuInfo {
@@ -50,10 +47,8 @@ pub fn queue_items_from_tracks(tracks: &[Track]) -> Vec<QueueItemData> {
         .collect()
 }
 
-/// 歌单行 → 队列项，`queue_items_from_tracks` 的 `PlaylistTrackRow` 姊妹。三处
-/// 逐字重复同一条映射（右键菜单的"立即播放/下一首播放"、歌单页的"播放全部"、
-/// `find_playlist_tracks`），而同样的"不做逐行 `exists()` 探测"理由此前只在菜单
-/// 那一处写过。
+/// 歌单行 → 队列项，`queue_items_from_tracks` 的 `PlaylistTrackRow` 姊妹。
+/// 不做逐行 `exists()` 探测：调用方交来整张歌单，播放引擎会跳过已丢失的文件。
 pub fn queue_items_from_playlist_rows(rows: &[db::PlaylistTrackRow]) -> Vec<QueueItemData> {
     rows.iter()
         .map(|row| {
@@ -90,20 +85,51 @@ impl Default for AlbumContextMenuContext {
     }
 }
 
+/// 专辑、歌单和文件浏览共用同一组列表操作。登记时决定先后，执行时再读取播放状态。
+pub(super) enum BatchAction {
+    PlayNow,
+    PlayNext,
+    Enqueue,
+    Replace,
+    ReplaceFrom(PathBuf),
+    Shuffle,
+}
+
+impl BatchAction {
+    pub(super) fn intent(&self) -> QueueIntent {
+        match self {
+            Self::PlayNext | Self::Enqueue => QueueIntent::Add,
+            Self::PlayNow | Self::Replace | Self::ReplaceFrom(_) | Self::Shuffle => {
+                QueueIntent::Play
+            }
+        }
+    }
+
+    pub(super) fn apply(self, cx: &mut App, items: Vec<QueueItemData>) {
+        let playback = cx.global::<PlaybackInterface>();
+        match self {
+            Self::PlayNow => playback.queue_and_play(items),
+            Self::PlayNext => playback.insert_next(items),
+            Self::Enqueue => playback.queue_list(items),
+            Self::Replace => playback.replace_queue(items),
+            Self::ReplaceFrom(path) => {
+                if let Some(index) = items.iter().position(|item| item.get_path() == &path) {
+                    playback.replace_queue_with_index(items, index);
+                } else {
+                    playback.replace_queue(items);
+                }
+            }
+            Self::Shuffle => playback.shuffle_queue(items),
+        }
+    }
+}
+
 pub fn play_from_track(cx: &mut App, track: &Track, queue_items: Vec<QueueItemData>) {
     if !is_track_available(track) || queue_items.is_empty() {
         return;
     }
-
-    let playback_interface = cx.global::<PlaybackInterface>();
-    if let Some(index) = queue_items
-        .iter()
-        .position(|item| item.get_path() == &track.location)
-    {
-        playback_interface.replace_queue_with_index(queue_items, index);
-    } else {
-        playback_interface.replace_queue(queue_items);
-    }
+    let action = BatchAction::ReplaceFrom(track.location.clone());
+    QueueIntent::Play.run(cx, move |cx| action.apply(cx, queue_items));
 }
 
 pub fn play_from_track_listing(
@@ -112,29 +138,30 @@ pub fn play_from_track_listing(
     playlist_id: Option<i64>,
     queue_context: Option<Arc<Vec<Track>>>,
 ) {
-    let queue_items = if let Some(tracks) = queue_context {
-        queue_items_from_tracks(&tracks)
-    } else if let Some(playlist_id) = playlist_id {
-        let rows = cx.list_playlist_tracks(playlist_id).unwrap_or_else(|e| {
-            tracing::warn!("track listing load failed: {e}");
-            Arc::default()
-        });
-        queue_items_from_playlist_rows(&rows)
-    } else if let Some(album_id) = track.album_id {
-        let tracks = cx.list_tracks_in_album(album_id).unwrap_or_else(|e| {
-            tracing::warn!("track listing load failed: {e}");
-            Arc::default()
-        });
-        queue_items_from_tracks(&tracks)
-    } else {
-        vec![queue_item_data(
-            track.location.clone(),
-            track.id,
-            track.album_id,
-        )]
-    };
-
-    play_from_track(cx, track, queue_items);
+    let pool = cx.global::<meliora_library::Pool>().0.clone();
+    let track = track.clone();
+    let album_id = track.album_id;
+    let task = meliora_core::RUNTIME.spawn(async move {
+        let items = if let Some(tracks) = queue_context {
+            queue_items_from_tracks(&tracks)
+        } else if let Some(playlist_id) = playlist_id {
+            let rows = db::list_playlist_tracks(&pool, playlist_id).await?;
+            queue_items_from_playlist_rows(&rows)
+        } else if let Some(album_id) = album_id {
+            let tracks = db::list_tracks_in_album(&pool, album_id).await?;
+            queue_items_from_tracks(&tracks)
+        } else {
+            vec![queue_item_data(track.location.clone(), track.id, album_id)]
+        };
+        Ok::<_, sqlx::Error>((track, items))
+    });
+    QueueIntent::Play.after(cx, task, |cx, loaded| match loaded {
+        Ok((track, items)) if !items.is_empty() && is_track_available(&track) => {
+            BatchAction::ReplaceFrom(track.location).apply(cx, items);
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!("track listing load failed: {err}"),
+    });
 }
 
 /// 曲目点赞/取消赞切换用的星标图标与本地化标签，按当前已点赞状态取键
@@ -185,54 +212,21 @@ pub fn remove_from_playlist(
     .detach();
 }
 
-/// 「下一首播放」插入点占据的队列槽位：当前播放项之后一位；停止态（无当前
-/// 曲目）插队头。queue.position 的 0 是双义哨兵——停止态下它表示「没有当前
-/// 曲目」（thread.rs 的撤销路径置 0，stop() 后也可能残留旧值），此时 +1 会
-/// 把「下一首」插到第 1 位、跳过队头；播放态的 0 则真的是「队头在播」，
-/// 照旧 +1。所有「下一首播放」消费点必须经它取插入位（契约：queue.position
-/// 的 0 同为双义值，消费侧一律加播放态守卫）。
-pub(crate) fn next_queue_position(cx: &App) -> usize {
-    let position = cx.global::<Models>().queue.read(cx).position;
-    let stopped = *cx.global::<PlaybackInfo>().playback_state.read(cx) == PlaybackState::Stopped;
-    if stopped { 0 } else { position + 1 }
-}
-
 pub(crate) fn play_now(cx: &mut App, data: QueueItemData) {
     // 追加与开播是播放线程内的一个原子命令：不再先猜长度再发 Jump。
-    cx.global::<PlaybackInterface>().queue_and_play(vec![data]);
+    QueueIntent::Play.run(cx, move |cx| {
+        cx.global::<PlaybackInterface>().queue_and_play(vec![data]);
+    });
 }
 
 pub(crate) fn play_next(cx: &mut App, data: QueueItemData) {
-    let queue_position = next_queue_position(cx);
-    cx.global::<PlaybackInterface>()
-        .insert_at(data, queue_position);
+    QueueIntent::Add.run(cx, move |cx| {
+        cx.global::<PlaybackInterface>().insert_next(vec![data]);
+    });
 }
 
 pub(crate) fn queue_item(cx: &mut App, data: QueueItemData) {
-    cx.global::<PlaybackInterface>().queue(data);
-}
-
-/// 把 `items` 追加到队列并立即播放其中第一条可播条目。追加与开播是播放
-/// 线程内的一个原子命令：UI 不猜队列长度再发 `Jump`（旧流程在停止态会二次
-/// open、镜像滞后时会跳错条目、随机播放时批首会落到洗牌槽位之外）。
-pub(crate) fn play_items_now(cx: &mut App, items: impl IntoIterator<Item = QueueItemData>) {
-    let items: Vec<_> = items.into_iter().collect();
-    if items.is_empty() {
-        return;
-    }
-    cx.global::<PlaybackInterface>().queue_and_play(items);
-}
-
-/// 把 `items` 按顺序插到当前队列位置之后。
-pub(crate) fn play_items_next(cx: &mut App, items: impl IntoIterator<Item = QueueItemData>) {
-    let queue_position = next_queue_position(cx);
-    cx.global::<PlaybackInterface>()
-        .insert_list_at(items.into_iter().collect(), queue_position);
-}
-
-pub(crate) fn queue_items(cx: &mut App, items: impl IntoIterator<Item = QueueItemData>) {
-    cx.global::<PlaybackInterface>()
-        .queue_list(items.into_iter().collect());
+    QueueIntent::Add.run(cx, move |cx| cx.global::<PlaybackInterface>().queue(data));
 }
 
 fn play_track_now(cx: &mut App, track: &Track) {
@@ -243,6 +237,21 @@ fn play_track_now(cx: &mut App, track: &Track) {
 pub fn play_track_next(cx: &mut App, track: &Track) {
     let data = queue_item_data(track.location.clone(), track.id, track.album_id);
     play_next(cx, data);
+}
+
+/// 只持 track_id 的调用方（搜索面板中键）用：曲目加载与队列插入都异步，
+/// 避免在 UI 线程 `block_on` 取完整 Track。
+pub(crate) fn play_track_next_by_id(cx: &mut App, track_id: i64) {
+    let pool = cx.global::<meliora_library::Pool>().0.clone();
+    let task =
+        meliora_core::RUNTIME.spawn(async move { db::get_track_by_id(&pool, track_id).await });
+    QueueIntent::Add.after(cx, task, |cx, loaded| match loaded {
+        Ok(track) => {
+            let item = queue_item_data(track.location.clone(), track.id, track.album_id);
+            cx.global::<PlaybackInterface>().insert_next(vec![item]);
+        }
+        Err(err) => tracing::warn!("track load failed for play next: {err}"),
+    });
 }
 
 fn queue_track(cx: &mut App, track: &Track) {
@@ -262,8 +271,11 @@ pub(crate) fn navigate_to_track_album(cx: &mut App, track: &Track) {
     navigate_to_album(cx, track, None);
 }
 
-pub(crate) fn navigate_to_track_album_and_reveal(cx: &mut App, track: &Track) {
-    navigate_to_album(cx, track, Some(track.id));
+fn switch_to_album(cx: &mut App, album_id: i64, target_track_id: Option<i64>) {
+    let switcher = cx.global::<Models>().switcher_model.clone();
+    switcher.update(cx, |_, cx| {
+        cx.emit(ViewSwitchMessage::Release(album_id, target_track_id));
+    });
 }
 
 fn navigate_to_album(cx: &mut App, track: &Track, target_track_id: Option<i64>) {
@@ -271,10 +283,16 @@ fn navigate_to_album(cx: &mut App, track: &Track, target_track_id: Option<i64>) 
         return;
     };
 
-    let switcher = cx.global::<Models>().switcher_model.clone();
-    switcher.update(cx, |_, cx| {
-        cx.emit(ViewSwitchMessage::Release(album_id, target_track_id));
-    });
+    switch_to_album(cx, album_id, target_track_id);
+}
+
+pub(crate) fn navigate_to_track_album_and_reveal(cx: &mut App, track: &Track) {
+    navigate_to_album(cx, track, Some(track.id));
+}
+
+/// 文件行已持有 `TrackRef` 的 album/track 身份，不必再回库取完整 `Track`。
+pub(crate) fn navigate_to_album_and_reveal(cx: &mut App, album_id: i64, track_id: i64) {
+    switch_to_album(cx, album_id, Some(track_id));
 }
 
 pub(crate) fn navigate_to_album_artists(cx: &mut App, album_id: i64, position: Point<Pixels>) {
@@ -316,44 +334,46 @@ pub(crate) fn navigate_to_artist(cx: &mut App, artist_id: i64) {
     });
 }
 
-fn available_album_queue_items(cx: &mut App, album: &Album) -> Vec<QueueItemData> {
-    let tracks = cx.list_tracks_in_album(album.id).unwrap_or_else(|e| {
-        tracing::warn!("album tracks load failed: {e}");
-        Arc::new(Vec::new())
-    });
-    queue_items_from_tracks(&tracks)
+pub(crate) fn load_album_queue_items(
+    cx: &App,
+    album_id: i64,
+) -> tokio::task::JoinHandle<sqlx::Result<Vec<QueueItemData>>> {
+    let pool = cx.global::<meliora_library::Pool>().0.clone();
+    meliora_core::RUNTIME.spawn(async move {
+        let tracks = db::list_tracks_in_album(&pool, album_id).await?;
+        Ok(queue_items_from_tracks(&tracks))
+    })
+}
+
+fn spawn_album_queue_action(cx: &mut App, album_id: i64, action: BatchAction) {
+    let task = load_album_queue_items(cx, album_id);
+    action
+        .intent()
+        .after(cx, task, move |cx, loaded| match loaded {
+            Ok(items) if !items.is_empty() => action.apply(cx, items),
+            Ok(_) => {}
+            Err(err) => tracing::warn!("album tracks load failed: {err}"),
+        });
 }
 
 fn play_album_now(cx: &mut App, album: &Album) {
-    let queue_items = available_album_queue_items(cx, album);
-    if queue_items.is_empty() {
-        return;
-    }
-
-    replace_queue(queue_items, cx);
+    spawn_album_queue_action(cx, album.id, BatchAction::Replace);
 }
 
 pub fn play_album_next(cx: &mut App, album: &Album) {
-    let queue_items = available_album_queue_items(cx, album);
-    play_items_next(cx, queue_items);
+    play_album_next_by_id(cx, album.id);
+}
+
+pub(crate) fn play_album_next_by_id(cx: &mut App, album_id: i64) {
+    spawn_album_queue_action(cx, album_id, BatchAction::PlayNext);
 }
 
 fn shuffle_album(cx: &mut App, album: &Album) {
-    let queue_items = available_album_queue_items(cx, album);
-    if queue_items.is_empty() {
-        return;
-    }
-
-    let interface = cx.global::<PlaybackInterface>();
-    if !(*cx.global::<PlaybackInfo>().shuffling.read(cx)) {
-        interface.toggle_shuffle();
-    }
-    replace_queue(queue_items, cx);
+    spawn_album_queue_action(cx, album.id, BatchAction::Shuffle);
 }
 
 fn queue_album(cx: &mut App, album: &Album) {
-    let items = available_album_queue_items(cx, album);
-    queue_items(cx, items);
+    spawn_album_queue_action(cx, album.id, BatchAction::Enqueue);
 }
 
 pub(crate) fn rescan_album(cx: &App, album: &Album) {

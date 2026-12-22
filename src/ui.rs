@@ -31,6 +31,7 @@ mod online_common;
 mod online_track_row;
 mod playback_bridge;
 mod queue;
+pub use meliora_ui_core::queue_actions;
 pub use meliora_ui_core::queue_metadata;
 mod right_sidebar;
 pub use meliora_ui_core::scroll_follow;

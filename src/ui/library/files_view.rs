@@ -16,10 +16,7 @@ use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, LazyLock},
 };
 
 use gpui::*;
@@ -28,8 +25,8 @@ use smallvec::SmallVec;
 
 use meliora_library::Pool;
 
-use super::context_menus::{play_items_next, play_items_now, queue_items};
-use meliora_playback::{interface::PlaybackInterface, queue::QueueItemData};
+use super::context_menus::BatchAction;
+use meliora_playback::queue::QueueItemData;
 use meliora_settings::SettingsGlobal;
 
 use loader::{available_queue_items, collect_audio_recursive, load_dir_entries};
@@ -40,49 +37,21 @@ use tree::{ChildState, FileNode, FileTree, collect_expanded_paths};
 type AudioEntries = Arc<Vec<(Arc<Path>, Option<TrackRef>)>>;
 type BatchItems = (AudioEntries, Rc<Vec<i64>>);
 
-enum BatchAction {
-    PlayNow,
-    PlayNext,
-    Enqueue,
-    Replace,
-    ReplaceFrom(PathBuf),
-}
+/// 目录加载并发上限；恢复大型展开树时避免一次把所有子目录读盘与查库任务同时放出。
+static DIR_LOAD_PERMITS: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(4));
 
-/// 双击、选区和递归入队共用最后一次点击优先的约定，跨页面切换也要生效。
+/// 双击、选区和递归入队与曲库菜单共用提交顺序。目录空或文件已失效时保留旧队列。
 fn apply_batch(
     task: tokio::task::JoinHandle<Vec<QueueItemData>>,
     action: BatchAction,
     cx: &mut App,
 ) {
-    static LATEST: AtomicU64 = AtomicU64::new(0);
-    let ticket = LATEST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-    cx.spawn(async move |cx| {
-        let items = match task.await {
-            Ok(items) => items,
-            Err(error) => {
-                tracing::warn!(%error, "file queue preparation failed");
-                return;
-            }
-        };
-        if ticket != LATEST.load(Ordering::Relaxed) || items.is_empty() {
-            return;
+    action.intent().after(cx, task, move |cx, items| {
+        if !items.is_empty() {
+            action.apply(cx, items);
         }
-        cx.update(|cx| match action {
-            BatchAction::PlayNow => play_items_now(cx, items),
-            BatchAction::PlayNext => play_items_next(cx, items),
-            BatchAction::Enqueue => queue_items(cx, items),
-            BatchAction::Replace => cx.global::<PlaybackInterface>().replace_queue(items),
-            BatchAction::ReplaceFrom(path) => {
-                let playback = cx.global::<PlaybackInterface>();
-                if let Some(idx) = items.iter().position(|item| item.get_path() == &path) {
-                    playback.replace_queue_with_index(items, idx);
-                } else {
-                    playback.replace_queue(items);
-                }
-            }
-        });
-    })
-    .detach();
+    });
 }
 
 fn queue_batch_items(entries: AudioEntries, action: BatchAction, cx: &mut App) {
@@ -115,6 +84,9 @@ fn set_scroll_top(handle: &UniformListScrollHandle, top: f32) {
 struct FileBrowser {
     tree: FileTree,
     flat: Arc<Vec<FlatRow>>,
+    /// 树已变更、`flat` 需在下次渲染前重建。恢复展开时同一轮可能连续落地多份目录结果，
+    /// 每份都 flatten 会反复遍历整棵树，因此标脏后合并到 `prepare_rows` 一次同步。
+    flat_dirty: bool,
     /// 在途目录加载：路径 → 加载令牌。令牌让「刷新后旧任务迟到落地」被丢弃
     /// ——只用集合判断的话，刷新清空集合、新展开又把同路径插回，旧任务落地时
     /// 仍能通过 contains，装上刷新前的条目并清掉新任务的标记。
@@ -155,6 +127,7 @@ impl FileBrowser {
         FileBrowser {
             tree,
             flat,
+            flat_dirty: false,
             pending: FxHashMap::default(),
             load_token: 0,
             selected: FxHashSet::default(),
@@ -374,7 +347,10 @@ impl FileBrowser {
 
         let handle = meliora_core::RUNTIME.spawn({
             let path = path.clone();
-            async move { load_dir_entries(path, pool).await }
+            async move {
+                let _permit = DIR_LOAD_PERMITS.acquire().await;
+                load_dir_entries(path, pool).await
+            }
         });
 
         self.load_token = self.load_token.wrapping_add(1);
@@ -458,6 +434,15 @@ impl FileBrowser {
     }
 
     fn rebuild_flat(&mut self, cx: &mut Context<Self>) {
+        self.flat_dirty = true;
+        cx.notify();
+    }
+
+    fn sync_flat(&mut self) {
+        if !self.flat_dirty {
+            return;
+        }
+        self.flat_dirty = false;
         self.flat = self.tree.flatten();
 
         if !self.selected.is_empty() {
@@ -469,8 +454,6 @@ impl FileBrowser {
                 self.anchor = self.selected.iter().next().cloned();
             }
         }
-
-        cx.notify();
     }
 
     fn process_restore(&mut self, cx: &mut Context<Self>) {
@@ -498,6 +481,7 @@ impl FileBrowser {
 
     fn prepare_rows(&mut self, cx: &mut Context<Self>) -> Arc<Vec<FlatRow>> {
         self.process_restore(cx);
+        self.sync_flat();
         self.flat.clone()
     }
 }
@@ -547,6 +531,46 @@ mod tests {
             browser.tree.find_node(&album).unwrap().children,
             ChildState::Unloaded
         ));
+    }
+
+    #[test]
+    fn sync_flat_rebuilds_on_demand_and_prunes_hidden_selection() {
+        let dir = meliora_test_support::TestDir::new("files-lazy-flat");
+        let root = dir.path().to_path_buf();
+        let child_path = root.join("track.flac");
+        let gone_path = root.join("gone.flac");
+        let mut browser = FileBrowser::new(vec![root.clone()], vec![], None);
+        let child = FileNode {
+            entry: RawEntry {
+                path: Arc::from(child_path.as_path()),
+                name: "track.flac".into(),
+                is_dir: false,
+                is_audio: true,
+                track: None,
+            },
+            expanded: false,
+            children: ChildState::Loaded(Vec::new()),
+        };
+        let root_node = browser.tree.find_node_mut(&root).unwrap();
+        root_node.expanded = true;
+        root_node.children = ChildState::Loaded(vec![child]);
+        browser.selected.insert(child_path.clone());
+        browser.selected.insert(gone_path.clone());
+        browser.flat_dirty = true;
+
+        browser.sync_flat();
+
+        assert!(!browser.flat_dirty);
+        assert_eq!(
+            browser
+                .flat
+                .iter()
+                .map(|row| row.path.as_ref())
+                .collect::<Vec<_>>(),
+            vec![root.as_path(), child_path.as_path()]
+        );
+        assert!(browser.selected.contains(&child_path));
+        assert!(!browser.selected.contains(&gone_path));
     }
 
     #[test]

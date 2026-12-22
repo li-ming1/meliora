@@ -644,8 +644,29 @@ async fn download_and_swap(
         ));
     }
 
+    ensure_executable(&staged_path)
+        .map_err(|message| UpdateFailure::new(UpdateFailureStage::Install, message))?;
+
     swap_install(&exe_path, &staged_path)
         .map_err(|message| UpdateFailure::new(UpdateFailureStage::Install, message))?;
+    Ok(())
+}
+
+/// 更新包是 `File::create` 写出的，Unix 上按 umask 得到 0644；rename 到安装路径后
+/// 不是可执行文件，自动更新一次就把应用变成打不开的文件。Windows 无此位。
+#[cfg(unix)]
+fn ensure_executable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = std::fs::metadata(path)
+        .map_err(|error| format!("cannot read staged update permissions: {error}"))?
+        .permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(path, permissions)
+        .map_err(|error| format!("cannot mark staged update executable: {error}"))
+}
+
+#[cfg(not(unix))]
+fn ensure_executable(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 

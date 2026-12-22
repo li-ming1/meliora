@@ -17,38 +17,69 @@ use crate::ui::{
     models::Models,
 };
 use meliora_core::toasts::emit_toast;
-use meliora_library::{playlist::import_playlist, types::Playlist};
+use meliora_library::{Pool, db, playlist::import_playlist, types::PlaylistTarget};
 
-type MatcherFunc = Box<dyn Fn(&Arc<Playlist>, &mut App) -> Utf32String + 'static>;
-type OnAccept = Box<dyn Fn(&Arc<Playlist>, &mut App) + 'static>;
+type MatcherFunc = Box<dyn Fn(&Arc<PlaylistTarget>, &mut App) -> Utf32String + 'static>;
+type OnAccept = Box<dyn Fn(&Arc<PlaylistTarget>, &mut App) + 'static>;
 
 pub struct UpdatePlaylist {
     show: Entity<bool>,
-    palette: Entity<Palette<Playlist, MatcherFunc, OnAccept>>,
+    palette: Entity<Palette<PlaylistTarget, MatcherFunc, OnAccept>>,
+    load_generation: u64,
 }
 
 impl UpdatePlaylist {
+    fn load_playlist_targets(&mut self, cx: &mut Context<Self>) {
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
+        let pool = cx.global::<Pool>().0.clone();
+        let palette = self.palette.clone();
+
+        palette.update(cx, |palette, cx| {
+            cx.emit(Vec::<Arc<PlaylistTarget>>::new());
+            palette.reset(cx);
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = meliora_core::RUNTIME
+                .spawn(async move { db::list_playlist_targets(&pool).await })
+                .await;
+
+            let _ = this.update(cx, |this, cx| {
+                if this.load_generation != generation || !*this.show.read(cx) {
+                    return;
+                }
+
+                let playlists = match result {
+                    Ok(Ok(playlists)) => playlists,
+                    Ok(Err(err)) => {
+                        error!("Failed to load playlists for the update dialog: {err}");
+                        return;
+                    }
+                    Err(err) => {
+                        error!("Playlist loading task failed: {err}");
+                        return;
+                    }
+                };
+
+                this.palette.update(cx, |_, cx| {
+                    let new_playlists = playlists.into_iter().map(Arc::new).collect::<Vec<_>>();
+                    cx.emit(new_playlists);
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn new(cx: &mut App, show: Entity<bool>) -> Entity<Self> {
         cx.new(|cx| {
             cx.observe(&show, move |this: &mut Self, show, cx| {
-                // 只有"打开"才需要重载列表；关闭时再跑一次同步查询纯属白付
                 if !*show.read(cx) {
+                    this.load_generation = this.load_generation.wrapping_add(1);
                     return;
                 }
-                this.palette.update(cx, |this, cx| {
-                    // 查询失败时保留调色板当前的列表，而不是让观察者 panic
-                    let Ok(playlists) = cx.list_all_playlists() else {
-                        error!("Failed to load playlists for the update dialog");
-                        return;
-                    };
-                    let new_playlists = playlists.iter().cloned().map(Arc::new).collect::<Vec<_>>();
-
-                    cx.emit(new_playlists);
-
-                    this.reset(cx);
-                });
-
-                cx.notify();
+                this.load_playlist_targets(cx);
             })
             .detach();
 
@@ -64,10 +95,8 @@ impl UpdatePlaylist {
                 show_on_accept.write(cx, false);
             });
 
-            // 与 AddToPlaylist 同契约：构造时传空列表，不跑同步查询阻塞启动首帧（启动慢查询告警消解）；
-            // 对话框只有在 show 置真时才可见，由上面的 show 观察者在真正打开的第一帧前
-            // 同步取回最新列表并 reset。
-            let items: Vec<Arc<Playlist>> = Vec::new();
+            // 构造时保持空列表，打开后由 show 观察者异步加载最新歌单目标。
+            let items: Vec<Arc<PlaylistTarget>> = Vec::new();
 
             let palette = Palette::new(cx, items, matcher, on_accept, &show);
 
@@ -121,7 +150,11 @@ impl UpdatePlaylist {
                 palette.register_extra_provider(provider.clone(), cx);
             });
 
-            Self { show, palette }
+            Self {
+                show,
+                palette,
+                load_generation: 0,
+            }
         })
     }
 }

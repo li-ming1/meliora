@@ -21,12 +21,12 @@ use gpui::{App, SharedString};
 use serde_json::Value;
 
 use crate::ui::{
-    library::context_menus::{play_now, queue_item},
     online_common::{
         PlayIntent, claim_fetch, i64_field, parse_pointer_list, settle_fetch, string_field,
         write_pending_fetches,
     },
     online_track_row::OnlineTrackDisplay,
+    queue_actions::QueueIntent,
 };
 use meliora_core::sync::RecoveredRwLock;
 use meliora_core::{
@@ -34,7 +34,10 @@ use meliora_core::{
     online_sources::kugou::same_kugou_track,
     toasts::{Toast, emit_toast},
 };
-use meliora_playback::queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData};
+use meliora_playback::{
+    interface::PlaybackInterface,
+    queue::{DataSource, OnlineIdentity, QueueItemData, QueueItemUIData},
+};
 use meliora_settings::SettingsGlobal;
 
 // ①步下沉：流注册表（stream map）、播放 URL 获取与 liked 缓存已搬至
@@ -530,6 +533,24 @@ fn queue_item_is_same_kugou_track(id: &OnlineIdentity, mix_song_id: i64) -> bool
 }
 
 fn play_track(cx: &mut App, track: &KugouTrackInfo, intent: PlayIntent) {
+    // 在点击时合并同曲请求。0 是无 id 哨兵，不能把不同的无 id 曲目合并。
+    let song_id = track.mix_song_id;
+    if song_id != 0 {
+        let mut dedup = write_pending_fetches();
+        if !claim_fetch(&mut dedup, song_id, intent, Instant::now()) {
+            return;
+        }
+    }
+    // 先释放去重表锁。登记新播放可能同步撤销旧请求，撤销回调也要写这张表。
+    let release_fetch = move || {
+        if song_id != 0 {
+            write_pending_fetches().in_flight.remove(&song_id);
+        }
+    };
+    let action = match intent {
+        PlayIntent::Now => QueueIntent::Play,
+        PlayIntent::Queue => QueueIntent::Add,
+    };
     let quality = cx
         .global::<SettingsGlobal>()
         .model
@@ -538,36 +559,20 @@ fn play_track(cx: &mut App, track: &KugouTrackInfo, intent: PlayIntent) {
         .online_quality
         .as_str()
         .to_string();
+    tracing::info!(
+        title = %track.title,
+        hash = %track.hash,
+        "kugou play_track: fetching play URL"
+    );
+    let client = kugou::shared_client();
     let track = track.clone();
-    cx.spawn(async move |cx| {
-        // 合并对同一首歌的并发点击：只有第一次点击会抓取并入队；同一窗口内的
-        // 后续点击直接丢弃（claim_fetch，与在线胶水层共用）。0 是无 id 哨兵，不能
-        // 当去重键——那会把所有无 id 曲目的点击并进同一趟抓取；此时退化为不去重，
-        // 连点最多多付一次抓取与一条队列条目（可见、可删），不会写错歌。
-        let merge_clicks = track.mix_song_id != 0;
-        if merge_clicks {
-            let mut dedup = write_pending_fetches();
-            if !claim_fetch(&mut dedup, track.mix_song_id, intent, Instant::now()) {
-                return;
-            }
-        }
-        tracing::info!(
-            title = %track.title,
-            hash = %track.hash,
-            "kugou play_track: fetching play URL"
-        );
-
-        let client = kugou::shared_client();
-        let fetch_track = track.clone();
-        let request = meliora_core::RUNTIME
-            .spawn(async move { fetch_play_url(&client, &fetch_track, &quality).await })
-            .await;
-
-        let Some(url) = request.ok().flatten() else {
-            // 只清掉「已在途」标记：失败的抓取必须能在下一次点击时重试。未参与
-            // 合并（id=0）时不碰表——只在参与了去重时才动它的条目。
-            if merge_clicks {
-                write_pending_fetches().in_flight.remove(&track.mix_song_id);
+    let fetch_track = track.clone();
+    let task = meliora_core::RUNTIME
+        .spawn(async move { fetch_play_url(&client, &fetch_track, &quality).await });
+    action.after_online(cx, task, release_fetch, move |cx, url| {
+        let Some(url) = url else {
+            if song_id != 0 {
+                write_pending_fetches().in_flight.remove(&song_id);
             }
             tracing::warn!(hash = %track.hash, "kugou play_track: no playable URL in response");
             emit_toast(Toast::warning(tr!(
@@ -581,74 +586,76 @@ fn play_track(cx: &mut App, track: &KugouTrackInfo, intent: PlayIntent) {
             url = %meliora_core::media::redact_media_path(&url),
             "kugou play_track: got play URL"
         );
-
-        // 记住 URL → 曲目的映射，歌词视图才能给正在跑的 HTTP 流解析歌词
-        remember_online_track(url.clone(), track.clone());
-
-        cx.update(|cx| {
-            // 重复点击同一曲目绝不能在队列里堆出重复条目：这首在线曲目的条目
-            // 若已存在，就地刷新它（会过期的）URL 并跳转过去。
-            let queue_data = cx
-                .global::<crate::ui::models::Models>()
-                .queue
-                .read(cx)
-                .data
-                .clone();
-            // 条目身份走结构化 OnlineIdentity 而非 URL 文本解析：`find("_mx")`
-            // 取首次出现的启发式对 URL 布局脆弱，误判会把新 URL 经 replace_path
-            // 写到别的歌上。远古会话恢复的条目 identity=None，不命中只是多插
-            // 一条而非错写（一次性迁移边界，可接受）。
-            let existing = queue_data.read_recovered().iter().position(|item| {
-                item.online_identity()
-                    .is_some_and(|id| queue_item_is_same_kugou_track(id, track.mix_song_id))
-            });
-
-            if let Some(index) = existing {
-                // 在写锁下重新检查（自上面那次读以来队列可能已变化）：只有该索引
-                // 处的条目仍是同一首曲目时才刷新，否则一次交错的变更会让这个 URL
-                // 落到别的歌上。
-                let mut guard = queue_data.write_recovered();
-                let entries = Arc::make_mut(&mut guard);
-                let same_track = entries.get(index).is_some_and(|item| {
-                    item.online_identity()
-                        .is_some_and(|id| queue_item_is_same_kugou_track(id, track.mix_song_id))
-                });
-                let replaced = same_track
-                    && entries
-                        .get_mut(index)
-                        .map(|item| item.replace_path(PathBuf::from(&url)))
-                        .is_some();
-                if !replaced {
-                    tracing::warn!(
-                        index,
-                        "kugou play_track: queue item changed before URL refresh"
-                    );
-                }
-
-                if replaced {
-                    if matches!(intent, PlayIntent::Now) {
-                        cx.global::<meliora_playback::interface::PlaybackInterface>()
-                            .jump(index);
-                    }
-                    return;
-                }
-                // 身份已经漂移：往下走，插入一个全新条目
-            }
-
-            let item = online_queue_item(url, &track);
-
-            match intent {
-                PlayIntent::Now => play_now(cx, item),
-                PlayIntent::Queue => queue_item(cx, item),
-            }
-        });
-
-        if merge_clicks {
-            let mut dedup = write_pending_fetches();
-            settle_fetch(&mut dedup, track.mix_song_id, intent, Instant::now());
+        apply_online_track(cx, &track, intent, url);
+        if song_id != 0 {
+            settle_fetch(
+                &mut write_pending_fetches(),
+                song_id,
+                intent,
+                Instant::now(),
+            );
         }
-    })
-    .detach();
+    });
+}
+
+fn apply_online_track(cx: &App, track: &KugouTrackInfo, intent: PlayIntent, url: String) {
+    // 仅在请求仍有效且轮到它入队时登记歌词所需的 URL 映射。
+    remember_online_track(url.clone(), track.clone());
+    let playback = cx.global::<PlaybackInterface>();
+    // 重复点击同一曲目绝不能在队列里堆出重复条目：这首在线曲目的条目
+    // 若已存在，就地刷新它（会过期的）URL 并跳转过去。
+    let queue_data = cx
+        .global::<crate::ui::models::Models>()
+        .queue
+        .read(cx)
+        .data
+        .clone();
+    // 条目身份走结构化 OnlineIdentity 而非 URL 文本解析：`find("_mx")`
+    // 取首次出现的启发式对 URL 布局脆弱，误判会把新 URL 经 replace_path
+    // 写到别的歌上。远古会话恢复的条目 identity=None，不命中只是多插
+    // 一条而非错写（一次性迁移边界，可接受）。
+    let existing = queue_data.read_recovered().iter().position(|item| {
+        item.online_identity()
+            .is_some_and(|id| queue_item_is_same_kugou_track(id, track.mix_song_id))
+    });
+
+    if let Some(index) = existing {
+        // 在写锁下重新检查（自上面那次读以来队列可能已变化）：只有该索引
+        // 处的条目仍是同一首曲目时才刷新，否则一次交错的变更会让这个 URL
+        // 落到别的歌上。
+        let mut guard = queue_data.write_recovered();
+        let entries = Arc::make_mut(&mut guard);
+        let same_track = entries.get(index).is_some_and(|item| {
+            item.online_identity()
+                .is_some_and(|id| queue_item_is_same_kugou_track(id, track.mix_song_id))
+        });
+        let replaced = same_track
+            && entries
+                .get_mut(index)
+                .map(|item| item.replace_path(PathBuf::from(&url)))
+                .is_some();
+        if !replaced {
+            tracing::warn!(
+                index,
+                "kugou play_track: queue item changed before URL refresh"
+            );
+        }
+
+        if replaced {
+            if matches!(intent, PlayIntent::Now) {
+                playback.jump(index);
+            }
+            return;
+        }
+        // 身份已经漂移：往下走，插入一个全新条目
+    }
+
+    // 已按原始点击排过序，直接发送命令，避免在回调里二次登记。
+    let item = online_queue_item(url, track);
+    match intent {
+        PlayIntent::Now => playback.queue_and_play(vec![item]),
+        PlayIntent::Queue => playback.queue(item),
+    }
 }
 
 /// 取 `track` 的播放 URL 并开始播放。
@@ -958,12 +965,13 @@ impl OnlineTrackDisplay for KugouTrackInfo {
     }
 }
 
-/// `parse_tracks` 成本基准。为什么存在：每个在线页面都把它的 JSON 投影成
-/// `KugouTrackInfo`，而且是在 `this.update(cx, …)` **里面**——即 gpui 主线程
-/// （`ui/library/kugou_playlists.rs` 的分页取曲与单曲解析、`ui/search/model.rs`
-/// 的在线搜索；榜单页另走 `parse_rank_tracks`，它也在主线程）——
-/// 只有网络 `.json()` 那一跳在线程外。准则 §3 禁止在渲染线程上解析，但 §1 禁止
-/// 没有数字就动手，所以这里把它测出来。两种 schema 框住现实：乐观的一种是每个
+/// `parse_tracks` 成本基准。每个在线页面都把它的 JSON 投影成 `KugouTrackInfo`；
+/// 当前全部调用点（`ui/library/kugou_playlists.rs` 的分页取曲与单曲解析、
+/// `ui/search/model.rs` 的在线搜索、`ui/library/kugou_ranks.rs` 的榜单
+/// `parse_rank_tracks`）都已把解析放进 `meliora_core::RUNTIME.spawn` 的后台任务，
+/// 网络 `.json()` 与投影都不在 gpui 主线程。此基准仍用于量化单页投影的 CPU 与
+/// 分配成本，防止后台解析退化回可感知延迟（准则 §1：改动前先看数字）。两种 schema
+/// 框住现实：乐观的一种是每个
 /// 字段都在第一个候选键上命中，悲观的一种是把候选列表走到最后一种拼写
 /// （且 `duration` 以毫秒的*数字字符串*送达，迫使解析一次）。
 #[cfg(test)]

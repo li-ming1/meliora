@@ -16,8 +16,8 @@ use crate::ui::{
         palette::{FinderItemLeft, PaletteItem},
     },
     library::context_menus::{
-        AlbumContextMenuContext, TrackContextMenuContext, album::AlbumContextMenu, play_album_next,
-        play_track_next, track::TrackContextMenu,
+        AlbumContextMenuContext, TrackContextMenuContext, album::AlbumContextMenu,
+        play_album_next_by_id, play_track_next_by_id, track::TrackContextMenu,
     },
     library_access::LibraryAccess,
     models::is_song_liked,
@@ -252,14 +252,10 @@ impl PaletteItem for SearchPaletteItem {
         match self {
             SearchPaletteItem::Artist { .. } => {}
             SearchPaletteItem::Album { id, .. } => {
-                if let Ok(album) = cx.get_album_by_id(*id) {
-                    play_album_next(cx, &album);
-                }
+                play_album_next_by_id(cx, *id);
             }
             SearchPaletteItem::Track { id, .. } => {
-                if let Ok(track) = cx.get_track_by_id(*id) {
-                    play_track_next(cx, &track);
-                }
+                play_track_next_by_id(cx, *id);
             }
             #[cfg(feature = "kugou")]
             SearchPaletteItem::KugouTrack { track, .. } => {
@@ -326,7 +322,8 @@ impl PaletteItem for SearchPaletteItem {
 
 /// 搜索索引条目构建的耗时探针——面板打开重建中，DB 侧 `scale_probe`（它的
 /// "3) 搜索索引四查询"一节）没有覆盖的那一半：把三个查询结果变成带预计算匹配文本的
-/// `SearchPaletteItem`。它在打开时跑在 `spawn_blocking` 上，所以这里的退化就是打开延迟。
+/// `SearchPaletteItem`。它在打开时跑在 `load_search_items_off_thread` 的后台任务里
+/// （`meliora_core::RUNTIME`），所以这里的退化就是打开延迟。
 ///
 /// ```text
 /// cargo test --release search_item::bench -- --ignored --nocapture

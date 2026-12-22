@@ -847,7 +847,7 @@ impl ManagedImageKey {
                             // 与扫描侧同源的上限读盘（meliora_core::media）：解码
                             // 上限作用在读盘之后，畸形巨型文件会先在读盘里吃满内存。
                             let Some(data) = meliora_core::media::read_file_capped(
-                                &*cover_path,
+                                &cover_path,
                                 meliora_core::media::FOLDER_ART_MAX_BYTES,
                             )?
                             else {

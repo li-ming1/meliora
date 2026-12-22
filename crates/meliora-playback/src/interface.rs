@@ -97,6 +97,10 @@ impl PlaybackInterface {
         self.send(PlaybackCommand::QueueAndPlay(items));
     }
 
+    pub fn insert_next(&self, items: Vec<QueueItemData>) {
+        self.send(PlaybackCommand::InsertNext(items));
+    }
+
     pub fn insert_at(&self, item: QueueItemData, position: usize) {
         self.send(PlaybackCommand::InsertAt { item, position });
     }
@@ -143,6 +147,12 @@ impl PlaybackInterface {
 
     pub fn toggle_shuffle(&self) {
         self.send(PlaybackCommand::ToggleShuffle);
+    }
+
+    pub fn shuffle_queue(&self, items: Vec<QueueItemData>) {
+        // 目标是开启随机播放。连续两次选择时 UI 可能还没收到第一次的状态回传。
+        self.send(PlaybackCommand::SetShuffle(true));
+        self.replace_queue(items);
     }
 
     pub fn set_repeat(&self, state: RepeatState) {

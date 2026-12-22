@@ -58,10 +58,13 @@ pub fn is_track_available(track: &Track) -> bool {
 /// stat，等于放弃这次收益）：**悬空符号链接/junction 报"存在"**，因为目录清单里有它的名字；
 /// `Path::exists()` 会跟随链接、目标不可达时答 false。
 #[derive(Default)]
-struct PathExistence {
+pub struct PathExistence {
     /// 父目录 -> 枚举结果。`Listed` 存的是该目录实际存在的条目名
     /// （Windows 名称大小写不敏感 ⇒ 存折叠后的小写）。
     dirs: FxHashMap<PathBuf, DirListing>,
+    #[cfg(windows)]
+    /// 对每条查询路径复用的折叠缓冲区，容量只需增长到最长文件名。
+    folded_name: String,
 }
 
 /// 一次目录枚举的三种结局，语义与扫描器的 `missing_paths` 对齐。
@@ -77,6 +80,15 @@ enum DirListing {
 }
 
 impl PathExistence {
+    /// 批量路径探针的入口：HTTP(S) 流直接报可用，本地路径复用目录枚举缓存。
+    pub fn is_track_path_available(&mut self, path: &Path) -> bool {
+        if is_http(path) {
+            true
+        } else {
+            self.path_exists(path)
+        }
+    }
+
     /// 与 `Path::exists()` 同答复的探针：先枚举并缓存父目录，命中清单即视为存在
     /// （零系统调用），只有"清单里没有"才补一次 stat 确认。
     fn path_exists(&mut self, path: &Path) -> bool {
@@ -89,7 +101,7 @@ impl PathExistence {
                 Ok(entries) => DirListing::Listed(
                     entries
                         .flatten()
-                        .map(|entry| Self::fold(&entry.file_name().to_string_lossy()))
+                        .map(|entry| Self::fold_owned(&entry.file_name().to_string_lossy()))
                         .collect(),
                 ),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => DirListing::Gone,
@@ -100,7 +112,18 @@ impl PathExistence {
         match self.dirs.get(parent) {
             Some(DirListing::Gone) => false,
             Some(DirListing::Listed(entries)) => {
-                if entries.contains(&Self::fold(name.to_string_lossy().as_ref())) {
+                #[cfg(windows)]
+                let listed = {
+                    let name = name.to_string_lossy();
+                    self.folded_name.clear();
+                    self.folded_name
+                        .extend(name.chars().flat_map(char::to_lowercase));
+                    entries.contains(&self.folded_name)
+                };
+                #[cfg(not(windows))]
+                let listed = entries.contains(name.to_string_lossy().as_ref());
+
+                if listed {
                     true
                 } else {
                     // 清单说没有 ⇒ 可能是大小写/时序/枚举边界，用一次 stat 定案，
@@ -115,7 +138,7 @@ impl PathExistence {
 
     /// Windows 文件系统名大小写不敏感 ⇒ 折叠后比较；大小写敏感的平台上必须原样比较，
     /// 否则会把"只有大小写不同"的不存在路径误报成存在。
-    fn fold(name: &str) -> String {
+    fn fold_owned(name: &str) -> String {
         #[cfg(windows)]
         {
             name.to_lowercase()
@@ -244,6 +267,22 @@ mod tests {
     }
 
     /// `(专辑 id, location)` 行：一张专辑只要至少一首曲目还在盘上就算可用。
+    #[test]
+    fn path_existence_obeys_platform_filename_case_rules() {
+        let dir = TestDir::new("meliora-availability-case");
+        let original = dir.join("ALBUM-01.flac");
+        std::fs::write(&original, b"x").unwrap();
+        let alternate_case = dir.join("album-01.flac");
+        let mut cache = PathExistence::default();
+
+        assert!(cache.path_exists(&original));
+        assert_eq!(
+            cache.path_exists(&alternate_case),
+            alternate_case.exists(),
+            "枚举查找必须遵守当前平台的文件名大小写语义"
+        );
+    }
+
     #[test]
     fn album_availability_needs_one_track_on_disk() {
         let dir = TestDir::new("meliora-availability-albums");

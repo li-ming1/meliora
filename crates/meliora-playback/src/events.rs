@@ -45,6 +45,8 @@ pub enum PlaybackCommand {
     /// 「立即播放」不得由 UI 拆成 Queue/QueueList + Jump：长度猜测与随机播放
     /// 会让跳转落错槽位，停止态还会造成二次 open。
     QueueAndPlay(Vec<QueueItemData>),
+    /// 在处理命令时把这一批插到当前曲目之后，停止态插在队头。
+    InsertNext(Vec<QueueItemData>),
     /// 请求播放线程把指定文件插入队列的给定位置。位置超出队列长度时追加到末尾。
     InsertAt {
         item: QueueItemData,

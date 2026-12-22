@@ -215,8 +215,10 @@ fn spawn_library_load(
 ) {
     let pool = cx.global::<Pool>().0.clone();
     let task = meliora_core::RUNTIME.spawn(async move {
-        let track = db::get_track_by_id(&pool, track_id).await;
-        let album = db::get_album_by_id(&pool, album_id).await;
+        let (track, album) = tokio::join!(
+            db::get_track_by_id(&pool, track_id),
+            db::get_album_by_id(&pool, album_id),
+        );
         // Ok(None)（行已不在库里）是正常路径不告警；Err（DB 锁冲突/IO 故障）
         // 此前被 .ok() 静默吞掉，该行元数据降级到磁盘回落却零信号，补 warn
         // 对齐 spawn_metadata_load 的日志纪律。

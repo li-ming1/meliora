@@ -689,8 +689,13 @@ impl Render for SecondaryControls {
                             } else {
                                 ev.delta.pixel_delta(px(0.01666666)).y.into()
                             };
+                            // 基线必须就地问全局要：捕获的 `volume` 是本帧渲染时的快照，
+                            // 而音量走「发命令 → 引擎回 VolumeChanged → 实体写回」的往返；
+                            // 精确滚动（触控板 60-125 Hz）能在回显落地前连发多次，从同一
+                            // 旧基线相加会把增量吞掉。
+                            let base = *cx.global::<PlaybackInfo>().volume.read(cx);
                             cx.global::<PlaybackInterface>().set_volume(f64::clamp(
-                                volume + delta,
+                                base + delta,
                                 0_f64,
                                 1_f64,
                             ));

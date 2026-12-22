@@ -14,7 +14,7 @@ use crate::{
         icons::{CIRCLE_PLUS, PAUSE, PLAY, SHUFFLE, icon},
         tooltip::build_tooltip,
     },
-    models::PlaybackInfo,
+    queue_actions::QueueIntent,
 };
 use meliora_playback::{
     interface::{PlaybackInterface, replace_queue},
@@ -88,7 +88,8 @@ impl RenderOnce for PlaybackControls {
                     .intent(ButtonIntent::Primary)
                     .when(has_tracks && !is_current, |this| {
                         this.on_click(move |_, _, cx| {
-                            replace_queue(get_tracks_play(cx), cx);
+                            let items = get_tracks_play(cx);
+                            QueueIntent::Play.run(cx, move |cx| replace_queue(items, cx));
                         })
                     })
                     .when(has_tracks && is_current, |button| {
@@ -116,7 +117,9 @@ impl RenderOnce for PlaybackControls {
                     !has_tracks,
                     move |_, _, cx| {
                         let queue_items = get_tracks_add(cx);
-                        cx.global::<PlaybackInterface>().queue_list(queue_items);
+                        QueueIntent::Add.run(cx, move |cx| {
+                            cx.global::<PlaybackInterface>().queue_list(queue_items);
+                        });
                     },
                 ))
             })
@@ -126,11 +129,10 @@ impl RenderOnce for PlaybackControls {
                 tr!("SHUFFLE", "Shuffle").into(),
                 !has_tracks,
                 move |_, _, cx| {
-                    if !(*cx.global::<PlaybackInfo>().shuffling.read(cx)) {
-                        cx.global::<PlaybackInterface>().toggle_shuffle();
-                    }
-
-                    replace_queue(get_tracks_shuffle(cx), cx);
+                    let items = get_tracks_shuffle(cx);
+                    QueueIntent::Play.run(cx, move |cx| {
+                        cx.global::<PlaybackInterface>().shuffle_queue(items);
+                    });
                 },
             ))
             .when_some(self.trailing, |this, trailing| this.child(trailing))

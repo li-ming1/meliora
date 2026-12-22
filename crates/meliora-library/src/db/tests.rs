@@ -1001,3 +1001,63 @@ async fn deleting_track_cascades_to_playlist_items_and_lyrics() {
     assert_eq!(crate::testing::count_rows(&pool, "playlist_item").await, 0);
     assert_eq!(crate::testing::count_rows(&pool, "lyrics").await, 0);
 }
+
+#[tokio::test]
+async fn playlist_batch_append_crosses_insert_chunk_boundary_in_input_order() {
+    const BATCH_COUNT: usize = SQL_BIND_CHUNK + 1;
+    const EXISTING_COUNT: usize = 3;
+    const TOTAL_COUNT: usize = BATCH_COUNT + EXISTING_COUNT;
+    let (_dir, pool) = crate::testing::create_test_pool("playlist-bulk-insert-order").await;
+    let playlist_id = create_playlist(&pool, "test").await.unwrap();
+
+    let seed_tracks_sql = concat!(
+        "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < ?) ",
+        "INSERT INTO track (title, title_sortable, duration, location) ",
+        "SELECT 't', 't', 0, 'bulk-' || n || '.flac' FROM numbers ORDER BY n",
+    );
+    sqlx::query(seed_tracks_sql)
+        .bind(TOTAL_COUNT as i64)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let track_ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM track ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let existing_tracks = &track_ids[..EXISTING_COUNT];
+    let existing_items = add_playlist_items(&pool, playlist_id, existing_tracks, None)
+        .await
+        .unwrap();
+    let batch_tracks: Vec<i64> = track_ids[EXISTING_COUNT..].iter().rev().copied().collect();
+
+    let item_ids = add_playlist_items(&pool, playlist_id, &batch_tracks, Some(2))
+        .await
+        .unwrap();
+    let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT id, track_id, position FROM playlist_item WHERE playlist_id = ? ORDER BY position",
+    )
+    .bind(playlist_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(rows.len(), TOTAL_COUNT);
+    let mut expected_item_ids = vec![existing_items[0]];
+    expected_item_ids.extend(item_ids);
+    expected_item_ids.extend_from_slice(&existing_items[1..]);
+    assert_eq!(
+        rows.iter().map(|row| row.0).collect::<Vec<_>>(),
+        expected_item_ids
+    );
+    let mut expected_track_ids = vec![existing_tracks[0]];
+    expected_track_ids.extend(batch_tracks);
+    expected_track_ids.extend_from_slice(&existing_tracks[1..]);
+    assert_eq!(
+        rows.iter().map(|row| row.1).collect::<Vec<_>>(),
+        expected_track_ids
+    );
+    assert_eq!(
+        rows.iter().map(|row| row.2).collect::<Vec<_>>(),
+        (1..=TOTAL_COUNT as i64).collect::<Vec<_>>()
+    );
+}

@@ -164,7 +164,7 @@ where
                     return;
                 }
                 announced.set(true);
-                table.update(cx, |_, cx| cx.emit(TableEvent::NewRows));
+                table.update(cx, |table, cx| table.invalidate_row_views(cx));
             })
             .detach();
         }

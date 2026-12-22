@@ -23,9 +23,13 @@ use crate::ui::{
         scrollbar::{ScrollableHandle, floating_scrollbar},
         tooltip::title_with_tooltip,
     },
-    library::{add_to_playlist::open_add_to_playlist, context_menus::navigate_to_artists},
+    library::{
+        add_to_playlist::open_add_to_playlist,
+        context_menus::{load_album_queue_items, navigate_to_artists},
+    },
     library_access::LibraryAccess,
     navigation::ViewSwitchMessage,
+    queue_actions::{self, QueueIntent},
     queue_metadata,
 };
 use cntp_i18n::{tr, trn};
@@ -469,7 +473,7 @@ impl Render for QueueItem {
                                     .queue_select_on_click;
 
                                 if event.click_count() == 2 {
-                                    cx.global::<PlaybackInterface>().jump(idx);
+                                    queue_actions::jump(cx, idx);
                                 } else if ctrl {
                                     selection.update(cx, |s, cx| s.ctrl_toggle(idx, cx));
                                 } else if modifiers.shift {
@@ -477,7 +481,7 @@ impl Render for QueueItem {
                                 } else if select_on_click {
                                     selection.update(cx, |s, cx| s.select(idx, cx));
                                 } else {
-                                    cx.global::<PlaybackInterface>().jump(idx);
+                                    queue_actions::jump(cx, idx);
                                 }
                             })
                         })
@@ -1427,7 +1431,7 @@ impl Render for Queue {
                             .child(tr!("CLEAR_QUEUE", "Clear"))
                             .id("clear-queue")
                             .on_click(|_, _, cx| {
-                                cx.global::<PlaybackInterface>().clear_queue();
+                                queue_actions::clear_queue(cx);
                             }),
                     ),
             )
@@ -1586,16 +1590,18 @@ impl Render for Queue {
 
                                 let drop_target = this.drag_drop_manager.read(cx).state.drop_target;
 
-                                if let Some((target_index, position)) = drop_target {
-                                    let insert_pos = match position {
-                                        DropPosition::Before => target_index,
-                                        DropPosition::After => target_index + 1,
-                                    };
-                                    cx.global::<PlaybackInterface>()
-                                        .insert_at(queue_item, insert_pos);
-                                } else {
-                                    cx.global::<PlaybackInterface>().queue(queue_item);
-                                }
+                                QueueIntent::Add.run(cx, move |cx| {
+                                    let playback = cx.global::<PlaybackInterface>();
+                                    if let Some((target_index, position)) = drop_target {
+                                        let insert_pos = match position {
+                                            DropPosition::Before => target_index,
+                                            DropPosition::After => target_index + 1,
+                                        };
+                                        playback.insert_at(queue_item, insert_pos);
+                                    } else {
+                                        playback.queue(queue_item);
+                                    }
+                                });
 
                                 this.drag_drop_manager.update(cx, |m, _| m.state.end_drag());
                             }
@@ -1605,35 +1611,28 @@ impl Render for Queue {
                     // 专辑拖放
                     .on_drop(cx.listener(
                         move |this: &mut Queue, drag_data: &AlbumDragData, _, cx| {
-                            use crate::ui::library_access::LibraryAccess;
-
-                            if let Ok(tracks) = cx.list_tracks_in_album(drag_data.album_id) {
-                                let queue_items: Vec<QueueItemData> = tracks
-                                    .iter()
-                                    .map(|track| {
-                                        let item = QueueItemData::new(
-                                            track.location.clone(),
-                                            Some(track.id),
-                                            Some(drag_data.album_id),
-                                        );
-                                        item.set_known_duration(Some(track.duration));
-                                        item
-                                    })
-                                    .collect();
-
-                                let drop_target = this.drag_drop_manager.read(cx).state.drop_target;
-
-                                if let Some((target_index, position)) = drop_target {
-                                    let insert_pos = match position {
-                                        DropPosition::Before => target_index,
-                                        DropPosition::After => target_index + 1,
-                                    };
-                                    cx.global::<PlaybackInterface>()
-                                        .insert_list_at(queue_items, insert_pos);
-                                } else {
-                                    cx.global::<PlaybackInterface>().queue_list(queue_items);
+                            let insert_pos = this.drag_drop_manager.read(cx).state.drop_target.map(
+                                |(target_index, position)| match position {
+                                    DropPosition::Before => target_index,
+                                    DropPosition::After => target_index + 1,
+                                },
+                            );
+                            let task = load_album_queue_items(cx, drag_data.album_id);
+                            QueueIntent::Add.after(cx, task, move |cx, loaded| match loaded {
+                                Ok(items) if !items.is_empty() => {
+                                    let playback = cx.global::<PlaybackInterface>();
+                                    if let Some(position) = insert_pos {
+                                        playback.insert_list_at(items, position);
+                                    } else {
+                                        playback.queue_list(items);
+                                    }
                                 }
-                            }
+                                Ok(_) => {}
+                                Err(err) => {
+                                    error!("could not load album tracks for queue: {err:?}");
+                                }
+                            });
+
                             this.drag_drop_manager.update(cx, |m, _| m.state.end_drag());
                             cx.notify();
                         },

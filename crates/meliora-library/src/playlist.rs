@@ -16,6 +16,7 @@ use tokio::{fs::File, io::BufWriter};
 use tracing::{Instrument as _, debug_span, error, info, warn};
 
 use crate::Pool;
+use crate::db::insert_playlist_items_in_tx;
 
 // 歌单变更通知。这些过去住在 `ui::models` 里（审计：`library::scan` 与本模块为了发出
 // 它们不得不反向 import UI 层）；它们属于歌单域状态，所以现在搬到这里。tracker 实体本身
@@ -27,18 +28,18 @@ pub struct PlaylistInfoTransfer;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PlaylistEvent {
+    /// 歌单名称或内容更新。侧栏只需刷新这个歌单的统计行。
     PlaylistUpdated(i64),
+    /// 歌单删除，侧栏需去掉它。
     PlaylistDeleted(i64),
+    /// 歌单顺序变化会移动多个侧栏行。
+    PlaylistOrderChanged,
 }
 
 impl EventEmitter<PlaylistEvent> for PlaylistInfoTransfer {}
 
-/// 广播"某个歌单变了"，让所有展示它的地方回读。十四个站点写的都是同一条
-/// `update + emit`（都不在渲染路径上：菜单回调、拖放、spawn 完成处、点赞/取消
-/// 点赞的四处收尾），而这条广播的唯一出口本来就该是 `PlaylistInfoTransfer`
-/// 这一个实体。
-/// 泛型过 `AppContext`：那些站点里多数在 `cx.spawn` 的异步块内，手里的 `cx`
-/// 是 `AsyncApp` 而不是 `App`。
+/// 广播歌单名称或内容变化，让展示该歌单的视图刷新。泛型过 AppContext，
+/// 因为许多调用点位于异步任务并持有 AsyncApp。
 pub fn announce_playlist_update(
     tracker: &Entity<PlaylistInfoTransfer>,
     cx: &mut impl AppContext,
@@ -46,6 +47,16 @@ pub fn announce_playlist_update(
 ) {
     tracker.update(cx, |_, cx| {
         cx.emit(PlaylistEvent::PlaylistUpdated(playlist_id));
+    });
+}
+
+/// 广播跨多个歌单的位置变化，只让侧栏重载顺序。
+pub fn announce_playlist_order_changed(
+    tracker: &Entity<PlaylistInfoTransfer>,
+    cx: &mut impl AppContext,
+) {
+    tracker.update(cx, |_, cx| {
+        cx.emit(PlaylistEvent::PlaylistOrderChanged);
     });
 }
 
@@ -311,15 +322,7 @@ pub async fn replace_playlist_tracks(
             .execute(&mut *tx)
             .await?;
 
-        let insert_query = include_str!("../../../queries/playlist/add_track.sql");
-        for track_id in unique {
-            sqlx::query(insert_query)
-                .bind(playlist_id)
-                .bind(track_id)
-                .execute(&mut *tx)
-                .instrument(debug_span!("insert_track", track_id))
-                .await?;
-        }
+        insert_playlist_items_in_tx(&mut tx, playlist_id, 0, &unique).await?;
 
         tx.commit().await?;
         anyhow::Ok(true)
@@ -389,7 +392,7 @@ pub fn import_playlist(cx: &App, playlist_id: i64, playlist_tracker: Entity<Play
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{add_tracks_to_playlist_if_missing, create_playlist};
+    use crate::db::{add_playlist_items, add_tracks_to_playlist_if_missing, create_playlist};
     use crate::testing::{create_test_pool, insert_metadata, track_metadata};
     use sqlx::Row as _;
 
@@ -480,6 +483,79 @@ mod tests {
         assert_eq!(
             playlist_rows(&pool, playlist_id).await,
             vec![(c, 1), (a, 2)]
+        );
+    }
+
+    #[tokio::test]
+    async fn adding_tracks_skips_existing_and_duplicate_request_ids() {
+        let (_dir, pool) = create_test_pool("playlist-add-missing-dedupes").await;
+        let a = seed_track(&pool, "a").await;
+        let b = seed_track(&pool, "b").await;
+        let c = seed_track(&pool, "c").await;
+        let playlist_id = create_playlist(&pool, "test").await.unwrap();
+        add_tracks_to_playlist_if_missing(&pool, playlist_id, &[a, b])
+            .await
+            .unwrap();
+
+        add_tracks_to_playlist_if_missing(&pool, playlist_id, &[b, c, c])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            playlist_rows(&pool, playlist_id).await,
+            vec![(a, 1), (b, 2), (c, 3)]
+        );
+    }
+
+    #[tokio::test]
+    async fn overlapping_adds_keep_both_batches_and_dense_positions() {
+        let (_dir, pool) = create_test_pool("playlist-overlapping-adds").await;
+        let a = seed_track(&pool, "a").await;
+        let b = seed_track(&pool, "b").await;
+        let c = seed_track(&pool, "c").await;
+        let playlist_id = create_playlist(&pool, "test").await.unwrap();
+        let first = [a, b];
+        let second = [b, c];
+
+        let (left, right) = tokio::join!(
+            add_tracks_to_playlist_if_missing(&pool, playlist_id, &first),
+            add_tracks_to_playlist_if_missing(&pool, playlist_id, &second),
+        );
+        left.unwrap();
+        right.unwrap();
+
+        // 任一批都可能先拿到写锁；后写者须跳过 b，仍插入本批独有的曲目。
+        let rows = playlist_rows(&pool, playlist_id).await;
+        assert!(
+            rows == [(a, 1), (b, 2), (c, 3)] || rows == [(b, 1), (c, 2), (a, 3)],
+            "unexpected playlist rows: {rows:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_a_partial_album_only_shifts_rows_for_new_tracks() {
+        let (_dir, pool) = create_test_pool("playlist-drop-partial-album").await;
+        let a = seed_track(&pool, "a").await;
+        let b = seed_track(&pool, "b").await;
+        let c = seed_track(&pool, "c").await;
+        let d = seed_track(&pool, "d").await;
+        let playlist_id = create_playlist(&pool, "test").await.unwrap();
+        add_tracks_to_playlist_if_missing(&pool, playlist_id, &[a, b])
+            .await
+            .unwrap();
+
+        let album = [b, d, d, c, a];
+        let inserted = add_playlist_items(&pool, playlist_id, &album, Some(2))
+            .await
+            .unwrap();
+        assert_eq!(inserted.len(), 2);
+        let retry = add_playlist_items(&pool, playlist_id, &album, Some(1))
+            .await
+            .unwrap();
+        assert!(retry.is_empty());
+        assert_eq!(
+            playlist_rows(&pool, playlist_id).await,
+            vec![(a, 1), (d, 2), (c, 3), (b, 4)]
         );
     }
 

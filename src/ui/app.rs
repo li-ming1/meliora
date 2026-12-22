@@ -66,6 +66,7 @@ use super::{
     },
     main_window::MainWindowHost,
     models::{self, CurrentTrack, Models, PlaybackInfo, build_models},
+    queue_actions::QueueIntent,
     right_sidebar::RightSidebar,
     search::SearchView,
     settings::close_settings_windows,
@@ -138,8 +139,9 @@ impl Render for MainWindow {
                             .map(|path| QueueItemData::new(path.clone(), None, None))
                             .collect();
 
-                        let playback_interface = cx.global::<PlaybackInterface>();
-                        playback_interface.queue_list(items);
+                        QueueIntent::Add.run(cx, move |cx| {
+                            cx.global::<PlaybackInterface>().queue_list(items);
+                        });
                     })
                     .overflow_hidden()
                     .size_full()
@@ -1078,7 +1080,9 @@ pub fn run() -> anyhow::Result<()> {
 
         // app_data 的周期性自动落盘：正常退出只覆盖干净退出这一条路径，
         // 硬上限阀门（exit(70)）、崩溃与强杀都会丢音量/窗口尺寸等（音量只存在
-        // 这个文件）。5 分钟一笔 ~2KB，读的是同一组实体，代价可忽略。
+        // 这个文件）。5 分钟一笔 ~2KB，读的是同一组实体；序列化与落盘移到
+        // 阻塞池，避免磁盘抖动时 fsync 卡住 UI 线程。快照序号在捕获现场登记，
+        // 与退出保存保持新旧顺序。
         {
             let storage = storage.clone();
             cx.spawn(async move |cx| {
@@ -1087,7 +1091,8 @@ pub fn run() -> anyhow::Result<()> {
                         .timer(std::time::Duration::from_secs(300))
                         .await;
                     let data = cx.update(|cx| capture_storage_data(cx));
-                    storage.save(&data);
+                    let pending_save = storage.prepare_save(data);
+                    meliora_core::RUNTIME.spawn_blocking(move || pending_save.commit());
                 }
             })
             .detach();
@@ -1107,8 +1112,7 @@ pub fn run() -> anyhow::Result<()> {
                 // 之后，只能赌防抖任务在退出竞速中落地；已知限制，本次不动
                 // （改它需要把守卫逻辑挪进本闭包，超出最小改动）。
                 crate::ui::desktop_lyrics::persist_now(cx);
-                let data = capture_storage_data(cx);
-                let storage = storage.clone();
+                let pending_save = storage.prepare_save(capture_storage_data(cx));
 
                 // 退出路径的收听统计收口经 StatsHandle 处理：先等在途 flush 清零，
                 // 再停止记录器并取半行，避免早先 spawn 的批次随进程退出无声丢失。
@@ -1119,7 +1123,7 @@ pub fn run() -> anyhow::Result<()> {
 
                 EXIT_FLUSH_ARMED.store(true, Ordering::Release);
                 cx.background_executor().spawn(async move {
-                    storage.save(&data);
+                    pending_save.commit();
                     if !pending_rows.is_empty() {
                         meliora_core::RUNTIME
                             .block_on(crate::stats::queries::write_rows(&stats_pool, pending_rows));

@@ -8,14 +8,73 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        LazyLock,
+        LazyLock, Mutex, Once,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use camino::Utf8PathBuf;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// 删不掉的临时目录。`create_test_pool` 返回 `(TestDir, SqlitePool)`，元组按声明序
+/// 析构，所以 `TestDir` 先 drop、sqlx 连接池的句柄还开着——Windows 上 `remove_dir_all`
+/// 必然失败。改元组顺序要动 145 处调用点，故改为挂起重试：失败先登记，下一次
+/// `TestDir::new` 时再删（那时上一个连接池早已关闭）；进程结束前最后那批没人认领，
+/// 由 [`sweep_orphaned_test_dirs`] 在下一个进程开工时扫掉。
+///
+/// 2026-12-19 实测：此前只有进程内重试、跨进程从不认领，%TEMP% 里积了 **3011 个目录 /
+/// 929MB**（3.5 天）。残留量是每轮全量测试的尾部累积，不是常量——进程内重试只能
+/// 抖掉中途失败的那些，收尾时最后那批永远等不到下一次 `TestDir::new`。
+static PENDING_CLEANUP: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// 目录名里的归属标记。有了它，跨进程扫树不必猜前缀，也不可能误删别人的临时目录。
+/// 不用「目录内放哨兵文件」：有测试会扫描 `TestDir` 根目录（`claimed_folder_holds_audio`），
+/// 多一个文件就改变了被测输入。
+const TESTDIR_MARKER: &str = "-meliora-td-";
+
+/// 跨进程残留的清扫门槛：并发跑的另一份测试进程，其目录总是新鲜的，留 30 分钟余量
+/// 就不会被误删；连跑多轮时残留也按这个窗口收敛，不再无限增长。
+const ORPHAN_MIN_AGE: Duration = Duration::from_secs(30 * 60);
+
+fn retry_pending_cleanup() {
+    let Ok(mut pending) = PENDING_CLEANUP.lock() else {
+        return;
+    };
+    pending.retain(|path| fs::remove_dir_all(path).is_err());
+}
+
+/// 扫掉上个进程遗留的测试目录。只认带 [`TESTDIR_MARKER`] 的目录名，且只删超过
+/// `min_age` 的——拿不到时间戳时按「新鲜」处理，宁可不删、不误删。
+fn sweep_orphaned_test_dirs(root: &Path, min_age: Duration) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let marked = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().contains(TESTDIR_MARKER));
+        if !marked {
+            continue;
+        }
+        let stale = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .map(|modified| modified.elapsed().unwrap_or_default() >= min_age)
+            .unwrap_or(false);
+        if stale {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// 每个进程只扫一次：`TestDir::new` 一轮全量测试要调上百次，每次都遍历 %TEMP%
+/// 反而拖慢测试。
+fn sweep_orphaned_test_dirs_once() {
+    static SWEPT: Once = Once::new();
+    SWEPT.call_once(|| sweep_orphaned_test_dirs(&std::env::temp_dir(), ORPHAN_MIN_AGE));
+}
 
 pub mod alloc_guard {
     use std::alloc::{GlobalAlloc, Layout, System};
@@ -88,11 +147,13 @@ pub struct TestDir {
 
 impl TestDir {
     pub fn new(prefix: &str) -> Self {
+        retry_pending_cleanup();
+        sweep_orphaned_test_dirs_once();
         // 每个测试进程唯一：崩溃/被杀留下的残留目录不能带着旧内容复用（Windows
         // 可能拒绝删除，因为 SQLite 句柄尚未关闭）
         static RUN_ID: LazyLock<u32> = LazyLock::new(rand::random);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("{prefix}-{}-{id}", *RUN_ID));
+        let path = std::env::temp_dir().join(format!("{prefix}{TESTDIR_MARKER}{}-{id}", *RUN_ID));
         fs::create_dir_all(&path).unwrap();
         Self { path }
     }
@@ -116,7 +177,12 @@ impl TestDir {
 
 impl Drop for TestDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        if fs::remove_dir_all(&self.path).is_ok() {
+            return;
+        }
+        if let Ok(mut pending) = PENDING_CLEANUP.lock() {
+            pending.push(self.path.clone());
+        }
     }
 }
 
@@ -565,7 +631,8 @@ pub mod audio_fixtures {
 
 #[cfg(test)]
 mod tests {
-    use super::Lcg;
+    use super::{Lcg, TestDir};
+    use std::{fs, time::Duration};
 
     /// 序列钉死：收编进来的各处测试带着金标准哈希与基准字节流，常数或输出映射
     /// 一旦被动，先在这里翻。
@@ -621,5 +688,26 @@ mod tests {
     fn same_seed_replays_and_different_seeds_diverge() {
         assert_eq!(Lcg::new(42).bytes(32), Lcg::new(42).bytes(32));
         assert_ne!(Lcg::new(42).bytes(32), Lcg::new(43).bytes(32));
+    }
+
+    /// 跨进程清扫的两条安全线：无归属标记的目录绝不碰，带标记但新鲜的目录也不碰
+    /// （那可能是并发跑的另一份测试进程）。
+    #[test]
+    fn sweep_removes_only_stale_marked_dirs() {
+        let root = TestDir::new("sweep-root");
+        let marked = root.join(&format!("x{}1-0", super::TESTDIR_MARKER));
+        let foreign = root.join("someone-else-1-0");
+        fs::create_dir_all(&marked).unwrap();
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(marked.join("library.db"), b"x").unwrap();
+
+        // 门槛归零：刚建出来的也算过期，只验证标记筛选与删除动作
+        super::sweep_orphaned_test_dirs(root.path(), Duration::ZERO);
+        assert!(!marked.exists(), "带归属标记的目录应被扫掉");
+        assert!(foreign.exists(), "无标记目录不得删除");
+
+        fs::create_dir_all(&marked).unwrap();
+        super::sweep_orphaned_test_dirs(root.path(), Duration::from_secs(3600));
+        assert!(marked.exists(), "新鲜的带标记目录必须保留");
     }
 }

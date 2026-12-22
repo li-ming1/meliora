@@ -446,13 +446,11 @@ mod scale_probe {
         }
     }
 
-    /// 播放歌单点击的主线程成本曲线。`find_playlist_tracks`
-    /// （`ui/library/playlist_view.rs`）在一次点击里做两件事，都在主线程：
-    /// ① `list_playlist_tracks` 的 `block_on` 取行（JOIN + ORDER BY position），
-    /// ② 逐行 `QueueItemData::new`（每行一次 String→PathBuf 加一次
-    /// `Arc<AtomicI64>` 分配）。日志侧的 `[db] slow ui-thread query`（阈值 2ms）
-    /// 只证过"本机小库从未越线"，这条给出规模曲线：歌单/库长大时主线程
-    /// 会被这次点击堵住多久。默认 #[ignore]：灌 10k 曲并建歌单要 1-2 分钟。
+    /// 播放歌单点击的主线程成本曲线：若在 UI 线程同步做 `list_playlist_tracks`
+    /// 的 `block_on` 取行（JOIN + ORDER BY position）与逐行 `QueueItemData::new`
+    /// （每行一次 String→PathBuf 加一次 `Arc<AtomicI64>` 分配），歌单/库长大时
+    /// 主线程会被堵住多久。日志侧的 `[db] slow ui-thread query`（阈值 2ms）
+    /// 只证过"本机小库从未越线"。默认 `#[ignore]`：灌 10k 曲并建歌单要 1-2 分钟。
     /// `cargo test --release --features kugou report_playlist_click_costs -- --ignored --nocapture`
     #[tokio::test]
     #[ignore = "cost probe: playlist play-click on the main thread, explicit run only"]

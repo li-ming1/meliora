@@ -15,6 +15,7 @@
 # 退出码 0 = 全绿，1 = 有违规（逐条打印 rule / 位置 / 说明）。
 
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -76,13 +77,25 @@ def _is_build_artifact(parts: tuple[str, ...]) -> bool:
     )
 
 
-def rust_files(*roots: pathlib.Path):
-    """产出 (path, text)，跳过构建产物目录（判据见 `_is_build_artifact`）。"""
-    for root in roots:
-        for path in sorted(root.rglob("*.rs")):
-            if _is_build_artifact(path.relative_to(ROOT).parts):
-                continue
-            yield path, path.read_text(encoding="utf-8", errors="replace")
+_RUST_FILES: dict[tuple, list[tuple[pathlib.Path, str]]] = {}
+
+
+def rust_files(*roots: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
+    """产出 (path, text)，跳过构建产物目录（判据见 `_is_build_artifact`）。
+
+    按 roots 参数记忆：20 处调用点里 19 处参数相同，不缓存就是每轮门禁把整仓
+    源码 `rglob` 加读盘二十遍。一次运行内源码不会变，缓存安全。
+    """
+    cached = _RUST_FILES.get(roots)
+    if cached is None:
+        cached = [
+            (path, path.read_text(encoding="utf-8", errors="replace"))
+            for root in roots
+            for path in sorted(root.rglob("*.rs"))
+            if not _is_build_artifact(path.relative_to(ROOT).parts)
+        ]
+        _RUST_FILES[roots] = cached
+    return cached
 
 
 def load_manifest(path: pathlib.Path) -> dict:
@@ -530,6 +543,10 @@ def check_json_actions() -> None:
     里不存在」就是拼错的可靠信号。
     """
     sources = "\n".join(text for _, text in rust_files(SRC, CRATES))
+    # `\b<leaf>\b` 对标识符等价于词元集合成员：叶子名全是 `\w` 字符。逐 action
+    # 全量 re.search 是 71 次 × 4.9MB 的重复扫描（实测 3.08s，占门禁总耗时四分之一）。
+    identifiers = set(re.findall(r"\w+", sources))
+    used_keys = code_translation_keys()
     for path in ACTION_JSONS:
         rel = path.relative_to(ROOT).as_posix()
         try:
@@ -539,7 +556,7 @@ def check_json_actions() -> None:
             continue
         for action in iter_actions(data):
             leaf = action.rsplit("::", 1)[-1]
-            if not re.search(rf"\b{re.escape(leaf)}\b", sources):
+            if leaf not in identifiers:
                 fail(
                     "json-actions",
                     rel,
@@ -549,9 +566,8 @@ def check_json_actions() -> None:
         # 只写在 JSON 里的键永远不会被 i18n 生成器扫进 en.json（生成器只扫 Rust），
         # 于是命令面板那次 `I18N_MANAGER.lookup` 只能拿到裸键名——界面直接显示
         # `ACTION_FOO`，而 i18n-keys / i18n-coverage 两条规则都看不见它。
-        used = code_translation_keys()
         for key in iter_name_keys(data):
-            if key not in used:
+            if key not in used_keys:
                 fail(
                     "json-actions",
                     rel,
@@ -756,7 +772,8 @@ def _cfg_implies_test(line: str) -> bool:
         return False
 
 
-def _blank_spans(src: str):
+@functools.lru_cache(maxsize=None)
+def _blank_spans(src: str) -> tuple[tuple[int, int, str], ...]:
     """按词法产出注释与字符串/字符字面量的 `(起始, 结束, 种类)`：区间半开，种类为 `comment` 或 `literal`。
 
     必须按词法走，不能用一条正则：`'"'` 会被当成字符串开头，`r"C:\\"` 里紧贴收尾
@@ -764,7 +781,11 @@ def _blank_spans(src: str):
     同花括号一起抹掉，测试模块的边界随之算错（2026-12-05 实测：测试区判定受影响
     的 7 个文件里，测试行被当成生产行的有之，反之亦然）。抹掉
     （`_strip_comments_and_strings`）与只取字符串字面量（`_string_literals`）共用这一份词法。
+
+    结果按源文本记忆：同一文件在一轮门禁里会被多条规则重复解析（
+    `_production_line_numbers` 内部自己也要跑一次词法）。
     """
+    spans: list[tuple[int, int, str]] = []
     length = len(src)
     i = 0
     while i < length:
@@ -809,10 +830,12 @@ def _blank_spans(src: str):
         else:
             i += 1
             continue
-        yield start, end, kind
+        spans.append((start, end, kind))
         i = end
+    return tuple(spans)
 
 
+@functools.lru_cache(maxsize=None)
 def _strip_comments_and_strings(src: str, *, keep_paths: bool = False) -> str:
     """逐行对齐地清空注释与字面量。找模块文件时保留 #[path] 的路径。"""
     out: list[str] = []
@@ -909,6 +932,11 @@ def _production_line_numbers(lines: list[str]) -> list[int]:
     `_cfg_implies_test` 判定（`#[cfg(not(test))]` 是生产代码）；声明式
     （`#[cfg(test)] mod x;`）的子模块文件本身由 `_cfg_test_module_files` 识别。
     """
+    return list(_production_line_numbers_cached(tuple(lines)))
+
+
+@functools.lru_cache(maxsize=None)
+def _production_line_numbers_cached(lines: tuple[str, ...]) -> tuple[int, ...]:
     bare = _strip_comments_and_strings("\n".join(lines)).split("\n")
     kept: list[int] = []
     i = 0
@@ -921,7 +949,7 @@ def _production_line_numbers(lines: list[str]) -> list[int]:
             continue
         kept.append(i)
         i += 1
-    return kept
+    return tuple(kept)
 
 
 def _drop_cfg_test_blocks(src: str) -> str:

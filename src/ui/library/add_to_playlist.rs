@@ -17,7 +17,7 @@ use crate::ui::{
         modal::modal,
         palette::{ExtraItem, ExtraItemProvider, FinderItemLeft, Palette, TrackList},
     },
-    library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
+    library_access::{is_duplicate_playlist_name, playlist_name_taken_toast},
     models::{Models, PlaylistInfoTransfer},
 };
 use meliora_core::toasts::emit_toast;
@@ -25,7 +25,7 @@ use meliora_library::{
     Pool,
     db::{self},
     playlist::announce_playlist_update,
-    types::Playlist,
+    types::PlaylistTarget,
 };
 
 /// 当前曲目选区的主线程共享句柄。所有访问都在 UI 线程上（实体本身与它的调色板提供者
@@ -36,20 +36,23 @@ fn read_track_list(shared: &SharedTrackList) -> TrackList {
     shared.borrow().clone()
 }
 
-/// 一行调色板条目：选区快照、目标歌单，以及那首单曲是否已在该歌单里。第三个槽位每次
+/// 一行调色板条目：选区快照、轻量歌单目标，以及那首单曲是否已在该歌单里。第三个槽位每次
 /// 重建只解析一次——用一条归属集合查询——于是 `middle_content` 从不查数据库；
 /// 过去它对每次调色板重建（每敲一个键）的每个可见行都跑一次 UI 线程
 /// `block_on` `playlist_has_track` 查询（教义 §2.3 / §14）。
-type PlaylistEntry = (TrackList, Playlist, bool);
+type PlaylistEntry = (TrackList, PlaylistTarget, bool);
 
 /// 单曲时一次查询该曲目已在的全部歌单；多选返回 None（行内不做已有标记，
-/// 与原 per-playlist 短路一致）。查询失败降级为 None（全部按未加入显示），
-/// 观察者不 panic。
-fn track_playlist_ids(track_list: &TrackList, cx: &mut App) -> Option<FxHashSet<i64>> {
-    if track_list.is_multi() {
+/// 与原 per-playlist 短路一致）。空选集也跳过查询，查询失败降级为 None
+/// （全部按未加入显示）。
+async fn track_playlist_ids(
+    pool: &sqlx::SqlitePool,
+    track_list: &TrackList,
+) -> Option<FxHashSet<i64>> {
+    if track_list.is_multi() || track_list.ids().is_empty() {
         return None;
     }
-    match cx.playlist_ids_for_track(track_list.first()) {
+    match db::playlist_ids_for_track(pool, track_list.first()).await {
         Ok(ids) => Some(ids),
         Err(err) => {
             error!("Failed to resolve playlist membership for the add-to-playlist dialog: {err:?}");
@@ -117,6 +120,8 @@ pub struct AddToPlaylist {
     track_list: SharedTrackList,
     /// 专辑异步加载世代：关闭对话框或再次打开其他曲目/专辑时递增，过期结果不覆盖。
     album_load_generation: u64,
+    /// 异步歌单加载世代：较早打开请求完成得较晚时丢弃旧结果。
+    playlist_load_generation: u64,
 }
 
 /// accept 两条分支共用的收尾：等 DB 写任务，成功就广播歌单更新。单曲目（加入或
@@ -142,35 +147,68 @@ fn spawn_write_and_announce<T: 'static>(
 }
 
 impl AddToPlaylist {
-    /// 打开对话框时重建调色板列表：一次 `list_all_playlists` 加一次集合查询取回
-    /// "这些曲目已经躺在哪些歌单里"（替代逐歌单的 `playlist_has_track`
-    /// `block_on`）。查询失败时保留调色板当前的列表，而不是让观察者 panic。
+    /// 在后台加载轻量歌单目标和当前曲目的归属状态，避免 UI 线程执行歌单聚合查询。
     fn rebuild_playlist_list(&mut self, track_list: &SharedTrackList, cx: &mut Context<Self>) {
         let current = read_track_list(track_list);
-        self.palette.update(cx, |palette, cx| {
-            let Ok(playlists) = cx.list_all_playlists() else {
-                error!("Failed to load playlists for the add-to-playlist dialog");
-                return;
-            };
-            let existing = track_playlist_ids(&current, cx);
-            let new_playlists = playlists
-                .iter()
-                .cloned()
-                .map(|playlist| {
-                    let has_track = existing
-                        .as_ref()
-                        .is_some_and(|ids| ids.contains(&playlist.id));
-                    (current.clone(), playlist, has_track)
-                })
-                .map(Arc::new)
-                .collect::<Vec<_>>();
+        self.playlist_load_generation = self.playlist_load_generation.wrapping_add(1);
+        let generation = self.playlist_load_generation;
+        let current_for_entries = current.clone();
+        let pool = cx.global::<Pool>().0.clone();
+        let palette = self.palette.clone();
 
-            cx.emit(new_playlists);
-
+        // 清空旧目标，防止快速切换选曲时短暂显示上一次的归属状态。
+        palette.update(cx, |palette, cx| {
+            cx.emit(Vec::<Arc<PlaylistEntry>>::new());
             palette.reset(cx);
         });
 
-        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = meliora_core::RUNTIME
+                .spawn(async move {
+                    let (playlists, existing) = tokio::join!(
+                        db::list_playlist_targets(&pool),
+                        track_playlist_ids(&pool, &current),
+                    );
+                    let playlists = playlists?;
+                    Ok::<_, sqlx::Error>((playlists, existing))
+                })
+                .await;
+
+            let _ = this.update(cx, |this, cx| {
+                if this.playlist_load_generation != generation || !*this.show.read(cx) {
+                    return;
+                }
+
+                let (playlists, existing) = match result {
+                    Ok(Ok((playlists, existing))) => (playlists, existing),
+                    Ok(Err(err)) => {
+                        error!("Failed to load playlists for the add-to-playlist dialog: {err}");
+                        return;
+                    }
+                    Err(err) => {
+                        error!("Playlist loading task failed: {err}");
+                        return;
+                    }
+                };
+
+                this.palette.update(cx, |_, cx| {
+                    let new_playlists = playlists
+                        .into_iter()
+                        .map(|playlist| {
+                            let has_track = existing
+                                .as_ref()
+                                .is_some_and(|ids| ids.contains(&playlist.id));
+                            (current_for_entries.clone(), playlist, has_track)
+                        })
+                        .map(Arc::new)
+                        .collect::<Vec<_>>();
+
+                    cx.emit(new_playlists);
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn new_shared(cx: &mut App) -> Entity<Self> {
@@ -214,17 +252,14 @@ impl AddToPlaylist {
 
                 if track_ids.len() == 1 {
                     let track_id = track_ids[0];
-                    let has_track = cx.playlist_has_track(playlist_id, track_id).ok().flatten();
-                    let task = if let Some(id) = has_track {
-                        meliora_core::RUNTIME
-                            .spawn(async move { db::remove_playlist_item(&pool, id).await })
-                    } else {
-                        meliora_core::RUNTIME.spawn(async move {
-                            db::add_playlist_item(&pool, playlist_id, track_id)
+                    let task = meliora_core::RUNTIME.spawn(async move {
+                        match db::playlist_has_track(&pool, playlist_id, track_id).await? {
+                            Some(id) => db::remove_playlist_item(&pool, id).await,
+                            None => db::add_playlist_item(&pool, playlist_id, track_id)
                                 .await
-                                .map(|_| ())
-                        })
-                    };
+                                .map(|_| ()),
+                        }
+                    });
                     spawn_write_and_announce(
                         cx,
                         playlist_tracker,
@@ -234,8 +269,11 @@ impl AddToPlaylist {
                         "remove/add from playlist task panicked",
                     );
                 } else {
+                    // 批量加入必须跳过已在歌单里的曲目：唯一 (playlist_id, track_id)
+                    // 索引会让一条重复把整个事务打回滚，而这条路的失败只记 error!
+                    // 日志、没有 toast——用户只会看到「点了没反应」。
                     let task = meliora_core::RUNTIME.spawn(async move {
-                        db::add_playlist_items(&pool, playlist_id, &track_ids, None).await
+                        db::add_tracks_to_playlist_if_missing(&pool, playlist_id, &track_ids).await
                     });
                     spawn_write_and_announce(
                         cx,
@@ -250,14 +288,8 @@ impl AddToPlaylist {
                 show_clone.write(cx, false);
             });
 
-            // MELIORA 可靠性审计（2026-09-13）：这里刻意「不」解析 items。调色板只在
-            // `show` 为真时才可见，而每条打开路径都在创建之后翻转 `show`，这让上面的
-            // 观察者在同一次 effect 冲刷、模态框第一帧之前重建完整列表——并带上全新的
-            // 逐歌单 `has_track`。在这里解析的代价是：每次 keyed-state 创建都要一次
-            // `list_all_playlists` block_on 加每歌单一次 `playlist_has_track` block_on；
-            // 而那份额有状态在行滚出虚拟化列表时就被丢弃（gpui `Frame::finish` 只保留
-            // 上一帧访问过的元素状态），于是用户从未右键点过的行在每次滚动时都重复这些
-            // 查询（教义 §2.3 / §14 / §34）。
+            // 构造时保持空列表。show 打开后由观察者异步加载轻量目标和归属状态，
+            // 行的虚拟化不会触发额外数据库查询。
             let items: Vec<Arc<PlaylistEntry>> = Vec::new();
 
             let palette = Palette::new(cx, items, matcher, on_accept, &show);
@@ -349,6 +381,7 @@ impl AddToPlaylist {
                 palette,
                 track_list,
                 album_load_generation: 0,
+                playlist_load_generation: 0,
             }
         })
     }
@@ -359,19 +392,18 @@ impl AddToPlaylist {
 
     fn open_tracks(&mut self, track_ids: Vec<i64>, cx: &mut Context<Self>) {
         self.album_load_generation = self.album_load_generation.wrapping_add(1);
+        self.playlist_load_generation = self.playlist_load_generation.wrapping_add(1);
         self.set_track_ids(track_ids);
-        // write(true) 无条件 notify，show 观察者在同一次 effect 冲刷里重建列表
-        // （构造处注释声明的机制）——此前 was_open 手动分支是冗余的第二次
-        // rebuild，且各含一次 UI 线程阻塞查询（重开场景观察者已覆盖）。
+        // show 观察者在后台重建列表，重开场景不会再同步阻塞 UI 线程。
         self.show.write(cx, true);
     }
 
     fn open_album(&mut self, album_id: i64, cx: &mut Context<Self>) {
         self.album_load_generation = self.album_load_generation.wrapping_add(1);
+        self.playlist_load_generation = self.playlist_load_generation.wrapping_add(1);
         let generation = self.album_load_generation;
         self.set_track_ids(Vec::new());
-        // 同 open_tracks：重开场景的列表重建由 show 观察者覆盖；后台补齐落地
-        // 后的重建见下方 spawn 回调（round 19 REG-2 / 第四轮 C4-1）。
+        // show 观察者先加载列表；专辑曲目落地后再补齐正确的归属状态。
         self.show.write(cx, true);
 
         let pool = cx.global::<Pool>().0.clone();
@@ -428,6 +460,8 @@ impl Render for AddToPlaylist {
                 .on_exit(move |_, cx| {
                     let _ = weak.update(cx, |this, _| {
                         this.album_load_generation = this.album_load_generation.wrapping_add(1);
+                        this.playlist_load_generation =
+                            this.playlist_load_generation.wrapping_add(1);
                     });
                     show.update(cx, |show, cx| {
                         *show = false;

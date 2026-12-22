@@ -256,6 +256,12 @@ fn album_row_cache() -> &'static Mutex<RowCache<i64, Album>> {
     CACHE.get_or_init(|| Mutex::new(RowCache::empty()))
 }
 
+/// 曲目行取专辑元数据：先查专辑表格预取缓存，再落到 Models 的全局缓存。
+/// 专辑页先加载后切到曲目页时，预取缓存已有整行，避免逐专辑一次 UI 线程 block_on。
+fn cached_album_metadata(cx: &mut App, album_id: i64) -> Option<Arc<Album>> {
+    cached_row(album_row_cache(), album_id).or_else(|| cached_album(cx, album_id))
+}
+
 fn artist_row_cache() -> &'static Mutex<RowCache<i64, ArtistWithCounts>> {
     static CACHE: OnceLock<Mutex<RowCache<i64, ArtistWithCounts>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(RowCache::empty()))
@@ -375,6 +381,24 @@ fn prefetch_ids<Row: PrefetchRow + Send + Sync + Unpin>(
     Some(Box::pin(prefetch_rows_chunked(cache, pool, ids)))
 }
 
+/// 曲目预取同时补齐其专辑元数据：曲目列的专辑名/艺人回退/黑胶编号经
+/// `cached_album_metadata` 读专辑行缓存，冷缓存时否则每张专辑会在渲染列内走一次
+/// UI 线程 `block_on`。
+async fn prefetch_tracks_and_albums(pool: sqlx::SqlitePool, ids: Vec<i64>) {
+    prefetch_rows_chunked(track_row_cache(), pool.clone(), ids.clone()).await;
+    let mut album_ids: Vec<i64> = {
+        let cache = track_row_cache().lock_recovered();
+        ids.iter()
+            .filter_map(|id| cache.rows.get(id).and_then(|track| track.album_id))
+            .collect()
+    };
+    album_ids.sort_unstable();
+    album_ids.dedup();
+    if !album_ids.is_empty() {
+        prefetch_rows_chunked(album_row_cache(), pool, album_ids).await;
+    }
+}
+
 /// 按显示顺序给出的各列默认宽度（逻辑像素），供下面的 `default_columns`
 /// 实现共用。
 fn default_column_widths<C>(
@@ -475,7 +499,7 @@ impl TableData<AlbumColumn> for Album {
             return Ok(Some(album));
         }
 
-        Ok(cx.get_album_by_id(id.0 as i64).ok())
+        Ok(cached_album(cx, id.0 as i64))
     }
 
     fn prefetch_rows(
@@ -723,7 +747,7 @@ impl TableData<TrackColumn> for Track {
                 // 缓存的专辑元数据：重建一行过去会为每个渲染列发一次 `get_album_by_id` block_on
                 let vinyl_numbering = self
                     .album_id
-                    .and_then(|id| cached_album(cx, id))
+                    .and_then(|id| cached_album_metadata(cx, id))
                     .map(|album| album.vinyl_numbering)
                     .unwrap_or(false);
 
@@ -741,7 +765,7 @@ impl TableData<TrackColumn> for Track {
             TrackColumn::Title => Some(self.title.0.clone()),
             TrackColumn::Album => {
                 if let Some(album_id) = self.album_id {
-                    cached_album(cx, album_id).map(|v| v.title.0.clone())
+                    cached_album_metadata(cx, album_id).map(|v| v.title.0.clone())
                 } else {
                     None
                 }
@@ -750,7 +774,7 @@ impl TableData<TrackColumn> for Track {
                 if let Some(artist) = &self.artist_names {
                     Some(artist.0.clone())
                 } else if let Some(album_id) = self.album_id {
-                    cached_album(cx, album_id).and_then(|album| {
+                    cached_album_metadata(cx, album_id).and_then(|album| {
                         album.artist_display_override.as_ref().map(|v| v.0.clone())
                     })
                 } else {
@@ -868,7 +892,11 @@ impl TableData<TrackColumn> for Track {
         pool: sqlx::SqlitePool,
         ids: &[Self::Identifier],
     ) -> Option<BoxFuture<'static, ()>> {
-        prefetch_ids(track_row_cache(), pool, ids.iter().map(|id| id.0).collect())
+        let ids: Vec<i64> = ids.iter().map(|id| id.0).collect();
+        if ids.is_empty() {
+            return None;
+        }
+        Some(Box::pin(prefetch_tracks_and_albums(pool, ids)))
     }
 
     fn clear_row_cache() {

@@ -33,12 +33,19 @@ fn queue_item(path: PathBuf, track: Option<&TrackRef>) -> QueueItemData {
 }
 
 /// 在同一个阻塞任务中检查可用性并构造队列。只为可用项复制一次路径，保持选区顺序。
+/// 批量选择（超过几个条目）时同一父目录共享一次目录枚举；单个条目仍走一次
+/// stat，避免为大目录的一首曲目重扫整夹。
 pub(super) fn available_queue_items(
     entries: &[(Arc<Path>, Option<TrackRef>)],
 ) -> Vec<QueueItemData> {
+    let mut paths = (entries.len() > 8).then(crate::ui::availability::PathExistence::default);
     let mut items = Vec::with_capacity(entries.len());
     for (path, track) in entries {
-        if crate::ui::availability::is_track_path_available(path) {
+        let available = match paths.as_mut() {
+            Some(paths) => paths.is_track_path_available(path),
+            None => crate::ui::availability::is_track_path_available(path),
+        };
+        if available {
             items.push(queue_item(path.to_path_buf(), track.as_ref()));
         }
     }
@@ -249,5 +256,24 @@ mod tests {
         assert_eq!(items[0].get_db_album_id(), Some(4));
         assert_eq!(items[1].get_db_id(), None);
         assert_ne!(items[0].uid(), items[2].uid());
+    }
+
+    #[test]
+    fn batch_probe_reuses_parent_listing_for_large_selection() {
+        let dir = meliora_test_support::TestDir::new("files-batch-cache");
+        let present = dir.join("present.flac");
+        std::fs::write(&present, []).unwrap();
+        let mut entries: Vec<(Arc<Path>, Option<TrackRef>)> = (0..9)
+            .map(|_| (Arc::from(present.as_path()), None))
+            .collect();
+        entries.push((Arc::from(dir.join("missing.flac")), None));
+
+        let items = available_queue_items(&entries);
+        assert_eq!(items.len(), 9);
+        assert!(
+            items
+                .iter()
+                .all(|item| item.get_path() == present.as_path())
+        );
     }
 }

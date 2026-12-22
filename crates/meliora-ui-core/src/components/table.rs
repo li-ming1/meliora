@@ -170,16 +170,42 @@ where
         let sort = *self.sort_method.read(cx);
         self.rows_generation = self.rows_generation.wrapping_add(1);
         let generation = self.rows_generation;
+        let initial_row = {
+            let offset_y = -self
+                .list_vertical_scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset()
+                .y;
+            (offset_y.as_f32().max(0.0) / ROW_HEIGHT) as usize
+        };
 
         // 预取过的行绝不能比一次重扫描活得更久；内部的世代自增同时让已在途的预取任务失效
         T::clear_row_cache();
 
         cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
+            let prefetch_pool = pool.clone();
             let rows = meliora_core::RUNTIME
                 .spawn(async move { T::get_rows(pool, sort).await })
                 .await;
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+
+            // 先在后台把首屏可视带预取进行缓存。否则首帧渲染才刚 spawn 预取，
+            // 同一帧的逐行 get_row 会抢在任务完成前走 UI 线程 block_on。
+            let prefetch = match &rows {
+                Ok(Ok(items)) if !items.is_empty() => {
+                    let center = initial_row.min(items.len() - 1);
+                    let start = center.saturating_sub(ROW_PREFETCH_PAD);
+                    let end = (center + ROW_PREFETCH_PAD + 1).min(items.len());
+                    T::prefetch_rows(prefetch_pool, &items[start..end])
+                }
+                _ => None,
+            };
+            if let Some(prefetch) = prefetch {
+                let _ = meliora_core::RUNTIME.spawn(prefetch).await;
+            }
 
             let _ = this.update(cx, |this, cx| {
                 // 更新的重载先落地了：这个结果已过期。
@@ -365,6 +391,13 @@ where
 
     pub fn get_items(&self) -> Option<Arc<Vec<T::Identifier>>> {
         self.items.clone()
+    }
+
+    /// 只丢弃缓存行视图并重绘，不重查行标识符：可用性快照落地只改变行的
+    /// 显示状态，不改变行集，避免启动时整表 `get_rows` 查询跑两遍。
+    pub fn invalidate_row_views(&mut self, cx: &mut Context<Self>) {
+        self.clear_row_views(cx);
+        cx.notify();
     }
 
     /// 丢弃全部缓存行视图（列表+网格）。仅在行重载与列集结构变化

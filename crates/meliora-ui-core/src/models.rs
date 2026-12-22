@@ -176,9 +176,8 @@ fn resolve_startup_view(startup_view: StartupLibraryView) -> ViewSwitchMessage {
         StartupLibraryView::Artists => ViewSwitchMessage::Artists,
         StartupLibraryView::Tracks => ViewSwitchMessage::Tracks,
         StartupLibraryView::Files => ViewSwitchMessage::Files,
-        // 「我收藏」需要 list_all_playlists 聚合才能解析出它的歌单 id；那个查询
-        // 现在跑在运行时上（见 build_models），所以先从 Albums 兜底视图起步，
-        // 等结果落地再导航。
+        // 「我收藏」通过轻量歌单目标查询解析歌单 id；在结果落地前先从 Albums
+        // 兜底视图起步，避免把数据库等待放进启动 UI 路径。
         StartupLibraryView::LikedSongs => ViewSwitchMessage::Albums,
     }
 }
@@ -377,14 +376,13 @@ fn stored_dimension_entity(cx: &mut App, stored: Pixels, fallback: Pixels) -> En
     cx.new(|_| stored_dimension(stored, fallback))
 }
 
-/// 把「我收藏」这个启动视图解析成它的歌单 id 并发出导航。`list_all_playlists`
-/// 聚合过去会在启动时阻塞 UI 线程，所以在运行时上算；落地时若用户已经导航到
-/// 别处（当前仍等于 Albums 才动），就保持现状。
+/// 把「我收藏」这个启动视图解析成它的歌单 id 并发出导航。只查轻量歌单目标，
+/// 不扫描每个歌单的曲目统计；落地时若用户已经导航到别处，就保持现状。
 fn resolve_liked_songs_startup_view(cx: &mut App, switcher_model: Entity<NavigationHistory>) {
     let pool = cx.global::<Pool>().0.clone();
     cx.spawn(async move |cx| {
         let playlists = meliora_core::RUNTIME
-            .spawn(async move { db::list_all_playlists(&pool).await })
+            .spawn(async move { db::list_playlist_targets(&pool).await })
             .await
             .ok()
             .and_then(|result| result.ok());
@@ -667,9 +665,20 @@ pub fn is_song_liked(cx: &App, track_id: i64) -> Option<i64> {
 /// 快照机制之前的确切行为，所以启动窗口绝不会读成「不可用」——与表格行
 /// （`types/table.rs`）同一份契约。
 pub fn is_track_available_snapshot(cx: &App, track: &Track) -> bool {
-    match cx.global::<Models>().available_tracks.read(cx).clone() {
+    let available = cx.global::<Models>().available_tracks.read(cx);
+    match available.as_ref() {
         Some(set) => set.contains(&track.id),
         None => is_track_available(track),
+    }
+}
+
+/// 批量计算曲目可用性：一次读取快照实体，避免逐曲重复全局查找、读实体并克隆
+/// 快照 `Arc`。快照尚未加载时仍逐曲回退到盘上探测（与单曲版本同一口径）。
+pub fn availability_flags(cx: &App, tracks: &[Track]) -> Arc<Vec<bool>> {
+    let available = cx.global::<Models>().available_tracks.read(cx);
+    match available.as_ref() {
+        Some(set) => Arc::new(tracks.iter().map(|track| set.contains(&track.id)).collect()),
+        None => Arc::new(tracks.iter().map(is_track_available).collect()),
     }
 }
 
@@ -809,29 +818,26 @@ async fn run_availability_pass(
     }
 
     let started = Instant::now();
-    let Some(track_rows) = query_rows(
-        "track rows",
-        meliora_core::RUNTIME.spawn({
-            let pool = pool.clone();
-            async move { db::list_all_tracks(&pool).await }
-        }),
-    )
-    .await
-    else {
+    let (track_rows, artist_credits) = tokio::join!(
+        query_rows(
+            "track rows",
+            meliora_core::RUNTIME.spawn({
+                let pool = pool.clone();
+                async move { db::list_all_tracks(&pool).await }
+            }),
+        ),
+        query_rows(
+            "track artist credits",
+            meliora_core::RUNTIME.spawn({
+                let pool = pool.clone();
+                async move { db::list_track_artist_credits(&pool).await }
+            }),
+        ),
+    );
+    let (Some(track_rows), Some(artist_credits)) = (track_rows, artist_credits) else {
         return;
     };
     let track_count = track_rows.len();
-    let Some(artist_credits) = query_rows(
-        "track artist credits",
-        meliora_core::RUNTIME.spawn({
-            let pool = pool.clone();
-            async move { db::list_track_artist_credits(&pool).await }
-        }),
-    )
-    .await
-    else {
-        return;
-    };
     let (album_set, artist_set, track_set) = match meliora_core::RUNTIME
         .spawn_blocking(move || {
             let started = Instant::now();

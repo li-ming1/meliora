@@ -4,7 +4,7 @@
 //! 新建/重命名/删除确认三种 popover 的待定状态全挂在本实体上（`close_popover` /
 //! `clear_pending_delete_playlist` 是统一的清口）。
 //! `spawn_add_missing_tracks` 是“拖入曲目”的去重入口：直接把事件里的路径全部插库会重复。
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use cntp_i18n::{tr, trn};
 use gpui::{
@@ -30,9 +30,9 @@ use crate::ui::{
         sidebar::sidebar_item,
         textbox::Textbox,
     },
-    library::{context_menus::next_queue_position, playlist_view::find_playlist_tracks},
+    library::context_menus::{BatchAction, queue_items_from_playlist_rows},
     library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
-    models::{Models, PlaybackInfo, PlaylistEvent},
+    models::{Models, PlaylistEvent},
     navigation::{NavigationHistory, ViewSwitchMessage},
     theme::Theme,
     util::{reduced_motion_enabled, two_column_enabled},
@@ -42,10 +42,9 @@ use meliora_core::toasts::{Toast, emit_toast};
 use meliora_library::{
     Pool,
     db::{self},
-    playlist::{announce_playlist_update, export_playlist},
+    playlist::{announce_playlist_order_changed, announce_playlist_update, export_playlist},
     types::{Playlist, PlaylistType},
 };
-use meliora_playback::interface::PlaybackInterface;
 
 const PLAYLIST_SIDEBAR_LIST_ID: &str = "sidebar-playlists";
 const PLAYLIST_SIDEBAR_ITEM_HEIGHT: f32 = 55.0; // 因为有 gap，实际高度还要 + 1 px
@@ -55,6 +54,8 @@ pub struct PlaylistList {
     /// 每次重载都自增，使晚于新一轮完成的慢加载不能覆盖它（与 `Table::reload_rows`
     /// 同一个守卫）。
     playlists_generation: u64,
+    /// 同一歌单可能连续收到多个内容更新；只接受该歌单最后一次查询结果。
+    playlist_row_generations: HashMap<i64, u64>,
     /// 有一次重载正在运行时上执行。
     reload_in_flight: bool,
     /// 重载已在途期间收到 PlaylistEvent 时置位：在途的快照可能早于该事件的 DB 写入，
@@ -81,8 +82,13 @@ impl PlaylistList {
 
             cx.subscribe(
                 &playlist_tracker,
-                |this: &mut Self, _, _: &PlaylistEvent, cx| {
-                    this.reload_playlists(cx);
+                |this: &mut Self, _, event: &PlaylistEvent, cx| match event {
+                    PlaylistEvent::PlaylistUpdated(playlist_id) => {
+                        this.reload_playlist(*playlist_id, cx);
+                    }
+                    PlaylistEvent::PlaylistDeleted(_) | PlaylistEvent::PlaylistOrderChanged => {
+                        this.reload_playlists(cx);
+                    }
                 },
             )
             .detach();
@@ -115,6 +121,7 @@ impl PlaylistList {
             let mut this = Self {
                 playlists: Arc::new(Vec::new()),
                 playlists_generation: 0,
+                playlist_row_generations: HashMap::new(),
                 reload_in_flight: false,
                 reload_queued: false,
                 nav_model,
@@ -132,10 +139,9 @@ impl PlaylistList {
         })
     }
 
-    /// 在后台运行时上重载歌单列表（一条 GROUP BY/SUM 聚合）：构造时以及每一次
-    /// 点赞/取消赞过去都在 UI 线程上同步跑它。新列表落地前侧栏继续显示原有条目。
-    /// 世代守卫丢弃被更新一次重载取代的结果；途中到达的事件合并为一次后续加载，
-    /// 而不是每个事件一次查询。
+    /// 在后台运行时上重载完整列表统计，用于初次加载、删除和重排。普通歌单更新
+    /// 只重查受影响的一行。旧快照在新结果落地前继续显示，途中到达的事件合并为
+    /// 一次后续完整加载。
     fn reload_playlists(&mut self, cx: &mut Context<Self>) {
         if self.reload_in_flight {
             self.reload_queued = true;
@@ -144,6 +150,7 @@ impl PlaylistList {
         self.reload_in_flight = true;
         self.playlists_generation = self.playlists_generation.wrapping_add(1);
         let generation = self.playlists_generation;
+        self.playlist_row_generations.clear();
         let pool = cx.global::<Pool>().0.clone();
 
         cx.spawn(async move |this, cx| {
@@ -171,6 +178,66 @@ impl PlaylistList {
                     this.reload_queued = false;
                     this.reload_playlists(cx);
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// 内容或名称变化只更新一行，避免每次歌单操作都重新聚合所有歌单的曲目统计。
+    fn reload_playlist(&mut self, playlist_id: i64, cx: &mut Context<Self>) {
+        if self.reload_in_flight {
+            self.reload_queued = true;
+            return;
+        }
+
+        let generation = self.playlists_generation;
+        let row_generation = self
+            .playlist_row_generations
+            .get(&playlist_id)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        self.playlist_row_generations
+            .insert(playlist_id, row_generation);
+        let pool = cx.global::<Pool>().0.clone();
+
+        cx.spawn(async move |this, cx| {
+            let playlist = meliora_core::RUNTIME
+                .spawn(async move { db::get_playlist(&pool, playlist_id).await })
+                .await;
+
+            let _ = this.update(cx, |this, cx| {
+                if this.reload_in_flight
+                    || this.playlists_generation != generation
+                    || this.playlist_row_generations.get(&playlist_id) != Some(&row_generation)
+                {
+                    return;
+                }
+
+                let playlist = match playlist {
+                    Ok(Ok(playlist)) => playlist,
+                    Ok(Err(err)) => {
+                        tracing::warn!(playlist_id, error = %err, "playlist row query failed");
+                        return;
+                    }
+                    Err(err) => {
+                        tracing::warn!(playlist_id, error = ?err, "playlist row task failed");
+                        return;
+                    }
+                };
+
+                let mut playlists = this.playlists.as_ref().clone();
+                if let Some(existing) = playlists
+                    .iter_mut()
+                    .find(|existing| existing.id == playlist_id)
+                {
+                    *existing = (*playlist).clone();
+                } else {
+                    playlists.push((*playlist).clone());
+                }
+                playlists.sort_by_key(|playlist| playlist.position);
+                this.playlists = Arc::new(playlists);
+                cx.notify();
             });
         })
         .detach();
@@ -274,6 +341,22 @@ fn delete_playlist_and_refresh(pl_id: i64, cx: &mut App) {
     })
 }
 
+/// 菜单里的歌单队列操作在运行时线程查询行并构造队列项，成功后回到 UI 线程应用；
+/// 查询失败保留现状（旧队列不动/不插入）。
+fn spawn_playlist_queue_action(cx: &mut App, playlist_id: i64, action: BatchAction) {
+    let pool = cx.global::<Pool>().0.clone();
+    let task = meliora_core::RUNTIME.spawn(async move {
+        let rows = db::list_playlist_tracks(&pool, playlist_id).await?;
+        Ok::<_, sqlx::Error>(queue_items_from_playlist_rows(&rows))
+    });
+    action
+        .intent()
+        .after(cx, task, move |cx, loaded| match loaded {
+            Ok(items) => action.apply(cx, items),
+            Err(err) => tracing::warn!("playlist {playlist_id}: could not load tracks: {err}"),
+        });
+}
+
 /// 在后台运行时上把一批曲目加入歌单（已在的行走跳过）并在成功时广播 PlaylistUpdated；
 /// 发后即忘。`what` 只用于日志措辞（"tracks" / "album tracks"）。
 fn spawn_add_missing_tracks(
@@ -298,6 +381,40 @@ fn spawn_add_missing_tracks(
             }
             Err(err) => {
                 error!("add {what} to playlist task panicked: {err:?}");
+                return;
+            }
+        }
+
+        announce_playlist_update(&playlist_tracker, cx, pl_id);
+    })
+    .detach();
+}
+
+/// 拖入整张专辑：在运行时线程查专辑曲目并直接加入歌单，不让 UI 线程做同步查询。
+fn spawn_add_album_tracks(pl_id: i64, album_id: i64, cx: &mut Context<PlaylistList>) {
+    let pool = cx.global::<Pool>().0.clone();
+    let playlist_tracker = cx.global::<Models>().playlist_tracker.clone();
+
+    cx.spawn(async move |_, cx| {
+        let task = meliora_core::RUNTIME.spawn(async move {
+            let tracks = db::list_tracks_in_album(&pool, album_id).await?;
+            let track_ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
+            if track_ids.is_empty() {
+                return Ok(false);
+            }
+            db::add_tracks_to_playlist_if_missing(&pool, pl_id, &track_ids).await?;
+            Ok::<_, sqlx::Error>(true)
+        });
+
+        match task.await {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => return,
+            Ok(Err(err)) => {
+                error!("could not add album tracks to playlist: {err:?}");
+                return;
+            }
+            Err(err) => {
+                error!("add album tracks to playlist task panicked: {err:?}");
                 return;
             }
         }
@@ -383,7 +500,7 @@ impl Render for PlaylistList {
                                 }
 
                                 let tracker = cx.global::<Models>().playlist_tracker.clone();
-                                announce_playlist_update(&tracker, cx, source.id);
+                                announce_playlist_order_changed(&tracker, cx);
                             },
                         );
                         cx.notify();
@@ -511,18 +628,7 @@ impl Render for PlaylistList {
                 ))
                 .on_drop(cx.listener(
                     move |_: &mut PlaylistList, drag_data: &AlbumDragData, _, cx| {
-                        let track_ids: Vec<i64> =
-                            if let Ok(tracks) = cx.list_tracks_in_album(drag_data.album_id) {
-                                tracks.iter().map(|t| t.id).collect()
-                            } else {
-                                Vec::new()
-                            };
-
-                        if track_ids.is_empty() {
-                            return;
-                        }
-
-                        spawn_add_missing_tracks(pl_id, track_ids, "album tracks", cx);
+                        spawn_add_album_tracks(pl_id, drag_data.album_id, cx);
                     },
                 ));
 
@@ -563,12 +669,9 @@ impl Render for PlaylistList {
                                             Some(PLAY),
                                             tr!("PLAY"),
                                             move |_, _, cx| {
-                                                let Some(tracks) = find_playlist_tracks(cx, pl_id) else {
-                                                    // 查询失败保留现状（旧队列不动/不插入），见 find_playlist_tracks
-                                                    return;
-                                                };
-                                                let interface = cx.global::<PlaybackInterface>();
-                                                interface.replace_queue(tracks);
+                                                spawn_playlist_queue_action(
+                                                    cx, pl_id, BatchAction::Replace,
+                                                );
                                             },
                                         ))
                                         .item(menu_item(
@@ -576,16 +679,9 @@ impl Render for PlaylistList {
                                             None::<&'static str>,
                                             tr!("PLAY_NEXT"),
                                             move |_, _, cx| {
-                                                let Some(tracks) = find_playlist_tracks(cx, pl_id) else {
-                                                    // 查询失败保留现状（旧队列不动/不插入），见 find_playlist_tracks
-                                                    return;
-                                                };
-                                                // 停止态 queue.position=0 是哨兵，裸 +1 会
-                                                // 跳过队头；与 context_menus 的行内菜单同
-                                                // 款守卫取插入位
-                                                let queue_position = next_queue_position(cx);
-                                                let interface = cx.global::<PlaybackInterface>();
-                                                interface.insert_list_at(tracks, queue_position);
+                                                spawn_playlist_queue_action(
+                                                    cx, pl_id, BatchAction::PlayNext,
+                                                );
                                             },
                                         ))
                                         .item(menu_item(
@@ -593,19 +689,9 @@ impl Render for PlaylistList {
                                             Some(SHUFFLE),
                                             tr!("SHUFFLE"),
                                             move |_, _, cx| {
-                                                let Some(tracks) = find_playlist_tracks(cx, pl_id) else {
-                                                    // 查询失败保留现状（旧队列不动/不插入），见 find_playlist_tracks
-                                                    return;
-                                                };
-                                                let interface = cx.global::<PlaybackInterface>();
-                                                if !(*cx
-                                                    .global::<PlaybackInfo>()
-                                                    .shuffling
-                                                    .read(cx))
-                                                {
-                                                    interface.toggle_shuffle();
-                                                }
-                                                interface.replace_queue(tracks);
+                                                spawn_playlist_queue_action(
+                                                    cx, pl_id, BatchAction::Shuffle,
+                                                );
                                             },
                                         ))
                                         .item(menu_item(
@@ -613,12 +699,9 @@ impl Render for PlaylistList {
                                             Some(PLUS),
                                             tr!("ADD_TO_QUEUE"),
                                             move |_, _, cx| {
-                                                let Some(tracks) = find_playlist_tracks(cx, pl_id) else {
-                                                    // 查询失败保留现状（旧队列不动/不插入），见 find_playlist_tracks
-                                                    return;
-                                                };
-                                                let interface = cx.global::<PlaybackInterface>();
-                                                interface.queue_list(tracks);
+                                                spawn_playlist_queue_action(
+                                                    cx, pl_id, BatchAction::Enqueue,
+                                                );
                                             },
                                         ))
                                         .item(menu_separator())

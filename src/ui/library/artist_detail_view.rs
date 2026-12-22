@@ -5,12 +5,17 @@
 //! 互不影响，合并前先要产品裁决。
 //! 内联上限（`MAX_VISIBLE_TRACK_ROWS` = 12 行 / `ALBUM_GRID_MAX_INLINE_ITEMS` = 24 项、2 行可见）
 //! 决定“展开全部”阈值的观感，改数字要连带看布局空档。
-use std::{rc::Rc, sync::Arc};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use cntp_i18n::tr;
 use gpui::*;
 use prelude::FluentBuilder;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::ui::library_table::AlbumColumn;
 use crate::ui::{
@@ -33,10 +38,7 @@ use crate::ui::{
         track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
         view_header::detail_close_button,
     },
-    models::{
-        CurrentTrack, LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent,
-        is_track_available_snapshot,
-    },
+    models::{LIKED_SONGS_PLAYLIST_ID, Models, PlaybackInfo, PlaylistEvent, availability_flags},
     theme::Theme,
     util::{create_or_retrieve_view, prune_views},
 };
@@ -51,18 +53,6 @@ use crate::ui::design::{ICON_MD, SPACE_MD, SPACE_SM};
 use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
 
 type GridHandler = dyn Fn(&mut App, &(u32, String)) + 'static;
-
-/// 逐曲目的可用性，每次加载曲目列表时按后台快照算一次：每帧都对所有文件重新 stat
-/// 代价高得离谱，而加载时每行一次 `path.exists()` 又是 UI 线程上的系统调用——
-/// 两者都由 `reload_availability` 在线程外维护的 `available_tracks` 集合取代。
-fn availability_map(cx: &App, tracks: &[Track]) -> Arc<Vec<bool>> {
-    Arc::new(
-        tracks
-            .iter()
-            .map(|track| is_track_available_snapshot(cx, track))
-            .collect(),
-    )
-}
 
 /// 按索引按需构造单个 `TrackItem` 行，供虚拟化列表懒建复用。
 fn make_track_item(
@@ -88,18 +78,23 @@ fn make_track_item(
     )
 }
 
-/// 当前播放路径属于 `tracks` 时为真（可用性快照判定为不可用的行不算在播）。
-fn contains_current_track(
-    current_track: Option<&CurrentTrack>,
-    tracks: &[Track],
-    available: &[bool],
-) -> bool {
-    current_track.is_some_and(|current| {
-        tracks
-            .iter()
-            .zip(available.iter())
-            .any(|(track, &is_available)| is_available && current.matches_path(&track.location))
-    })
+fn normalize_path(path: &Path) -> Cow<'_, Path> {
+    meliora_core::paths::strip_verbatim_prefix_path(path)
+}
+
+/// 可用曲目的规范化路径集合：换曲与重绘时 O(1) 判断当前曲目是否属于该列表。
+fn available_track_paths(tracks: &[Track], available: &[bool]) -> FxHashSet<PathBuf> {
+    tracks
+        .iter()
+        .zip(available.iter())
+        .filter(|(_, available)| **available)
+        .map(|(track, _)| normalize_path(&track.location).into_owned())
+        .collect()
+}
+
+/// 当前播放路径属于给定可用路径集合时为真（不可用曲目不在集合内）。
+fn contains_current_track(paths: &FxHashSet<PathBuf>, current_path: Option<&Path>) -> bool {
+    current_path.is_some_and(|path| paths.contains(path))
 }
 
 /// uniform_list 需要固定行高；40px 正是非虚拟化的包装（`div().h(px(40.0))`）
@@ -134,10 +129,13 @@ pub struct ArtistDetailView {
     standalone_render_counter: Entity<usize>,
     all_tracks: Arc<Vec<Track>>,
     all_tracks_available: Arc<Vec<bool>>,
+    all_available_paths: FxHashSet<PathBuf>,
     liked_tracks: Arc<Vec<Track>>,
     liked_tracks_available: Arc<Vec<bool>>,
+    liked_available_paths: FxHashSet<PathBuf>,
     standalone_tracks: Arc<Vec<Track>>,
     standalone_tracks_available: Arc<Vec<bool>>,
+    standalone_available_paths: FxHashSet<PathBuf>,
     scroll_handle: ScrollHandle,
     /// 两个虚拟化曲目列表的滚动状态；与视图同生命周期保留，因此重新排序时读者的
     /// 位置不丢，做法同 PlaylistView。
@@ -209,10 +207,13 @@ impl ArtistDetailView {
                 standalone_render_counter,
                 all_tracks: Arc::new(Vec::new()),
                 all_tracks_available: Arc::new(Vec::new()),
+                all_available_paths: FxHashSet::default(),
                 liked_tracks: Arc::new(Vec::new()),
                 liked_tracks_available: Arc::new(Vec::new()),
+                liked_available_paths: FxHashSet::default(),
                 standalone_tracks: Arc::new(Vec::new()),
                 standalone_tracks_available: Arc::new(Vec::new()),
+                standalone_available_paths: FxHashSet::default(),
                 scroll_handle: ScrollHandle::new(),
                 liked_scroll_handle: UniformListScrollHandle::new(),
                 standalone_scroll_handle: UniformListScrollHandle::new(),
@@ -278,54 +279,72 @@ impl ArtistDetailView {
         cx.spawn(async move |this, cx| {
             let loaded = meliora_core::RUNTIME
                 .spawn(async move {
+                    // 五条读取互不依赖，并发发出（连接池 3 条连接）以缩短整页加载；
                     // 每条查询各自降级：失败保留上一份可见数据，但不静默（照
                     // sidebar/playlist_view 先例记 warn）。否则扫描完成触发的
                     // reload 遇瞬时 DB 错误会把打开中的歌手页整页清空。
-                    let artist = match db::get_artist_by_id(&pool, artist_id).await {
-                        Ok(artist) => Some(artist),
-                        Err(err) => {
-                            tracing::warn!(error = %err, "artist header query failed");
-                            None
+                    let artist_fut = async {
+                        match db::get_artist_by_id(&pool, artist_id).await {
+                            Ok(artist) => Some(artist),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "artist header query failed");
+                                None
+                            }
                         }
                     };
-                    let album_ids = match db::list_albums_by_artist(&pool, artist_id).await {
-                        Ok(ids) => Some(ids),
-                        Err(err) => {
-                            tracing::warn!(error = %err, "artist albums query failed");
-                            None
+                    let album_ids_fut = async {
+                        match db::list_albums_by_artist(&pool, artist_id).await {
+                            Ok(ids) => Some(ids),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "artist albums query failed");
+                                None
+                            }
                         }
                     };
-                    let all_tracks = match db::list_all_tracks_by_artist(&pool, artist_id).await {
-                        Ok(tracks) => Some(tracks),
-                        Err(err) => {
-                            tracing::warn!(error = %err, "artist all-tracks query failed");
-                            None
+                    let all_tracks_fut = async {
+                        match db::list_all_tracks_by_artist(&pool, artist_id).await {
+                            Ok(tracks) => Some(tracks),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "artist all-tracks query failed");
+                                None
+                            }
                         }
                     };
-                    let liked_tracks =
+                    let liked_tracks_fut = async {
                         match db::list_liked_tracks_by_artist(&pool, artist_id, liked_sort).await {
                             Ok(tracks) => Some(tracks),
                             Err(err) => {
                                 tracing::warn!(error = %err, "artist liked-tracks query failed");
                                 None
                             }
-                        };
-                    let standalone_tracks = match db::list_standalone_tracks_by_artist(
-                        &pool,
-                        artist_id,
-                        standalone_sort,
-                    )
-                    .await
-                    {
-                        Ok(tracks) => Some(tracks),
-                        Err(err) => {
-                            tracing::warn!(
-                                error = %err,
-                                "artist standalone-tracks query failed"
-                            );
-                            None
                         }
                     };
+                    let standalone_tracks_fut = async {
+                        match db::list_standalone_tracks_by_artist(
+                            &pool,
+                            artist_id,
+                            standalone_sort,
+                        )
+                        .await
+                        {
+                            Ok(tracks) => Some(tracks),
+                            Err(err) => {
+                                tracing::warn!(
+                                    error = %err,
+                                    "artist standalone-tracks query failed"
+                                );
+                                None
+                            }
+                        }
+                    };
+                    let (artist, album_ids, all_tracks, liked_tracks, standalone_tracks) =
+                        tokio::join!(
+                            artist_fut,
+                            album_ids_fut,
+                            all_tracks_fut,
+                            liked_tracks_fut,
+                            standalone_tracks_fut,
+                        );
                     (
                         artist,
                         album_ids,
@@ -361,7 +380,9 @@ impl ArtistDetailView {
                 }
                 if let Some(all_tracks) = all_tracks {
                     this.all_tracks = all_tracks;
-                    this.all_tracks_available = availability_map(cx, &this.all_tracks);
+                    this.all_tracks_available = availability_flags(cx, &this.all_tracks);
+                    this.all_available_paths =
+                        available_track_paths(&this.all_tracks, &this.all_tracks_available);
                 }
                 // 在本轮整视图加载在途期间启动的散曲目排序重载才拥有散曲目列表：
                 // 这里跳过陈旧快照，让它自己的世代守卫交付更新的那一份。
@@ -485,7 +506,9 @@ impl ArtistDetailView {
 
     fn set_liked_tracks(&mut self, liked_tracks: Arc<Vec<Track>>, cx: &mut Context<Self>) {
         self.liked_tracks = liked_tracks;
-        self.liked_tracks_available = availability_map(cx, &self.liked_tracks);
+        self.liked_tracks_available = availability_flags(cx, &self.liked_tracks);
+        self.liked_available_paths =
+            available_track_paths(&self.liked_tracks, &self.liked_tracks_available);
         self.liked_views.update(cx, |views, _| views.clear());
         self.liked_render_counter
             .update(cx, |counter, _| *counter = 0);
@@ -523,7 +546,9 @@ impl ArtistDetailView {
         cx: &mut Context<Self>,
     ) {
         self.standalone_tracks = standalone_tracks;
-        self.standalone_tracks_available = availability_map(cx, &self.standalone_tracks);
+        self.standalone_tracks_available = availability_flags(cx, &self.standalone_tracks);
+        self.standalone_available_paths =
+            available_track_paths(&self.standalone_tracks, &self.standalone_tracks_available);
         self.standalone_views.update(cx, |views, _| views.clear());
         self.standalone_render_counter
             .update(cx, |counter, _| *counter = 0);
@@ -645,26 +670,21 @@ impl Render for ArtistDetailView {
         let is_playing =
             cx.global::<PlaybackInfo>().playback_state.read(cx) == &PlaybackState::Playing;
 
-        // 当前曲目的路径只借用一次：下面三次归属判断只拿每行自身的 location 比较
-        // （不 clone），可用性则来自预先算好的逐曲目映射表。
-        let current_track = cx.global::<PlaybackInfo>().current_track.read(cx).as_ref();
-
-        let current_track_in_artist =
-            contains_current_track(current_track, &self.all_tracks, &self.all_tracks_available);
+        // 当前曲目的路径只借一次并规范化：下面三次归属判断都是 O(1) 集合查找，
+        // 无前缀路径直接借用，避免每帧为当前曲目分配一个 PathBuf。
+        let (current_track_in_artist, current_track_in_liked, current_track_in_standalone) = {
+            let current_track = cx.global::<PlaybackInfo>().current_track.read(cx);
+            let current_path = current_track
+                .as_ref()
+                .map(|current| normalize_path(current.get_path()));
+            (
+                contains_current_track(&self.all_available_paths, current_path.as_deref()),
+                contains_current_track(&self.liked_available_paths, current_path.as_deref()),
+                contains_current_track(&self.standalone_available_paths, current_path.as_deref()),
+            )
+        };
         let has_available_artist_tracks = self.all_tracks_available.iter().any(|&a| a);
-
-        let current_track_in_liked = contains_current_track(
-            current_track,
-            &self.liked_tracks,
-            &self.liked_tracks_available,
-        );
         let has_available_liked_tracks = self.liked_tracks_available.iter().any(|&a| a);
-
-        let current_track_in_standalone = contains_current_track(
-            current_track,
-            &self.standalone_tracks,
-            &self.standalone_tracks_available,
-        );
         let has_available_standalone_tracks = self.standalone_tracks_available.iter().any(|&a| a);
 
         let liked_track_header =

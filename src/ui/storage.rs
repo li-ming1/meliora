@@ -1,7 +1,16 @@
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use gpui::App;
 use meliora_core::atomic_file::{DEFAULT_TMP_SUFFIX, StagedFile};
+use meliora_core::sync::RecoveredMutex;
 use tracing::warn;
 
 // Phase B4c（2026-11-28）：数据模型族迁 meliora-ui-core storage_data——
@@ -55,11 +64,63 @@ pub fn capture_storage_data(cx: &App) -> StorageData {
 pub struct Storage {
     /// 存放数据的文件路径
     path: PathBuf,
+    /// 周期保存已移到后台，与退出保存可能并发；顺序票据保证旧快照不会覆盖新快照。
+    save_order: Arc<SaveOrder>,
+}
+
+#[derive(Debug, Default)]
+struct SaveOrder {
+    next_seq: AtomicU64,
+    written_seq: Mutex<u64>,
+}
+
+/// 已在快照捕获现场登记顺序的保存任务；`commit` 可交给后台线程执行。
+/// 较大序号的快照永远不能被较早序号的迟到写入覆盖。
+#[must_use = "未调用 commit 不会落盘"]
+pub struct PreparedStorageSave {
+    storage: Storage,
+    seq: u64,
+    data: StorageData,
+}
+
+impl PreparedStorageSave {
+    /// 落盘本次快照；若已有更新的快照提交过则直接跳过。
+    pub fn commit(self) {
+        let mut written_seq = self.storage.save_order.written_seq.lock_recovered();
+        if self.seq <= *written_seq {
+            return;
+        }
+        // 先占位再写：即使本次写盘失败，迟到的旧快照也不能把磁盘回退到更早状态。
+        *written_seq = self.seq;
+        let result =
+            StagedFile::create(&self.storage.path, DEFAULT_TMP_SUFFIX).and_then(|mut file| {
+                serde_json::to_writer(&mut file, &self.data)
+                    .map_err(|e| e.into())
+                    .and_then(|()| file.finish())
+            });
+        if let Err(e) = result {
+            warn!("could not save `AppState` {:?}", e);
+        }
+    }
 }
 
 impl Storage {
     pub fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            save_order: Arc::new(SaveOrder::default()),
+        }
+    }
+
+    /// 在调用现场登记保存顺序并取得可移交后台的快照。必须先于退出保存的
+    /// `prepare_save` 调用，序号才反映快照的新旧。
+    pub fn prepare_save(&self, data: StorageData) -> PreparedStorageSave {
+        let seq = self.save_order.next_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        PreparedStorageSave {
+            storage: self.clone(),
+            seq,
+            data,
+        }
     }
 
     /// 把 `StorageData` 保存到文件系统
@@ -67,15 +128,7 @@ impl Storage {
     /// 原子替换：先写同目录临时文件、落盘，再 rename 就位（Windows 侧为
     /// MOVEFILE_REPLACE_EXISTING），断电/崩溃不会留下截断的 `app_data.json`。
     pub fn save(&self, data: &StorageData) {
-        // 原子写（含 rename 前落盘与失败清理）在 `meliora_core::atomic_file`
-        let result = StagedFile::create(&self.path, DEFAULT_TMP_SUFFIX).and_then(|mut file| {
-            serde_json::to_writer(&mut file, data)
-                .map_err(|e| e.into())
-                .and_then(|()| file.finish())
-        });
-        if let Err(e) = result {
-            warn!("could not save `AppState` {:?}", e);
-        }
+        self.prepare_save(data.clone()).commit();
     }
 
     /// 从存储载入 `StorageData`；出现任何错误时使用 `StorageData::default`。
@@ -127,6 +180,32 @@ mod tests {
 
     fn create_test_dir() -> TestDir {
         TestDir::new("meliora-storage-test")
+    }
+
+    #[test]
+    fn out_of_order_saves_keep_the_newest_snapshot() {
+        let dir = create_test_dir();
+        let storage = Storage::new(dir.join("storage.json"));
+        let older = storage.prepare_save(StorageData {
+            volume: 0.25,
+            ..StorageData::default()
+        });
+        let newer = storage.prepare_save(StorageData {
+            volume: 0.75,
+            ..StorageData::default()
+        });
+
+        newer.commit();
+        older.commit();
+        assert_eq!(storage.load_or_default().volume, 0.75);
+
+        storage
+            .prepare_save(StorageData {
+                volume: 0.5,
+                ..StorageData::default()
+            })
+            .commit();
+        assert_eq!(storage.load_or_default().volume, 0.5);
     }
 
     #[test]

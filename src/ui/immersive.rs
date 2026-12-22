@@ -71,7 +71,7 @@ use crate::ui::{
     lyrics::{Lyrics, lerp_color, word_progress},
     main_window::set_immersive,
     models::{CurrentTrack, Models, PlaybackInfo, Queue},
-    queue_metadata,
+    queue_actions, queue_metadata,
     scroll_follow::ease_out_cubic,
     theme::Theme,
     util::{CachedTimeText, reduced_motion_enabled, sample_rate_badge_text, seek_to_fraction},
@@ -613,8 +613,13 @@ impl ImmersiveView {
         // 杜绝退出全屏后内存数字迟迟不降。
         meliora_core::RUNTIME.spawn(async {
             tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-            let (before, _) = crate::mimalloc_memory_mb();
-            crate::mimalloc_force_collect_reclaim_mb(before);
+            // 收集会同步等待回收结束，放阻塞池，避免占住 async worker。
+            let _ = meliora_core::RUNTIME
+                .spawn_blocking(|| {
+                    let (before, _) = crate::mimalloc_memory_mb();
+                    crate::mimalloc_force_collect_reclaim_mb(before);
+                })
+                .await;
         });
     }
     /// 针对此刻正在播放的曲目重新解析封面/名称/取色。由 `SongChanged` 与
@@ -1147,7 +1152,7 @@ impl ImmersiveView {
                         .cursor_pointer()
                         .hover(|s| s.border_color(theme.button_primary))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.global::<PlaybackInterface>().jump(idx);
+                            queue_actions::jump(cx, idx);
                             this.stage_mode = ImmersiveStageMode::KineticLyrics;
                             this.sync_spectrum_viewers();
                             cx.notify();
