@@ -138,8 +138,7 @@ pub fn queue_loaded_duration(cx: &App, item: &QueueItemData) -> Option<i64> {
 /// 只保留 uid 在 `live` 里的槽位（队列面板的 `rescan_views_and_summary` 传入
 /// 当前队列条目的 uid 集合）；其余全部丢弃，从而释放那些实体句柄。取
 /// `&mut App`，因为 gpui 没有能用 `&App` 修改 `Global` 的路径。
-pub fn gc_retaining(cx: &mut App, live: impl Iterator<Item = u64>) {
-    let live: FxHashSet<u64> = live.collect();
+pub fn gc_retaining(cx: &mut App, live: &FxHashSet<u64>) {
     let store = cx.default_global::<QueueMetadataStore>();
     store.0.retain(|uid, _| live.contains(uid));
     STORE_ENTRIES.store(store.0.len() as u64, Ordering::Relaxed);

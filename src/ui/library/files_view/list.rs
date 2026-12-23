@@ -17,6 +17,7 @@ use crate::ui::{
     components::{
         icons::{MINIMIZE, REFRESH},
         nav_button::nav_button,
+        table::is_uniform_list_template,
         tooltip::build_tooltip,
     },
     design::SPACE_XS,
@@ -139,7 +140,7 @@ impl Render for FilesView {
                         // 调用是 O(可见行数×缓存键数) 的键迭代，且每次调用各自分配
                         // `to_remove` Vec。`0..1` 是 uniform_list 的模板测量渲染，
                         // 不是可见窗口；按它 prune 只会把 center 钉在 0。
-                        if range.start != 0 || range.end != 1 {
+                        if !is_uniform_list_template(&range) {
                             let center = range.start + (range.end - range.start) / 2;
                             prune_views(&row_views, &render_counter, center, cx);
                         }

@@ -76,6 +76,11 @@ pub fn row_prefetch_range(
     (start < end).then_some(start..end)
 }
 
+/// GPUI 以第 0 项做行高模板；该单项回调不表示用户把列表滚回顶部。
+pub fn is_uniform_list_template(range: &std::ops::Range<usize>) -> bool {
+    range.start == 0 && range.end == 1
+}
+
 /// 可视中心自上次预取移动了半个预取带宽时排定一次后台行预取。`state` 记录
 /// (行世代, 中心)，所以静止的表格每帧只花一次 `Cell` 读取；一旦排定，就在异步 runtime 上
 /// 把 `center ± ROW_PREFETCH_PAD` 的完整行取进 `TableData` 行缓存（每次重载都会清空），
@@ -863,7 +868,7 @@ where
                                             move |range, _, cx| {
                                                 let start = range.start;
                                                 let is_templ_render =
-                                                    range.start == 0 && range.end == 1;
+                                                    is_uniform_list_template(&range);
 
                                                 if !is_templ_render {
                                                     let center = (range.start + range.end) / 2;
@@ -1068,7 +1073,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ROW_PREFETCH_PAD, row_prefetch_range};
+    use super::{ROW_PREFETCH_PAD, is_uniform_list_template, row_prefetch_range};
     use std::cell::Cell;
 
     /// 预取调度：静止（世代相同、移动 ≤ 半个带宽）不排定；移动超过半个带宽或
@@ -1092,5 +1097,14 @@ mod tests {
 
         assert_eq!(row_prefetch_range(&state, 2, 0, 0), None);
         assert_eq!(state.get(), (2, 0));
+    }
+
+    #[test]
+    fn uniform_list_template_is_only_the_first_single_item_range() {
+        assert!(is_uniform_list_template(&(0..1)));
+        assert!(!is_uniform_list_template(&(0..0)));
+        assert!(!is_uniform_list_template(&(0..2)));
+        assert!(!is_uniform_list_template(&(1..2)));
+        assert!(!is_uniform_list_template(&(512..528)));
     }
 }

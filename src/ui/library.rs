@@ -81,24 +81,6 @@ use crate::ui::actions::{EscapeBack, NavigateBack, NavigateForward};
 
 use crate::ui::navigation::{NavigationHistory, ViewSwitchMessage};
 
-/// 统一处理歌单拖入写入结果。`what` 保留调用方的日志措辞。
-async fn playlist_write_succeeded(
-    task: tokio::task::JoinHandle<sqlx::Result<bool>>,
-    what: &'static str,
-) -> bool {
-    match task.await {
-        Ok(Ok(should_announce)) => should_announce,
-        Ok(Err(err)) => {
-            tracing::error!("could not add {what} to playlist: {err:?}");
-            false
-        }
-        Err(err) => {
-            tracing::error!("add {what} to playlist task panicked: {err:?}");
-            false
-        }
-    }
-}
-
 /// 跟踪用户当前所处的顶层分区，好让依赖上下文的动作（比如「向上」）行为正确。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LibrarySection {

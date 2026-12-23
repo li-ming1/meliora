@@ -61,6 +61,24 @@ async fn track_playlist_ids(
     }
 }
 
+/// 拖入写入失败时记录错误。成功后沿用调用方的广播条件，详情页只在实际插入时广播。
+pub(super) async fn should_announce_playlist_drop(
+    task: tokio::task::JoinHandle<sqlx::Result<bool>>,
+    what: &'static str,
+) -> bool {
+    match task.await {
+        Ok(Ok(should_announce)) => should_announce,
+        Ok(Err(err)) => {
+            error!("could not add {what} to playlist: {err:?}");
+            false
+        }
+        Err(err) => {
+            error!("add {what} to playlist task panicked: {err:?}");
+            false
+        }
+    }
+}
+
 /// 等待派生的歌单 DB 任务，用调用点的消息记录失败，并把失败形态原样带回——
 /// 调用方需要区分"撞了歌单名唯一约束"（要提示用户改名）与其它失败。
 enum PlaylistTaskFailure {

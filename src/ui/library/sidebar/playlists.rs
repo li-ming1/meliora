@@ -14,7 +14,6 @@ use gpui::{
 };
 use tracing::error;
 
-use crate::ui::library::playlist_write_succeeded;
 use crate::ui::{
     components::{
         button::{ButtonIntent, button},
@@ -31,6 +30,7 @@ use crate::ui::{
         sidebar::sidebar_item,
         textbox::Textbox,
     },
+    library::add_to_playlist::should_announce_playlist_drop,
     library::context_menus::{BatchAction, queue_items_from_playlist_rows},
     library_access::{LibraryAccess, is_duplicate_playlist_name, playlist_name_taken_toast},
     models::{Models, PlaylistEvent},
@@ -376,7 +376,7 @@ fn spawn_add_missing_tracks(
                 .map(|_| true)
         });
 
-        if !playlist_write_succeeded(task, what).await {
+        if !should_announce_playlist_drop(task, what).await {
             return;
         }
 
@@ -402,7 +402,7 @@ fn spawn_add_album_tracks(pl_id: i64, album_id: i64, cx: &mut Context<PlaylistLi
                 .map(|_| true)
         });
 
-        if !playlist_write_succeeded(task, "album tracks").await {
+        if !should_announce_playlist_drop(task, "album tracks").await {
             return;
         }
 

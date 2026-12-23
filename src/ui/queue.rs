@@ -21,6 +21,7 @@ use crate::ui::{
         managed_image::{ManagedImageKey, managed_image},
         menu::{menu, menu_item, menu_separator},
         scrollbar::{ScrollableHandle, floating_scrollbar},
+        table::is_uniform_list_template,
         tooltip::title_with_tooltip,
     },
     library::{
@@ -60,6 +61,19 @@ const QUEUE_LIST_ID: &str = "queue";
 const QUEUE_ITEM_HEIGHT: f32 = 60.0;
 /// 队列自动跟随动画的时长。
 const QUEUE_FOLLOW_ANIMATION_DURATION: Duration = Duration::from_millis(180);
+
+fn queue_view_keep_uids(queue: &[QueueItemData], window: std::ops::Range<usize>) -> FxHashSet<u64> {
+    let mut keep = FxHashSet::default();
+    // 深滚动时也保留 GPUI 反复测量的首行，按保留带与模板行一次预留空间。
+    keep.reserve(window.len() + 1);
+    if window.start > 0
+        && let Some(item) = queue.first()
+    {
+        keep.insert(item.uid());
+    }
+    keep.extend(window.filter_map(|idx| queue.get(idx).map(QueueItemData::uid)));
+    keep
+}
 
 /// 队列共享的选中状态。
 pub struct QueueSelection {
@@ -196,6 +210,17 @@ struct DragOthers {
     uids: Arc<[u64]>,
 }
 
+fn update_queue_row_selection(
+    was_selected: &mut bool,
+    selected: bool,
+    drag_others: &mut Option<DragOthers>,
+) -> bool {
+    let selection_changed = *was_selected != selected;
+    *was_selected = selected;
+    let drag_snapshot_invalidated = drag_others.take().is_some();
+    selection_changed || drag_snapshot_invalidated
+}
+
 pub struct QueueItem {
     item: QueueItemData,
     current: usize,
@@ -287,12 +312,15 @@ impl QueueItem {
             })
             .detach();
 
-            // 与上面 position 观察者同一套值守卫：一次选中变更只影响旧/新两行，
-            // 没有它时每个 keep-around 行都会跟着重绘（O(n) 扇出）。
+            // 选中视觉只在本行翻转时重绘；如果本行仍选中但别的行进出选区，
+            // 也要丢弃并重建携带旧 epoch 的拖拽载荷。其余 keep-around 行无需重绘。
             cx.observe(&selection, |this: &mut QueueItem, selection, cx| {
                 let selected = selection.read(cx).contains(this.idx);
-                if selected != this.was_selected {
-                    this.was_selected = selected;
+                if update_queue_row_selection(
+                    &mut this.was_selected,
+                    selected,
+                    &mut this.drag_others,
+                ) {
                     cx.notify();
                 }
             })
@@ -331,6 +359,7 @@ impl QueueItem {
     pub fn update_idx(&mut self, idx: usize, cx: &mut Context<Self>) {
         if self.idx != idx {
             self.idx = idx;
+            self.drag_others = None;
             // 缓存行被复用到新槽位：守卫基线必须按新 idx 重算，否则下一次
             // 选中变更会拿旧槽位的选中态比较，漏掉本行应有的重绘。
             self.was_selected = self.selection.read(cx).contains(idx);
@@ -1267,7 +1296,7 @@ impl Queue {
         self.views_model.update(cx, |m, _| {
             m.retain(|k, _| key_set.contains(k));
         });
-        queue_metadata::gc_retaining(cx, key_set.into_iter());
+        queue_metadata::gc_retaining(cx, &key_set);
     }
 
     /// 面板可见期间每次队列内容变化都跑一遍的对队列数据单趟扫描（仅位置变化的
@@ -1300,7 +1329,7 @@ impl Queue {
         // 对元数据旁表做 GC：条目已离开队列的槽位在这里释放其实体句柄。
         // 载荷由本 GC 收回——行实体释放不清载荷（2026-12-06 契约：
         // 滚动修剪与离开队列是两件事，载荷回收只由 gc_retaining 承担）。
-        queue_metadata::gc_retaining(cx, key_set.into_iter());
+        queue_metadata::gc_retaining(cx, &key_set);
         // 槽位键随条目一起移动：即使槽位窗口本身没变，也要让下一次窗口修剪
         // 强制重跑
         self.last_prune_window = (usize::MAX, usize::MAX);
@@ -1640,6 +1669,7 @@ impl Render for Queue {
                     .child(
                         uniform_list("queue", queue_len, move |range, _, cx| {
                             let start = range.start;
+                            let is_template_render = is_uniform_list_template(&range);
 
                             let queue = cx
                                 .global::<Models>()
@@ -1666,12 +1696,13 @@ impl Render for Queue {
                                 let last_prune_window = this_entity.read(cx).last_prune_window;
                                 let prune_start = start.saturating_sub(VIEW_KEEP_AROUND);
                                 let prune_end = (range.end + VIEW_KEEP_AROUND).min(queue.len());
-                                let keep = if last_prune_window != (prune_start, prune_end) {
-                                    Some(
-                                        (prune_start..prune_end)
-                                            .filter_map(|i| queue.get(i).map(|item| item.uid()))
-                                            .collect::<FxHashSet<u64>>(),
-                                    )
+                                let keep = if !is_template_render
+                                    && last_prune_window != (prune_start, prune_end)
+                                {
+                                    Some(queue_view_keep_uids(
+                                        queue.as_slice(),
+                                        prune_start..prune_end,
+                                    ))
                                 } else {
                                     None
                                 };
@@ -1915,22 +1946,30 @@ fn corrected_multi_drop_target(to: usize, additional: &[usize], bound: usize) ->
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        DragOthers, InternalDragFingerprints, QUEUE_LIST_ID, QueueItemData,
+        build_drag_fingerprints, corrected_multi_drop_target, queue_view_keep_uids,
+        resolve_internal_drag_core, update_queue_row_selection,
+    };
+    use crate::ui::components::drag_drop::{DropPosition, TrackDragData, calculate_move_target};
+    use std::{
+        path::{Path, PathBuf},
+        sync::Arc,
+    };
+
     #[test]
-    fn selection_gate_only_notifies_on_flips() {
+    fn selection_gate_without_snapshot_only_notifies_on_flips() {
         let mut was_selected = false;
         let mut notifies = 0;
         for now in [false, false, true, true, false, true] {
-            if now != was_selected {
-                was_selected = now;
+            if update_queue_row_selection(&mut was_selected, now, &mut None) {
                 notifies += 1;
             }
         }
         assert_eq!(notifies, 3, "重复值不得再次触发行重绘");
     }
 
-    /// 扇出形状对照：无守卫时每次选中变更通知全部 keep-around 行；加值守卫
-    /// 后只有选中态真正翻转的两行受影响。这里模拟的是守卫逻辑本身，不是
-    /// 端到端 render 计数（后者由 `tally_render(QueueRow)` 在实机观察）。
+    /// 单选逐行移动时，只有上一行和新选中行需要重绘。
     #[test]
     fn selection_gate_collapses_notify_fanout() {
         const ROWS: usize = 128;
@@ -1949,8 +1988,7 @@ mod tests {
             }
             ungated += ROWS;
             for row in 0..ROWS {
-                if selected[row] != was_selected[row] {
-                    was_selected[row] = selected[row];
+                if update_queue_row_selection(&mut was_selected[row], selected[row], &mut None) {
                     gated += 1;
                 }
             }
@@ -1963,12 +2001,68 @@ mod tests {
         assert!(gated < ungated / 10);
     }
 
-    use super::{
-        InternalDragFingerprints, QUEUE_LIST_ID, build_drag_fingerprints,
-        corrected_multi_drop_target, resolve_internal_drag_core,
-    };
-    use crate::ui::components::drag_drop::{DropPosition, TrackDragData, calculate_move_target};
-    use std::{path::Path, sync::Arc};
+    #[test]
+    fn queue_view_window_keeps_template_item_and_discards_distant_rows() {
+        let items: Vec<_> = (0..300)
+            .map(|_| QueueItemData::new(PathBuf::new(), None, None))
+            .collect();
+
+        let keep = queue_view_keep_uids(&items, 150..170);
+
+        assert!(keep.contains(&items[0].uid()));
+        assert!(keep.contains(&items[150].uid()));
+        assert!(keep.contains(&items[169].uid()));
+        assert!(!keep.contains(&items[149].uid()));
+        assert!(!keep.contains(&items[170].uid()));
+    }
+
+    fn drag_snapshot() -> DragOthers {
+        DragOthers {
+            epoch: 1,
+            idx: 0,
+            indices: vec![1, 2, 3].into(),
+            uids: vec![11, 12, 13].into(),
+        }
+    }
+
+    #[test]
+    fn deselection_releases_the_row_owned_drag_snapshot() {
+        let snapshot = drag_snapshot();
+        let indices = snapshot.indices.clone();
+        let uids = snapshot.uids.clone();
+        let mut drag_others = Some(snapshot);
+        let mut was_selected = true;
+
+        assert_eq!(Arc::strong_count(&indices), 2);
+        assert!(update_queue_row_selection(
+            &mut was_selected,
+            false,
+            &mut drag_others
+        ));
+        assert!(!was_selected);
+        assert!(drag_others.is_none());
+        assert_eq!(Arc::strong_count(&indices), 1);
+        assert_eq!(Arc::strong_count(&uids), 1);
+        assert!(!update_queue_row_selection(
+            &mut was_selected,
+            false,
+            &mut drag_others
+        ));
+    }
+
+    #[test]
+    fn selected_row_releases_drag_snapshot_when_selection_changes() {
+        let mut drag_others = Some(drag_snapshot());
+        let mut was_selected = true;
+
+        assert!(update_queue_row_selection(
+            &mut was_selected,
+            true,
+            &mut drag_others
+        ));
+        assert!(was_selected);
+        assert!(drag_others.is_none());
+    }
 
     /// 模拟 queue_manager::move_items 的"先移除全部选中、再从 to 起连续插回"语义
     /// （`queue_manager::move_items` 的契约；含超出尾端的钳位）。

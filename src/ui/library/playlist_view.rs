@@ -26,7 +26,6 @@ use gpui::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::error;
 
-use crate::ui::library::playlist_write_succeeded;
 use crate::ui::{
     caching::meliora_cache,
     command_palette::{CommandCategory, CommandManager, CommandSpec},
@@ -42,9 +41,10 @@ use crate::ui::{
         icons::{PLAYLIST, SORT_ASCENDING, SORT_DESCENDING, STAR, icon},
         playback_controls::playback_controls,
         scrollbar::{ScrollableHandle, floating_scrollbar},
-        table::table_data::capped_table_width,
+        table::{is_uniform_list_template, table_data::capped_table_width},
         tooltip::build_tooltip,
     },
+    library::add_to_playlist::should_announce_playlist_drop,
     library::collection_summary::format_collection_summary,
     library::context_menus::queue_items_from_playlist_rows,
     library::track_item::{ArtistNameVisibility, TrackItem, TrackItemLeftField, TrackItemOptions},
@@ -742,7 +742,7 @@ impl PlaylistView {
                     .map(|inserted| !inserted.is_empty())
             });
 
-            if !playlist_write_succeeded(task, "album tracks").await {
+            if !should_announce_playlist_drop(task, "album tracks").await {
                 return;
             }
 
@@ -770,7 +770,7 @@ impl PlaylistView {
                     .map(|inserted| !inserted.is_empty())
             });
 
-            if !playlist_write_succeeded(task, "tracks").await {
+            if !should_announce_playlist_drop(task, "tracks").await {
                 return;
             }
 
@@ -1162,23 +1162,19 @@ impl Render for PlaylistView {
                             .child(
                                 uniform_list("playlist-list", items_clone.len(), move |range, _, cx| {
                                     let start = range.start;
-                                    let is_templ_render = range.start == 0 && range.end == 1;
-                                    let center = start + (range.end - range.start) / 2;
+                                    if !is_uniform_list_template(&range) {
+                                        let center = start + (range.end - start) / 2;
 
-                                    // 让行预取保持在可见窗口前一个带宽，新行即可命中行缓存
-                                    schedule_row_prefetch(
-                                        &prefetch_state,
-                                        &track_row_cache,
-                                        &items_clone,
-                                        center,
-                                        cx,
-                                    );
+                                        // 让行预取保持在可见窗口前一个带宽，新行即可命中行缓存
+                                        schedule_row_prefetch(
+                                            &prefetch_state,
+                                            &track_row_cache,
+                                            &items_clone,
+                                            center,
+                                            cx,
+                                        );
 
-                                    // 每次窗口重建只做一次 prune（与
-                                    // `ui/components/table.rs` 的 `render` 同一
-                                    // 修法）：逐行调用是 O(可见行数×缓存键数) 的键迭代，
-                                    // 且每次调用各自分配 `to_remove` Vec。
-                                    if !is_templ_render {
+                                        // 每次窗口重建只做一次 prune（与表格同一修法）。
                                         prune_views(&views_model, &render_counter, center, cx);
                                     }
 
