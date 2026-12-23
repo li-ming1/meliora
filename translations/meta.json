@@ -2689,61 +2689,61 @@
   },
   "ADD_TO_SELECTED_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1625",
+    "definedIn": "src/components/palette/finder.rs:1607",
     "plural": false,
     "description": null
   },
   "DROPDOWN_PLACEHOLDER": {
     "context": "dropdown.rs",
-    "definedIn": "src/components/dropdown.rs:99",
+    "definedIn": "src/components/dropdown.rs:152",
     "plural": false,
     "description": null
   },
   "PALETTE_SHOW_MORE": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1101",
+    "definedIn": "src/components/palette/finder.rs:1015",
     "plural": true,
     "description": null
   },
   "PLAYLIST_NAME_TAKEN": {
     "context": "library_access.rs",
-    "definedIn": "src/library_access.rs:127",
+    "definedIn": "src/library_access.rs:136",
     "plural": false,
     "description": null
   },
   "REMOVE_FROM_SELECTED_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1632",
+    "definedIn": "src/components/palette/finder.rs:1614",
     "plural": false,
     "description": null
   },
   "SEARCH_EMPTY_HINT": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:891",
+    "definedIn": "src/components/palette/finder.rs:849",
     "plural": false,
     "description": null
   },
   "SEARCH_EMPTY_HINT_SECONDARY": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:901",
+    "definedIn": "src/components/palette/finder.rs:865",
     "plural": false,
     "description": null
   },
   "SEARCH_NO_RESULTS_FOR_QUERY": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:885",
+    "definedIn": "src/components/palette/finder.rs:843",
     "plural": false,
     "description": null
   },
   "SEARCH_NO_RESULTS_HINT": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:898",
+    "definedIn": "src/components/palette/finder.rs:860",
     "plural": false,
     "description": null
   },
   "UPDATE_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1655",
+    "definedIn": "src/components/palette/finder.rs:1637",
     "plural": false,
     "description": null
   }

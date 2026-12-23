@@ -5,7 +5,9 @@
 //! 查询结果交给视图代码——留在这里是为了让数据库层不沾 gpui 依赖。
 
 use std::{
+    future::Future,
     path::Path,
+    pin::{Pin, pin},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -103,9 +105,18 @@ pub fn ui_query_stats() -> (u64, u64, u64) {
 }
 
 /// 跑一次 UI 线程上的数据库查询，并记录它把 UI 线程停了多久。
-fn blocking_query<T>(method: &'static str, future: impl std::future::Future<Output = T>) -> T {
+fn blocking_query<T>(method: &'static str, future: impl Future<Output = T>) -> T {
+    // 保留查询各自的借用和返回类型。等待路径只接收栈上固定的 Future，
+    // 让不同查询共用同一份运行时调度、计时和慢查询日志代码。
+    let mut result = None;
+    wait_for_query(method, pin!(async { result = Some(future.await) }));
+    result.expect("completed query wrote its result")
+}
+
+#[inline(never)]
+fn wait_for_query(method: &'static str, query: Pin<&mut dyn Future<Output = ()>>) {
     let started = std::time::Instant::now();
-    let result = meliora_core::RUNTIME.block_on(future);
+    meliora_core::RUNTIME.block_on(query);
     let micros = started.elapsed().as_micros() as u64;
 
     UI_QUERY_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -115,8 +126,6 @@ fn blocking_query<T>(method: &'static str, future: impl std::future::Future<Outp
     if micros >= UI_QUERY_SLOW_MICROS {
         tracing::warn!(method, micros, "[db] slow ui-thread query");
     }
-
-    result
 }
 
 /// 歌单撞名时给用户的提示。**默认文本只在这一处定义**：`cntp_i18n_gen` 把同一键的
@@ -318,5 +327,24 @@ impl LibraryAccess for App {
     fn list_album_paths(&self, album_id: i64) -> sqlx::Result<Vec<String>> {
         let pool: &Pool = self.global();
         blocking_query("list_album_paths", db::list_album_paths(&pool.0, album_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blocking_query;
+
+    #[test]
+    fn blocking_query_preserves_borrowed_results_and_database_errors() {
+        let name = String::from("track");
+        let result = blocking_query("borrowed", async {
+            tokio::time::sleep(std::time::Duration::ZERO).await;
+            name.as_str()
+        });
+        assert_eq!(result, "track");
+
+        let missing: sqlx::Result<i64> =
+            blocking_query("missing", async { Err(sqlx::Error::RowNotFound) });
+        assert!(matches!(missing, Err(sqlx::Error::RowNotFound)));
     }
 }
