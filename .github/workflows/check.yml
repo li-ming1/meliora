@@ -76,6 +76,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      # rust-toolchain.toml 钉死本机 Windows-msvc，CI 格式检查使用 Linux stable。
+      - name: Drop machine-specific toolchain pin
+        shell: bash
+        run: rm -f rust-toolchain.toml
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
