@@ -17,7 +17,7 @@ members = ["crates/meliora-core", "crates/meliora-library", "crates/meliora-play
 # 由 tools/check_architecture.py 的 manifest-ssot 规则强制（散落的字面量即
 # 门禁失败），防止「bump 漏改某个 member」这类 SSOT 漂移。
 [workspace.package]
-version = "0.0.9"
+version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 
