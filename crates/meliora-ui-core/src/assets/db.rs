@@ -2,14 +2,11 @@ use meliora_core::sync::RecoveredMutex;
 use std::{
     borrow::Cow,
     collections::VecDeque,
-    io::Cursor,
     sync::{Mutex, OnceLock},
 };
 
 use anyhow::anyhow;
-use image::{
-    ExtendedColorType, ImageEncoder, ImageReader, Rgba, RgbaImage, codecs::png::PngEncoder,
-};
+use image::{ExtendedColorType, ImageEncoder, Rgba, RgbaImage, codecs::png::PngEncoder};
 use rustc_hash::FxHashMap;
 use sqlx::SqlitePool;
 use url::Url;
@@ -222,11 +219,7 @@ fn shrink_thumb_cached(table: &'static str, id: i64, data: &[u8]) -> Option<Vec<
 /// 让调用方保留原始字节而不是把封面渲染弄坏。
 fn shrink_thumb(data: &[u8]) -> Option<Vec<u8>> {
     // 先仅读图像头尺寸：70×70 当代扫描器产物在 128 上限下无需完整像素解码与分配。
-    let (width, height) = ImageReader::new(Cursor::new(data))
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()?;
+    let (width, height) = meliora_core::media::image_dimensions(data).ok()?;
     if width <= THUMB_MAX_PX && height <= THUMB_MAX_PX {
         return Some(data.to_vec());
     }
@@ -331,7 +324,7 @@ mod tests {
             image::Rgb([10, 120, 200]),
         ));
         let mut bmp = Vec::new();
-        img.write_to(&mut Cursor::new(&mut bmp), image::ImageFormat::Bmp)
+        img.write_to(&mut std::io::Cursor::new(&mut bmp), image::ImageFormat::Bmp)
             .unwrap();
 
         const ROUNDS: usize = 1000;

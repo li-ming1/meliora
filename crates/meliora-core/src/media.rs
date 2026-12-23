@@ -117,8 +117,17 @@ pub fn image_decode_limits() -> image::Limits {
     limits
 }
 
+/// 缩略图只读头尺寸。和完整解码集中在同一 crate，避免调用方各自实例化格式分派。
+#[inline(never)]
+pub fn image_dimensions(data: &[u8]) -> image::ImageResult<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()?
+        .into_dimensions()
+}
+
 /// 带维度/分配上限的图像解码，语义同 `image::load_from_memory`；不可信字节的
 /// 解码入口一律走这里而不是裸 `load_from_memory`。
+#[inline(never)]
 pub fn decode_image_limited(data: &[u8]) -> image::ImageResult<image::DynamicImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()?;
     reader.limits(image_decode_limits());

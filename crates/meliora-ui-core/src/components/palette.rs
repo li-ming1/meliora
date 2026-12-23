@@ -1,7 +1,9 @@
 use crate::design::SPACE_MD;
 mod finder;
 
-pub use finder::{ExtraItem, ExtraItemProvider, FinderItemLeft, PaletteItem, TrackList};
+pub use finder::{
+    ExtraItem, ExtraItemProvider, FinderItemLeft, PaletteItem, SplitItems, TrackList,
+};
 use tracing::trace;
 
 use std::sync::Arc;
@@ -17,35 +19,6 @@ use crate::components::{
     palette::finder::Finder,
 };
 use crate::theme::Theme;
-
-/// 拆成两段的条目列表更新：稳定段（作为一份 `Arc` 共享，只在真正变化时重建——例如库检索索引）
-/// 与易变尾段（每次更新整体替换——例如在线搜索结果）。稳定集很大的发射方可只刷新尾段而不碰
-/// 稳定条目；finder 收到的仍是一份"稳定在前、易变在后"的平铺列表（见 `Finder::set_items`）。
-pub struct SplitItems<T> {
-    pub stable: Arc<Vec<Arc<T>>>,
-    pub volatile: Vec<Arc<T>>,
-}
-
-// 手写 impl：克隆只自增 `Arc` 计数，不需要 `T: Clone` 约束。
-impl<T> Clone for SplitItems<T> {
-    fn clone(&self) -> Self {
-        SplitItems {
-            stable: self.stable.clone(),
-            volatile: self.volatile.clone(),
-        }
-    }
-}
-
-impl<T> SplitItems<T> {
-    /// 摊平成 finder 消费的那一份"稳定在前、易变在后"的列表。
-    fn to_flat(&self) -> Vec<Arc<T>> {
-        self.stable
-            .iter()
-            .chain(self.volatile.iter())
-            .cloned()
-            .collect()
-    }
-}
 
 pub struct Palette<T, MatcherFunc, OnAccept>
 where
@@ -106,37 +79,18 @@ where
             })
             .detach();
 
-            // 把条目列表更新转发给 finder。平铺列表（其它所有 palette）存成"全部稳定"的拆分。
             cx.subscribe(
                 &cx.entity(),
                 move |this: &mut Self, _, items: &Vec<Arc<T>>, cx| {
-                    this.items = SplitItems {
-                        stable: Arc::new(items.clone()),
-                        volatile: Vec::new(),
-                    };
-
-                    if let Some(finder) = &this.finder {
-                        cx.update_entity(finder, |_, cx| {
-                            cx.emit(items.clone());
-                        });
-                    }
+                    this.update_items(SplitItems::from_flat(items.clone()), cx);
                 },
             )
             .detach();
 
-            // 把拆分后的条目更新转发给 finder：finder 消费一份平铺的"稳定在前、易变在后"列表，
-            // 所以稳定段在这里落地——它的逐项克隆只发生在这个边界上，仅易变段变化时上游不会
-            // 重新克隆它。
             cx.subscribe(
                 &cx.entity(),
                 move |this: &mut Self, _, items: &SplitItems<T>, cx| {
-                    this.items = items.clone();
-
-                    if let Some(finder) = &this.finder {
-                        cx.update_entity(finder, |_, cx| {
-                            cx.emit(items.to_flat());
-                        });
-                    }
+                    this.update_items(items.clone(), cx);
                 },
             )
             .detach();
@@ -156,8 +110,7 @@ where
                 if *show.read(cx) && this.finder.is_none() {
                     trace!("Creating finder for palette");
 
-                    let finder =
-                        Finder::new(cx, this.items.to_flat(), matcher.clone(), on_accept.clone());
+                    let finder = Finder::new(cx, &this.items, matcher.clone(), on_accept.clone());
 
                     let providers = this.extra_providers.clone();
 
@@ -186,13 +139,17 @@ where
                 input,
                 handle,
                 finder: None,
-                items: SplitItems {
-                    stable: Arc::new(items),
-                    volatile: Vec::new(),
-                },
+                items: SplitItems::from_flat(items),
                 extra_providers: Vec::new(),
             }
         })
+    }
+
+    fn update_items(&mut self, items: SplitItems<T>, cx: &mut App) {
+        self.items = items;
+        if let Some(finder) = &self.finder {
+            finder.update(cx, |finder, cx| finder.set_items(&self.items, cx));
+        }
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -296,4 +253,22 @@ where
     MatcherFunc: Fn(&Arc<T>, &mut App) -> Utf32String + 'static,
     OnAccept: Fn(&Arc<T>, &mut App) + 'static,
 {
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SplitItems;
+    use std::sync::Arc;
+
+    #[test]
+    fn online_refresh_shares_the_stable_index_without_cloning_entries() {
+        let items = SplitItems {
+            stable: Arc::new(vec![Arc::new(1_u32)]),
+            volatile: vec![Arc::new(2)],
+        };
+        let forwarded = items.clone();
+        assert!(Arc::ptr_eq(&forwarded.stable, &items.stable));
+        assert_eq!(Arc::strong_count(&items.stable[0]), 1);
+        assert!(Arc::ptr_eq(&forwarded.volatile[0], &items.volatile[0]));
+    }
 }

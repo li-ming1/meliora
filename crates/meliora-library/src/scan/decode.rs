@@ -214,9 +214,7 @@ const RESIZED_JPEG_QUALITY: u8 = 70;
 
 /// 处理封面，生成缩略图并在全尺寸图无需缩放时复用原始缓冲区。
 pub fn process_owned_album_art(image: RawArt) -> anyhow::Result<(ProcessedImage, Vec<u8>)> {
-    let mut reader = image::ImageReader::new(Cursor::new(image.as_ref())).with_guessed_format()?;
-    reader.limits(meliora_core::media::image_decode_limits());
-    let decoded = reader.decode()?.into_rgb8();
+    let decoded = meliora_core::media::decode_image_limited(image.as_ref())?.into_rgb8();
 
     let thumb_rgb = imageops::thumbnail(&decoded, THUMBNAIL_SIZE, THUMBNAIL_SIZE);
 

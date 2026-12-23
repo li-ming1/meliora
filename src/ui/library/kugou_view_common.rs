@@ -182,13 +182,13 @@ pub(crate) fn toggle_track_like<V: HasLikeState + 'static>(
 
     // 结果回调是唯一的回滚机制：失败立即还原乐观更新。
     let entity = cx.weak_entity();
-    let on_result = move |liked: bool, cx: &mut App| {
+    let on_result = Box::new(move |liked: bool, cx: &mut App| {
         let _ = entity.update(cx, |view, cx| {
             if view.like_state_mut().finish(&hash, liked, snapshot) {
                 cx.notify();
             }
         });
-    };
+    });
     if snapshot.want_liked {
         crate::ui::kugou::like_track_with_result(cx, track, on_result);
     } else {

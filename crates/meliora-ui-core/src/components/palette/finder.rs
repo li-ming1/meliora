@@ -66,21 +66,27 @@ fn same_items<T>(a: &[Arc<T>], b: &[Arc<T>]) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| Arc::ptr_eq(a, b))
 }
 
-/// 只有 UI 线程写入索引。核对已经注入的前缀，仅克隆需要追加的条目。
-/// 若列表缩短、重排或替换了任何已注入条目，从头重建。
-fn pending_items<'a, T: 'a>(
-    injected: &Injector<IndexedItem>,
-    stable: impl Iterator<Item = &'a Arc<T>> + Clone,
-) -> (bool, Vec<Arc<T>>) {
-    let mut tail = stable.clone();
-    let append_only = (0..injected.injected_items()).all(|index| {
-        let (Some(entry), Some(item)) = (injected.get(index), tail.next()) else {
-            return false;
-        };
-        std::ptr::addr_eq(Arc::as_ptr(entry.data), Arc::as_ptr(item))
-    });
-    let pending = if append_only { tail } else { stable };
-    (append_only, pending.cloned().collect())
+#[derive(Debug, PartialEq, Eq)]
+enum IndexUpdate {
+    Unchanged,
+    Append,
+    Restart,
+}
+
+/// 在线更新沿用整个稳定段，保留正在运行的注入任务。换段时只核对已注入的前缀，
+/// 尚未注入的尾部可以直接换成新列表里的内容。
+fn index_update<T>(
+    current: &Arc<Vec<Arc<T>>>,
+    next: &Arc<Vec<Arc<T>>>,
+    injected: usize,
+) -> IndexUpdate {
+    if Arc::ptr_eq(current, next) {
+        IndexUpdate::Unchanged
+    } else if next.len() >= injected && same_items(&current[..injected], &next[..injected]) {
+        IndexUpdate::Append
+    } else {
+        IndexUpdate::Restart
+    }
 }
 
 fn stable_matches<T: Send + Sync + 'static>(matcher: &Nucleo<IndexedItem>) -> Vec<Arc<T>> {
@@ -114,6 +120,39 @@ pub trait PaletteItem {
     /// 真正打开时运行。两者都只能读缓存与快照——绝不发起阻塞查询或系统调用。
     fn context_menu(&self, _window: &mut Window, _cx: &mut App) -> Option<ContextMenuBuilder> {
         None
+    }
+}
+
+/// 拆成两段的条目列表更新：稳定段（作为一份 `Arc` 共享，只在真正变化时重建——例如库检索索引）
+/// 与易变尾段（每次更新整体替换，例如在线搜索结果）。Finder 按稳定段的 Arc 身份判断
+/// 是否要更新索引，整个转发过程都保留这两段。
+pub struct SplitItems<T> {
+    pub stable: Arc<Vec<Arc<T>>>,
+    pub volatile: Vec<Arc<T>>,
+}
+
+// 手写 impl 避免 T: Clone 约束。只有易变尾段逐项克隆。
+impl<T> Clone for SplitItems<T> {
+    fn clone(&self) -> Self {
+        SplitItems {
+            stable: self.stable.clone(),
+            volatile: self.volatile.clone(),
+        }
+    }
+}
+
+impl<T: PaletteItem> SplitItems<T> {
+    pub(super) fn from_flat(items: Vec<Arc<T>>) -> Self {
+        // 命令和歌单都是稳定条目，直接复用传入的缓冲区。
+        let (stable, volatile) = if items.iter().any(|item| item.is_volatile()) {
+            items.into_iter().partition(|item| !item.is_volatile())
+        } else {
+            (items, Vec::new())
+        };
+        Self {
+            stable: Arc::new(stable),
+            volatile,
+        }
     }
 }
 
@@ -237,8 +276,8 @@ where
     last_match: Vec<Arc<T>>,
     /// 首次加载、增量更新与分帧注入共用相同的搜索文本构造器。
     item_display: Arc<MatcherFunc>,
-    /// 分帧注入只持有尚未推送的尾部。新列表到达时直接替换，旧任务按世代退出。
-    pending_injection: std::vec::IntoIter<Arc<T>>,
+    /// 与面板共享整段。只有 UI 线程写入索引，注入器的条目数就是下一批的起点。
+    stable_items: Arc<Vec<Arc<T>>>,
     injection_generation: u64,
     /// 易变条目（`PaletteItem::is_volatile`，例如在线搜索结果）连同其搜索文本：不进 matcher
     /// 索引，而是在 `get_matches` 里与当前查询比对，因此刷新结果永远不会重启索引。
@@ -266,7 +305,7 @@ where
 {
     pub fn new(
         cx: &mut App,
-        items: Vec<Arc<T>>,
+        items: &SplitItems<T>,
         get_item_display: Arc<MatcherFunc>,
         on_accept: Arc<OnAccept>,
     ) -> Entity<Self> {
@@ -276,18 +315,16 @@ where
             let (matcher, dynamic_matcher, mut receiver) = new_matchers();
             let injector = matcher.injector();
 
-            // 稳定条目注入 matcher 索引；易变的（例如在线搜索结果）改为与当前查询比对
-            // ——见 `set_items`。
-            let mut dynamic_items = Vec::new();
-            for item in items {
-                let search_text = (get_item_display)(&item, cx);
-                if item.is_volatile() {
-                    dynamic_items.push((item, search_text));
-                } else {
-                    trace!("Injecting item with search text: '{search_text}'");
-                    inject_item(&injector, item, search_text);
-                }
+            for item in items.stable.iter() {
+                let search_text = (get_item_display)(item, cx);
+                trace!("Injecting item with search text: '{search_text}'");
+                inject_item(&injector, item.clone(), search_text);
             }
+            let dynamic_items = items
+                .volatile
+                .iter()
+                .map(|item| (item.clone(), (get_item_display)(item, cx)))
+                .collect();
 
             let weak_self = cx.weak_entity();
             cx.spawn(async move |_, cx| {
@@ -370,14 +407,6 @@ where
             )
             .detach();
 
-            // 处理条目列表更新
-            cx.subscribe(&cx.entity(), |this, _, items: &Vec<Arc<T>>, cx| {
-                this.set_items(items, cx);
-
-                cx.notify();
-            })
-            .detach();
-
             let current_selection = cx.new(|_| 0);
 
             Self {
@@ -386,7 +415,7 @@ where
                 views_model,
                 last_match: Vec::new(),
                 item_display: get_item_display,
-                pending_injection: Vec::new().into_iter(),
+                stable_items: items.stable.clone(),
                 injection_generation: 0,
                 dynamic_items,
                 dynamic_matcher,
@@ -542,29 +571,34 @@ where
         }
     }
 
-    fn set_items(&mut self, items: &[Arc<T>], cx: &mut Context<Self>) {
+    pub(super) fn set_items(&mut self, items: &SplitItems<T>, cx: &mut Context<Self>) {
         self.dynamic_items.clear();
         self.dynamic_items.extend(
             items
+                .volatile
                 .iter()
-                .filter(|item| item.is_volatile())
                 .map(|item| (item.clone(), (self.item_display)(item, cx))),
         );
 
-        let stable = items.iter().filter(|item| !item.is_volatile());
-        let (append_only, pending) = pending_items(&self.matcher.injector(), stable);
-        if !append_only {
-            self.matcher.restart(false);
-        }
-
-        self.injection_generation = self.injection_generation.wrapping_add(1);
-        self.pending_injection = pending.into_iter();
-        if self.pending_injection.len() > INJECTION_SYNC_MAX {
-            self.spawn_injection(cx);
-        } else {
-            self.inject_chunk(cx);
+        let injected = self.matcher.injector().injected_items() as usize;
+        let update = index_update(&self.stable_items, &items.stable, injected);
+        if update != IndexUpdate::Unchanged {
+            let start = if update == IndexUpdate::Restart {
+                self.matcher.restart(false);
+                0
+            } else {
+                injected
+            };
+            self.injection_generation = self.injection_generation.wrapping_add(1);
+            self.stable_items = items.stable.clone();
+            if self.stable_items.len() - start > INJECTION_SYNC_MAX {
+                self.spawn_injection(cx);
+            } else {
+                self.inject_chunk(cx);
+            }
         }
         self.refresh_matches(cx);
+        cx.notify();
     }
 
     /// 每个任务记住启动时的世代，旧任务醒来时不能推进新列表的下一批。
@@ -589,18 +623,16 @@ where
         .detach();
     }
 
-    /// 每帧最多推进一批。直接把所有权交给索引，最后一帧释放迭代器的缓冲区。
+    /// 每帧最多推进一批，直接从共享列表读取。
     fn inject_chunk(&mut self, cx: &mut Context<Self>) -> bool {
         let injector = self.matcher.injector();
-        for item in self.pending_injection.by_ref().take(INJECTION_CHUNK) {
-            let search_text = (self.item_display)(&item, cx);
-            inject_item(&injector, item, search_text);
+        let start = injector.injected_items() as usize;
+        let end = (start + INJECTION_CHUNK).min(self.stable_items.len());
+        for item in &self.stable_items[start..end] {
+            let search_text = (self.item_display)(item, cx);
+            inject_item(&injector, item.clone(), search_text);
         }
-        if self.pending_injection.len() == 0 {
-            self.pending_injection = Vec::new().into_iter();
-            return true;
-        }
-        false
+        end == self.stable_items.len()
     }
 
     fn get_matches(&mut self) -> Vec<Arc<T>> {
@@ -692,14 +724,6 @@ where
 }
 
 impl<T, MatcherFunc, OnAccept> EventEmitter<SharedString> for Finder<T, MatcherFunc, OnAccept>
-where
-    T: Send + Sync + PartialEq + PaletteItem + 'static,
-    MatcherFunc: Fn(&Arc<T>, &mut App) -> Utf32String + 'static,
-    OnAccept: Fn(&Arc<T>, &mut App) + 'static,
-{
-}
-
-impl<T, MatcherFunc, OnAccept> EventEmitter<Vec<Arc<T>>> for Finder<T, MatcherFunc, OnAccept>
 where
     T: Send + Sync + PartialEq + PaletteItem + 'static,
     MatcherFunc: Fn(&Arc<T>, &mut App) -> Utf32String + 'static,
@@ -1293,8 +1317,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::{
-        DisplayEntry, FinderItemLeft, IndexedItem, MAX_VISIBLE_PER_CATEGORY, PaletteItem,
-        build_display_list, inject_item, pending_items, same_items, stable_matches,
+        DisplayEntry, FinderItemLeft, IndexUpdate, IndexedItem, MAX_VISIBLE_PER_CATEGORY,
+        PaletteItem, build_display_list, index_update, inject_item, same_items, stable_matches,
     };
     use cntp_i18n::I18nString;
     use gpui::{App, SharedString};
@@ -1346,65 +1370,65 @@ mod tests {
 
     #[test]
     fn identical_set_is_a_noop_append() {
-        let injected = arcs(4);
-        let (append_only, pending) =
-            pending_items(&matcher_with(&injected).injector(), injected.iter());
-        assert!(append_only);
-        assert!(pending.is_empty());
+        let current = Arc::new(arcs(4));
+        let rebuilt = Arc::new(current.as_ref().clone());
+        assert_eq!(index_update(&current, &rebuilt, 4), IndexUpdate::Append);
     }
 
-    /// 回归：增长（纯追加）必须被认成 append_only。旧实现里"注入项耗尽"与
-    /// "指针不等"共用 arm，这里会返回 (4, false)，于是每次索引刷新都 restart。
+    #[test]
+    fn online_refresh_leaves_partial_injection_running() {
+        let current = Arc::new(arcs(4));
+        let forwarded = current.clone();
+        assert_eq!(
+            index_update(&current, &forwarded, 2),
+            IndexUpdate::Unchanged
+        );
+    }
+
+    #[test]
+    fn only_the_injected_prefix_must_match() {
+        let current = Arc::new(arcs(4));
+        let mut next = current[..2].to_vec();
+        next.push(Arc::new(42));
+        let next = Arc::new(next);
+        assert_eq!(index_update(&current, &next, 2), IndexUpdate::Append);
+        assert_eq!(index_update(&current, &next, 3), IndexUpdate::Restart);
+    }
+
     #[test]
     fn growing_set_is_append_only() {
-        let injected = arcs(4);
-        let mut stable = injected.clone();
-        stable.extend(arcs(6).into_iter().skip(4));
-        let (append_only, pending) =
-            pending_items(&matcher_with(&injected).injector(), stable.iter());
-        assert!(append_only);
-        assert!(same_items(&pending, &stable[4..]));
+        let next = Arc::new(arcs(6));
+        let current = Arc::new(next[..4].to_vec());
+        assert_eq!(index_update(&current, &next, 4), IndexUpdate::Append);
     }
 
     #[test]
     fn shrinking_set_needs_restart() {
-        let injected = arcs(4);
-        let stable = injected[..3].to_vec();
-        let (append_only, pending) =
-            pending_items(&matcher_with(&injected).injector(), stable.iter());
-        assert!(!append_only);
-        assert!(same_items(&pending, &stable));
+        let current = Arc::new(arcs(4));
+        let next = Arc::new(current[..3].to_vec());
+        assert_eq!(index_update(&current, &next, 4), IndexUpdate::Restart);
     }
 
     #[test]
     fn middle_insert_needs_restart() {
-        let injected = arcs(4);
-        let stable = vec![injected[0].clone(), Arc::new(99), injected[1].clone()];
-        let (append_only, pending) =
-            pending_items(&matcher_with(&injected).injector(), stable.iter());
-        assert!(!append_only);
-        assert!(same_items(&pending, &stable));
+        let current = Arc::new(arcs(2));
+        let next = Arc::new(vec![current[0].clone(), Arc::new(99), current[1].clone()]);
+        assert_eq!(index_update(&current, &next, 2), IndexUpdate::Restart);
     }
 
     #[test]
     fn same_values_but_new_arcs_needs_restart() {
         // 值相等但指针不同 ⇒ 索引里的条目仍是旧的，必须重注入。
-        let injected = arcs(3);
-        let stable = arcs(3);
-        let (append_only, pending) =
-            pending_items(&matcher_with(&injected).injector(), stable.iter());
-        assert!(!append_only);
-        assert!(same_items(&pending, &stable));
+        let current = Arc::new(arcs(3));
+        let next = Arc::new(arcs(3));
+        assert_eq!(index_update(&current, &next, 3), IndexUpdate::Restart);
     }
 
     #[test]
     fn empty_injected_is_append_only_from_zero() {
-        let injected: Vec<Arc<u32>> = Vec::new();
-        let stable = arcs(3);
-        let (append_only, pending) =
-            pending_items(&matcher_with(&injected).injector(), stable.iter());
-        assert!(append_only);
-        assert!(same_items(&pending, &stable));
+        let current = Arc::new(Vec::new());
+        let next = Arc::new(arcs(3));
+        assert_eq!(index_update(&current, &next, 0), IndexUpdate::Append);
     }
 
     #[test]

@@ -1310,17 +1310,16 @@ impl Queue {
 
         // uid 总是拿得到（不需要每条目的实体），所以不像旧的实体 id 键那样
         // 会跳过某些行。
-        let mut valid_keys: Vec<u64> = Vec::with_capacity(queue.len());
+        let mut key_set = FxHashSet::with_capacity_and_hasher(queue.len(), Default::default());
         let mut pending: Vec<usize> = Vec::new();
         let mut total: i64 = 0;
         for (i, item) in queue.iter().enumerate() {
-            valid_keys.push(item.uid());
+            key_set.insert(item.uid());
             match item.known_duration() {
                 Some(secs) => total += secs,
                 None => pending.push(i),
             }
         }
-        let key_set: FxHashSet<u64> = valid_keys.iter().copied().collect();
         drop(queue);
 
         self.views_model.update(cx, |m, _| {

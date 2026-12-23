@@ -263,7 +263,7 @@ impl SearchModel {
         self.local_items_loading = true;
         let pool = cx.global::<Pool>().0.clone();
         // 上一份索引只克隆 `Arc`（O(1)），带进后台任务里做"内容未变的条目复用
-        // 旧 `Arc`"——这是 `Finder` 的 `common_prefix` 能判出纯追加、从而只注入
+        // 旧 `Arc`"——这是 Finder 能按前缀判出纯追加、从而只注入
         // 增量的**前提**：不传它，重建出来的每个 `Arc` 都是新的，对账在索引 0
         // 就失败，每次重扫都退化成 restart + 全量重注入。
         let previous = self.local_items.clone();

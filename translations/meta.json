@@ -307,7 +307,7 @@
   },
   "CLEAR_QUEUE": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1460",
+    "definedIn": "src/ui/queue.rs:1459",
     "plural": false,
     "description": null
   },
@@ -949,31 +949,31 @@
   },
   "KUGOU_LIKE_ADDED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:751",
+    "definedIn": "src/ui/kugou.rs:750",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:763",
+    "definedIn": "src/ui/kugou.rs:762",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:919",
+    "definedIn": "src/ui/kugou.rs:914",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_REMOVED_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:923",
+    "definedIn": "src/ui/kugou.rs:918",
     "plural": false,
     "description": null
   },
   "KUGOU_LIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:774",
+    "definedIn": "src/ui/kugou.rs:773",
     "plural": false,
     "description": null
   },
@@ -1183,7 +1183,7 @@
   },
   "KUGOU_UNLIKE_TASK_FAILED": {
     "context": "kugou.rs",
-    "definedIn": "src/ui/kugou.rs:928",
+    "definedIn": "src/ui/kugou.rs:923",
     "plural": false,
     "description": null
   },
@@ -1591,7 +1591,7 @@
   },
   "QUEUE_SUMMARY_TRACKS": {
     "context": "queue.rs",
-    "definedIn": "src/ui/queue.rs:1390",
+    "definedIn": "src/ui/queue.rs:1389",
     "plural": true,
     "description": null
   },
@@ -2689,7 +2689,7 @@
   },
   "ADD_TO_SELECTED_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1607",
+    "definedIn": "src/components/palette/finder.rs:1631",
     "plural": false,
     "description": null
   },
@@ -2701,7 +2701,7 @@
   },
   "PALETTE_SHOW_MORE": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1015",
+    "definedIn": "src/components/palette/finder.rs:1039",
     "plural": true,
     "description": null
   },
@@ -2713,37 +2713,37 @@
   },
   "REMOVE_FROM_SELECTED_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1614",
+    "definedIn": "src/components/palette/finder.rs:1638",
     "plural": false,
     "description": null
   },
   "SEARCH_EMPTY_HINT": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:849",
+    "definedIn": "src/components/palette/finder.rs:873",
     "plural": false,
     "description": null
   },
   "SEARCH_EMPTY_HINT_SECONDARY": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:865",
+    "definedIn": "src/components/palette/finder.rs:889",
     "plural": false,
     "description": null
   },
   "SEARCH_NO_RESULTS_FOR_QUERY": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:843",
+    "definedIn": "src/components/palette/finder.rs:867",
     "plural": false,
     "description": null
   },
   "SEARCH_NO_RESULTS_HINT": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:860",
+    "definedIn": "src/components/palette/finder.rs:884",
     "plural": false,
     "description": null
   },
   "UPDATE_PLAYLIST": {
     "context": "finder.rs",
-    "definedIn": "src/components/palette/finder.rs:1637",
+    "definedIn": "src/components/palette/finder.rs:1661",
     "plural": false,
     "description": null
   }

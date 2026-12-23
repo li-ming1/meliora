@@ -465,9 +465,9 @@ impl InfoSection {
         if let Some(OnlinePlayingTrack::Kugou(track)) = &self.online_track {
             self.is_online_liked = !liked;
             if liked {
-                kugou_unlike_track_with_result(cx, track, on_result);
+                kugou_unlike_track_with_result(cx, track, Box::new(on_result));
             } else {
-                kugou_like_track_with_result(cx, track, on_result);
+                kugou_like_track_with_result(cx, track, Box::new(on_result));
             }
         }
     }

@@ -631,20 +631,10 @@ where
     pub fn get_table_key() -> &'static str {
         T::get_table_key()
     }
-}
 
-impl<T, C> Render for Table<T, C>
-where
-    T: TableData<C> + 'static,
-    C: Column + 'static,
-{
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn list_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Theme>();
         let sort_method = self.sort_method.read(cx);
-        let items = self.items.clone();
-        let view_mode = *self.view_mode.read(cx);
-        let rows_generation = self.rows_generation;
-
         let columns_read = self.columns.read(cx);
         let column_count = columns_read.len();
         let default_columns = &self.default_columns;
@@ -771,37 +761,48 @@ where
         // 而这棵菜单通常根本不会
         // 被打开。
         let table = cx.entity();
-        let header_with_context =
-            context("table-header-context")
-                .with(header)
-                .menu_on_open(move |_, cx| {
-                    let theme = cx.global::<Theme>();
-                    let columns_read = table.read(cx).columns.read(cx);
-                    let mut column_menu = menu();
-                    for col in C::all_columns() {
-                        let is_visible = columns_read.contains_key(col);
-                        let column_copy = *col;
-                        let table = table.clone();
+        context("table-header-context")
+            .with(header)
+            .menu_on_open(move |_, cx| {
+                let theme = cx.global::<Theme>();
+                let columns_read = table.read(cx).columns.read(cx);
+                let mut column_menu = menu();
+                for col in C::all_columns() {
+                    let is_visible = columns_read.contains_key(col);
+                    let column_copy = *col;
+                    let table = table.clone();
 
-                        column_menu = column_menu.item(
-                            menu_check_item(
-                                col.get_column_name(),
-                                is_visible,
-                                col.get_column_name(),
-                                move |_, _, cx| {
-                                    table.update(cx, |this, cx| {
-                                        this.toggle_column(column_copy, cx);
-                                    });
-                                },
-                            )
-                            .disabled(!col.is_hideable()),
-                        );
-                    }
-                    div()
-                        .bg(theme.elevated_background)
-                        .child(column_menu)
-                        .into_any_element()
-                });
+                    column_menu = column_menu.item(
+                        menu_check_item(
+                            col.get_column_name(),
+                            is_visible,
+                            col.get_column_name(),
+                            move |_, _, cx| {
+                                table.update(cx, |this, cx| {
+                                    this.toggle_column(column_copy, cx);
+                                });
+                            },
+                        )
+                        .disabled(!col.is_hideable()),
+                    );
+                }
+                div()
+                    .bg(theme.elevated_background)
+                    .child(column_menu)
+                    .into_any_element()
+            })
+    }
+}
+
+impl<T, C> Render for Table<T, C>
+where
+    T: TableData<C> + 'static,
+    C: Column + 'static,
+{
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let items = self.items.clone();
+        let view_mode = *self.view_mode.read(cx);
+        let rows_generation = self.rows_generation;
 
         div()
             .id(T::get_table_name())
@@ -851,7 +852,7 @@ where
                         .h_full()
                         .flex()
                         .flex_col()
-                        .child(header_with_context)
+                        .child(self.list_header(cx))
                         .when_some(items, |this, items| {
                             let items_len = items.len();
                             this.child(

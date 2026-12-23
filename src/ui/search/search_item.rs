@@ -61,7 +61,7 @@ pub enum SearchPaletteItem {
 }
 
 /// 复用上一份索引里**内容完全相同**的条目 `Arc`，让索引重建后的 `set_items`
-/// 能认出"纯追加"（见 `Finder` 的 `common_prefix`）。
+/// 能按已注入的前缀认出纯追加。
 ///
 /// 为什么必须有这一步：`Finder` 判断"要不要 restart 索引"靠的是 `Arc` 指针
 /// 相等。本地索引每次重建都 `Arc::new` 出一批全新指针，于是即使整个库一个字节

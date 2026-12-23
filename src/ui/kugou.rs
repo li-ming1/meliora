@@ -691,17 +691,16 @@ fn like_response_ok(body: &Value) -> bool {
         && body.get("status").and_then(Value::as_i64) == Some(1)
 }
 
+// 三个视图的回滚闭包类型不同。只在点击时装箱，让每种请求共用一个异步任务实现。
+type LikeCallback = Box<dyn FnOnce(bool, &mut App)>;
+
 /// 把 `track` 加入酷狗「我喜欢」歌单（listid 2）并把结果做成 toast。
 /// 请求和其他所有酷狗调用一样跑在 Tokio 运行时上。
 ///
 /// `on_result` 收到服务端结果（成功 = true），供乐观 UI 在失败时回滚；回调在
 /// UI 线程的 `cx.update` 里执行。点赞入口只有这一种形态——回滚机制只有一套，
 /// 不得再加不报结果的包装（2026-12-12 把两个发现视图的最后两个调用点迁走后删除）。
-pub fn like_track_with_result(
-    cx: &mut App,
-    track: &KugouTrackInfo,
-    on_result: impl FnOnce(bool, &mut App) + 'static,
-) {
+pub fn like_track_with_result(cx: &mut App, track: &KugouTrackInfo, on_result: LikeCallback) {
     let track = track.clone();
     cx.spawn(async move |cx| {
         // 契约 3 双防线之 generation 侧（开工前捕获）：换号落在请求在途期间的
@@ -825,11 +824,7 @@ pub async fn online_track_is_liked(hash: &str) -> bool {
 /// 请求和其他所有酷狗调用一样跑在 Tokio 运行时上。
 ///
 /// `on_result` 收到服务端结果（成功 = true），供乐观 UI 在失败时回滚。
-pub fn unlike_track_with_result(
-    cx: &mut App,
-    track: &KugouTrackInfo,
-    on_result: impl FnOnce(bool, &mut App) + 'static,
-) {
+pub fn unlike_track_with_result(cx: &mut App, track: &KugouTrackInfo, on_result: LikeCallback) {
     let track = track.clone();
     cx.spawn(async move |cx| {
         // 契约 3 双防线之 generation 侧（开工前捕获）：换号落在 fileid 解析或
