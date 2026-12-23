@@ -186,6 +186,7 @@ cntp_i18n_macros = { path = "vendor/cntp_i18n_macros" }
 image = { path = "vendor/image-trim" }
 
 [dev-dependencies]
+gpui = { package = "gpui-unofficial", path = "vendor/gpui-unofficial-shim", features = ["test-support"] }
 meliora-test-support = { path = "crates/meliora-test-support" }
 
 [build-dependencies]

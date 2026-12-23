@@ -129,6 +129,22 @@ enum LibraryView {
 }
 
 impl LibraryView {
+    fn any_view(&self) -> AnyView {
+        match self {
+            LibraryView::Album(view) => crate::ui::view_handle::entity_view(view.clone()),
+            LibraryView::Tracks(view) => crate::ui::view_handle::entity_view(view.clone()),
+            LibraryView::Release(view) => crate::ui::view_handle::entity_view(view.clone()),
+            LibraryView::Playlist(view) => crate::ui::view_handle::entity_view(view.clone()),
+            LibraryView::Artists(view) => crate::ui::view_handle::entity_view(view.clone()),
+            LibraryView::ArtistDetail(view) => crate::ui::view_handle::entity_view(view.clone()),
+            LibraryView::Files(view) => crate::ui::view_handle::entity_view(view.clone()),
+            #[cfg(feature = "kugou")]
+            LibraryView::KugouPlaylists(view) => crate::ui::view_handle::entity_view(view.clone()),
+            #[cfg(feature = "kugou")]
+            LibraryView::KugouRanks(view) => crate::ui::view_handle::entity_view(view.clone()),
+        }
+    }
+
     fn split_key(&self) -> &'static str {
         match self {
             LibraryView::Album(_) => "albums",
@@ -586,19 +602,7 @@ impl Render for Library {
         let two_column = settings.interface.two_column_library;
 
         fn render_library_view(view: &LibraryView) -> AnyElement {
-            match view {
-                LibraryView::Album(v) => v.clone().into_any_element(),
-                LibraryView::Tracks(v) => v.clone().into_any_element(),
-                LibraryView::Release(v) => v.clone().into_any_element(),
-                LibraryView::Playlist(v) => v.clone().into_any_element(),
-                LibraryView::Artists(v) => v.clone().into_any_element(),
-                LibraryView::ArtistDetail(v) => v.clone().into_any_element(),
-                LibraryView::Files(v) => v.clone().into_any_element(),
-                #[cfg(feature = "kugou")]
-                LibraryView::KugouPlaylists(v) => v.clone().into_any_element(),
-                #[cfg(feature = "kugou")]
-                LibraryView::KugouRanks(v) => v.clone().into_any_element(),
-            }
+            view.any_view().into_any_element()
         }
 
         let single_column = |view: &LibraryView| {

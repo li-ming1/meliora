@@ -296,16 +296,17 @@ impl SettingsSection {
     }
 
     fn element(&self) -> gpui::AnyElement {
-        match self {
-            Self::Interface(interface) => interface.clone().into_any_element(),
-            Self::Library(library) => library.clone().into_any_element(),
-            Self::Playback(playback) => playback.clone().into_any_element(),
-            Self::Equalizer(equalizer) => equalizer.clone().into_any_element(),
-            Self::Stats(stats) => stats.clone().into_any_element(),
+        let view = match self {
+            Self::Interface(interface) => crate::ui::view_handle::entity_view(interface.clone()),
+            Self::Library(library) => crate::ui::view_handle::entity_view(library.clone()),
+            Self::Playback(playback) => crate::ui::view_handle::entity_view(playback.clone()),
+            Self::Equalizer(equalizer) => crate::ui::view_handle::entity_view(equalizer.clone()),
+            Self::Stats(stats) => crate::ui::view_handle::entity_view(stats.clone()),
             #[cfg(feature = "kugou")]
-            Self::Kugou(kugou) => kugou.clone().into_any_element(),
-            Self::About(about) => about.clone().into_any_element(),
-        }
+            Self::Kugou(kugou) => crate::ui::view_handle::entity_view(kugou.clone()),
+            Self::About(about) => crate::ui::view_handle::entity_view(about.clone()),
+        };
+        view.into_any_element()
     }
 
     /// 只对持有后台刷新循环的分区（当前是 Stats）转发激活态。
