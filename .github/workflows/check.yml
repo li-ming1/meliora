@@ -92,7 +92,9 @@ jobs:
       matrix:
         include:
           # 非 Windows 目标各在其原生 runner 上 check（Windows 侧由本地开发覆盖）
-          - { os: macos-latest,      target: x86_64-apple-darwin }
+          # macos-latest 的 x64 检查多次排队 15 分钟后被 GitHub 取消，
+          # 迁到 Intel runner，避免与 arm64 runner 池争用。
+          - { os: macos-15-intel,    target: x86_64-apple-darwin }
           - { os: macos-latest,      target: aarch64-apple-darwin }
           - { os: ubuntu-latest,     target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm,  target: aarch64-unknown-linux-gnu }
